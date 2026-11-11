@@ -3,6 +3,7 @@ package com.droid.sunrisecalendar.ui.onboarding
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,11 +37,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopChromebook
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -70,6 +73,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -77,9 +82,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.DailyWeather
@@ -89,6 +96,7 @@ import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
@@ -209,7 +217,7 @@ fun SunriseSplashScreen(
             )
 
             Text(
-                text = "Sunrise Calendar",
+                text = "Sunrise Remix",
                 fontSize = 34.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
@@ -217,7 +225,7 @@ fun SunriseSplashScreen(
             )
 
             Text(
-                text = "Your unified daily, weekly, monthly & agenda companion with Google Calendar, Facebook Events, Threads, and customizable widgets.",
+                text = "Your unified daily, weekly, monthly & agenda companion with Google Calendar & Tasks, Microsoft Outlook 365, Facebook Events, Threads, Passkeys, 2FA QR security, iCal (.ics) & live OpenWeather.",
                 fontSize = 14.sp,
                 color = Color.White.copy(alpha = 0.94f),
                 textAlign = TextAlign.Center,
@@ -242,7 +250,7 @@ fun SunriseSplashScreen(
                     )
                     Text(text = "•", color = SunriseAmber, fontWeight = FontWeight.Bold)
                     Text(
-                        text = weather.summary,
+                        text = "${weather.locationName} · ${weather.summary}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White
@@ -255,9 +263,9 @@ fun SunriseSplashScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    "Google · Facebook · Threads SSO",
-                    "Foldable & Googlebook Ready",
-                    "Agenda · Day · Week · Month Widget"
+                    "Google · Microsoft · Facebook · Threads SSO",
+                    "Passkey & 2FA QR Security",
+                    "Live OpenWeather & iCal (.ics)"
                 ).forEach { badge ->
                     Surface(
                         color = Color.White.copy(alpha = 0.18f),
@@ -289,7 +297,7 @@ fun SunriseSplashScreen(
                     .testTag("splash_enter_button")
             ) {
                 Text(
-                    text = "Enter Sunrise Calendar",
+                    text = "Enter Sunrise Remix",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -310,11 +318,15 @@ fun SunriseOnboardingScreen(
     selectedLayoutOverride: LayoutOverrideMode,
     widgetCustomization: WidgetCustomizationConfig,
     appCustomization: AppCustomizationConfig,
+    twoFactorAuthState: TwoFactorAuthState = TwoFactorAuthState(),
     onSelectStep: (OnboardingStep) -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
     onLoginWithCredentials: (String, String, String, String) -> Unit,
     onOpenSsoPrompt: (SsoProvider) -> Unit,
+    onSignInWithPasskey: (SsoProvider) -> Unit = {},
+    onGenerateTwoFactorQr: () -> Unit = {},
+    onVerifyTwoFactorCode: (String) -> Unit = {},
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onSelectScale: (UiScalePreset) -> Unit,
@@ -370,7 +382,7 @@ fun SunriseOnboardingScreen(
                         }
                         Column {
                             Text(
-                                text = "SUNRISE ONBOARDING & SETUP",
+                                text = "SUNRISE REMIX ONBOARDING & SETUP",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White.copy(alpha = 0.9f),
@@ -454,8 +466,12 @@ fun SunriseOnboardingScreen(
             when (currentStep) {
                 OnboardingStep.ACCOUNT_LOGIN -> OnboardingAccountAndSsoPage(
                     userProfile = userProfile,
+                    twoFactorAuthState = twoFactorAuthState,
                     onLoginWithCredentials = onLoginWithCredentials,
                     onOpenSsoPrompt = onOpenSsoPrompt,
+                    onSignInWithPasskey = onSignInWithPasskey,
+                    onGenerateTwoFactorQr = onGenerateTwoFactorQr,
+                    onVerifyTwoFactorCode = onVerifyTwoFactorCode,
                     onContinueToSocials = { onSelectStep(OnboardingStep.SOCIAL_INTEGRATIONS) }
                 )
                 OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingSocialFeedsPage(
@@ -530,7 +546,7 @@ fun SunriseOnboardingScreen(
                         modifier = Modifier.testTag("complete_onboarding_button")
                     ) {
                         Text(
-                            text = "Continue to Sunrise Calendar",
+                            text = "Continue to Sunrise Remix",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -546,8 +562,12 @@ fun SunriseOnboardingScreen(
 @Composable
 private fun OnboardingAccountAndSsoPage(
     userProfile: SunriseUserProfile,
+    twoFactorAuthState: TwoFactorAuthState,
     onLoginWithCredentials: (String, String, String, String) -> Unit,
     onOpenSsoPrompt: (SsoProvider) -> Unit,
+    onSignInWithPasskey: (SsoProvider) -> Unit,
+    onGenerateTwoFactorQr: () -> Unit,
+    onVerifyTwoFactorCode: (String) -> Unit,
     onContinueToSocials: () -> Unit
 ) {
     var isCreateAccountMode by remember { mutableStateOf(false) }
@@ -556,6 +576,7 @@ private fun OnboardingAccountAndSsoPage(
     var email by remember(userProfile.email) { mutableStateOf(userProfile.email) }
     var password by remember { mutableStateOf("sunrise•2026") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var totpCodeInput by remember { mutableStateOf("482910") }
 
     LazyColumn(
         modifier = Modifier
@@ -640,13 +661,13 @@ private fun OnboardingAccountAndSsoPage(
                             )
                             Column {
                                 Text(
-                                    text = if (isCreateAccountMode) "Create Sunrise Account" else "Sunrise Username & Password Sign-In",
+                                    text = if (isCreateAccountMode) "Create Sunrise Remix Account" else "Sunrise Remix Username & Password Sign-In",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SunriseTextPrimary
                                 )
                                 Text(
-                                    text = "Back up your calendar preferences, widget layouts & social links",
+                                    text = "Back up your calendar preferences, widget layouts, Passkeys & cloud sync",
                                     fontSize = 11.sp,
                                     color = SunriseTextSecondary
                                 )
@@ -731,7 +752,7 @@ private fun OnboardingAccountAndSsoPage(
                         Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isCreateAccountMode) "Create Sunrise Account & Sign In" else "Sign In with Username & Password",
+                            text = if (isCreateAccountMode) "Create Sunrise Remix Account & Sign In" else "Sign In with Username & Password",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -739,7 +760,7 @@ private fun OnboardingAccountAndSsoPage(
             }
         }
 
-        // Card 2: Single Sign-On (SSO) for Google, Facebook & Threads
+        // Card 2: Single Sign-On (SSO) & Passkey Support for Google, Microsoft, Facebook & Threads
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -764,13 +785,13 @@ private fun OnboardingAccountAndSsoPage(
                         )
                         Column {
                             Text(
-                                text = "One-Tap Single Sign-On (SSO)",
+                                text = "Single Sign-On (SSO) & Passkey Login",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
                             Text(
-                                text = "Sign in faster with Google, Facebook, or Threads SSO and automatically connect your calendar & social feeds.",
+                                text = "Sign in with Google Login API, Microsoft Outlook 365, Facebook Login API, or Threads SSO — with FIDO2 Passkey support for every provider.",
                                 fontSize = 12.sp,
                                 color = SunriseTextSecondary
                             )
@@ -780,6 +801,7 @@ private fun OnboardingAccountAndSsoPage(
                     SsoProvider.entries.forEach { provider ->
                         val brandColor = Color(provider.brandColorHex)
                         val isConnected = provider in userProfile.connectedSsoProviders
+                        val hasPasskey = provider in userProfile.passkeyEnabledProviders
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = brandColor.copy(alpha = 0.08f),
@@ -789,64 +811,204 @@ private fun OnboardingAccountAndSsoPage(
                                 .clickable { onOpenSsoPrompt(provider) }
                                 .testTag("sso_button_${provider.name}")
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Surface(
-                                        color = brandColor,
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(30.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
+                                        Surface(
+                                            color = brandColor,
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = provider.providerName.first().toString(),
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 14.sp
+                                                )
+                                            }
+                                        }
+                                        Column {
                                             Text(
-                                                text = provider.providerName.first().toString(),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 14.sp
+                                                text = provider.buttonLabel,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = SunriseTextPrimary
+                                            )
+                                            Text(
+                                                text = if (isConnected) {
+                                                    "Connected via ${provider.providerName} API · ${provider.defaultAccountHandle}"
+                                                } else {
+                                                    "OAuth Login API + Passkey sync for ${provider.linkedPlatform.displayName}"
+                                                },
+                                                fontSize = 11.sp,
+                                                color = if (isConnected) Color(0xFF00897B) else SunriseTextSecondary
                                             )
                                         }
                                     }
-                                    Column {
+
+                                    Surface(
+                                        color = if (isConnected) Color(0xFF00BFA5) else brandColor,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
                                         Text(
-                                            text = provider.buttonLabel,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = if (isConnected) {
-                                                "Connected via SSO · ${provider.defaultAccountHandle}"
-                                            } else {
-                                                "One-tap OAuth SSO + sync ${provider.linkedPlatform.displayName}"
-                                            },
+                                            text = if (isConnected) "SSO Active ✓" else "SSO Sign-In",
                                             fontSize = 11.sp,
-                                            color = if (isConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
 
-                                Surface(
-                                    color = if (isConnected) Color(0xFF00BFA5) else brandColor,
-                                    shape = RoundedCornerShape(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (isConnected) "SSO Active ✓" else "SSO Sign-In",
+                                        text = if (hasPasskey) "Passkey Active (FIDO2/WebAuthn) ✓" else "Passkey Ready for ${provider.providerName}",
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hasPasskey) Color(0xFF00897B) else SunriseTextSecondary
                                     )
+                                    OutlinedButton(
+                                        onClick = { onSignInWithPasskey(provider) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("sso_passkey_button_${provider.name}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Fingerprint,
+                                            contentDescription = null,
+                                            tint = brandColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (hasPasskey) "Sign In with Passkey ✓" else "Passkey Login & Sync",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = brandColor
+                                        )
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card 3: 2-Step Verification (2FA) with QR Code
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCode2,
+                            contentDescription = null,
+                            tint = SunriseCoral
+                        )
+                        Column {
+                            Text(
+                                text = "2-Step Login Security (2FA QR Code)",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
+                            )
+                            Text(
+                                text = "Scan the authenticator QR Code and verify a 6-digit TOTP code to protect your Sunrise Remix account.",
+                                fontSize = 11.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        QrCodeCanvasView(
+                            payload = twoFactorAuthState.qrCodePayload,
+                            sizeDp = 92.dp,
+                            modifier = Modifier.testTag("onboarding_2fa_qr_canvas")
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Secret: ${twoFactorAuthState.secretKeyBase32}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
+                            )
+                            Text(
+                                text = if (twoFactorAuthState.isVerified) {
+                                    "2-Step Login Verified ✓ (Code ${twoFactorAuthState.lastVerifiedCode})"
+                                } else {
+                                    "Scan QR in Google/Microsoft Authenticator"
+                                },
+                                fontSize = 11.sp,
+                                color = if (twoFactorAuthState.isVerified) Color(0xFF00897B) else SunriseTextSecondary
+                            )
+                            OutlinedButton(
+                                onClick = onGenerateTwoFactorQr,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("onboarding_generate_2fa_qr_button")
+                            ) {
+                                Text("Generate 2FA QR Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = totpCodeInput,
+                            onValueChange = { totpCodeInput = it },
+                            label = { Text("6-Digit 2FA Code") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("onboarding_2fa_code_input")
+                        )
+                        Button(
+                            onClick = { onVerifyTwoFactorCode(totpCodeInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                            modifier = Modifier.testTag("onboarding_verify_2fa_button")
+                        ) {
+                            Text("Verify 2FA", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1251,11 +1413,18 @@ private fun OnboardingCustomizationSetupPage(
 fun SsoSignOnDialog(
     provider: SsoProvider,
     onDismiss: () -> Unit,
-    onConfirmSso: (SsoProvider, String) -> Unit
+    onConfirmSso: (SsoProvider, String) -> Unit,
+    onConfirmPasskeySso: (SsoProvider, String) -> Unit = { p, h -> onConfirmSso(p, h) }
 ) {
     var ssoHandle by remember(provider) { mutableStateOf(provider.defaultAccountHandle) }
     var ssoPassword by remember(provider) { mutableStateOf("••••••••••••") }
     val brandColor = Color(provider.brandColorHex)
+    val apiEndpointName = when (provider) {
+        SsoProvider.GOOGLE -> "Google Login API (accounts.google.com/o/oauth2/v2/auth)"
+        SsoProvider.MICROSOFT -> "Microsoft Identity Platform (login.microsoftonline.com)"
+        SsoProvider.FACEBOOK -> "Facebook Login API (graph.facebook.com/v19.0/oauth)"
+        SsoProvider.THREADS -> "Threads / Instagram OAuth API (api.instagram.com/oauth)"
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -1279,7 +1448,7 @@ fun SsoSignOnDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SINGLE SIGN-ON (SSO)",
+                                text = "SINGLE SIGN-ON (SSO) & PASSKEY",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White.copy(alpha = 0.85f),
@@ -1305,7 +1474,7 @@ fun SsoSignOnDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Authorize Sunrise Calendar to sign you in with your ${provider.providerName} identity and automatically sync ${provider.linkedPlatform.displayName}.",
+                        text = "Authorize Sunrise Remix via $apiEndpointName and automatically sync ${provider.linkedPlatform.displayName}.",
                         fontSize = 12.sp,
                         color = SunriseTextSecondary,
                         lineHeight = 17.sp
@@ -1323,12 +1492,33 @@ fun SsoSignOnDialog(
                     OutlinedTextField(
                         value = ssoPassword,
                         onValueChange = { ssoPassword = it },
-                        label = { Text("${provider.providerName} SSO Password / Passkey") },
+                        label = { Text("${provider.providerName} Login API Token / Passkey") },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = brandColor) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    OutlinedButton(
+                        onClick = { onConfirmPasskeySso(provider, ssoHandle) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("confirm_sso_passkey_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            tint = brandColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Sign In & Sync with Passkey (${provider.providerName})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = brandColor
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1354,6 +1544,42 @@ fun SsoSignOnDialog(
     }
 }
 
+@Composable
+fun QrCodeCanvasView(
+    payload: String,
+    sizeDp: Dp = 112.dp,
+    modifier: Modifier = Modifier
+) {
+    val matrix = remember(payload) {
+        SunriseAuthSecurityService.generateQrMatrixForPayload(payload = payload, gridSize = 21)
+    }
+    Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .size(sizeDp)
+            .border(1.dp, SunriseDivider, RoundedCornerShape(10.dp))
+            .padding(6.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val grid = matrix.size.coerceAtLeast(1)
+            val cellWidth = size.width / grid
+            val cellHeight = size.height / grid
+            for (r in 0 until grid) {
+                for (c in 0 until grid) {
+                    if (matrix[r][c]) {
+                        drawRect(
+                            color = Color(0xFF1E222A),
+                            topLeft = Offset(c * cellWidth, r * cellHeight),
+                            size = Size(cellWidth + 0.5f, cellHeight + 0.5f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlatformLoginPromptDialog(
@@ -1368,6 +1594,7 @@ fun PlatformLoginPromptDialog(
 
     val quickSuggestions = when (platform) {
         IntegrationPlatform.GOOGLE_CALENDAR -> listOf("ivy.chen@gmail.com", "team@sunrise.studio")
+        IntegrationPlatform.MICROSOFT -> listOf("ivy.chen@outlook.com", "team@sunrise.onmicrosoft.com")
         IntegrationPlatform.FACEBOOK -> listOf("fb.com/ivy.sunrise", "fb.com/bayarea.events")
         IntegrationPlatform.THREADS -> listOf("@ivy.designs", "@sunrise.calendar", "@motion.craft")
         IntegrationPlatform.BIRTHDAYS -> listOf("Google Contacts & Facebook Birthdays")

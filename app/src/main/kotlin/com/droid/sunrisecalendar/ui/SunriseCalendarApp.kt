@@ -30,13 +30,16 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarViewDay
 import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -61,6 +64,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
@@ -86,6 +91,8 @@ import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.WeatherLocationPreset
 import com.droid.sunrisecalendar.ui.onboarding.DisplayScalingAndFoldableDialog
 import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
 import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
@@ -148,6 +155,7 @@ fun SunriseCalendarApp(
                     selectedLayoutOverride = state.layoutOverrideMode,
                     widgetCustomization = state.widgetCustomization,
                     appCustomization = state.appCustomization,
+                    twoFactorAuthState = state.twoFactorAuthState,
                     onSelectStep = { viewModel.setOnboardingStep(it) },
                     onNextStep = { viewModel.nextOnboardingStep() },
                     onPreviousStep = { viewModel.previousOnboardingStep() },
@@ -155,6 +163,16 @@ fun SunriseCalendarApp(
                         viewModel.loginWithUsernamePassword(user, name, email, pass)
                     },
                     onOpenSsoPrompt = { viewModel.openSsoPrompt(it) },
+                    onSignInWithPasskey = { provider ->
+                        viewModel.signInWithPasskey(provider)
+                        onRefreshSystemWidget()
+                    },
+                    onGenerateTwoFactorQr = {
+                        viewModel.enableAndGenerateTwoFactorQr()
+                    },
+                    onVerifyTwoFactorCode = { code ->
+                        viewModel.verifyTwoFactorCode(code)
+                    },
                     onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onSelectScale = { viewModel.setUiScalePreset(it) },
@@ -178,13 +196,22 @@ fun SunriseCalendarApp(
                 )
             }
 
-            // Single Sign-On (SSO) Prompt Dialog for Google, Facebook & Threads
+            // Single Sign-On (SSO) Prompt Dialog for Google, Microsoft, Facebook & Threads
             state.ssoPromptProvider?.let { ssoProvider ->
                 SsoSignOnDialog(
                     provider = ssoProvider,
                     onDismiss = { viewModel.openSsoPrompt(null) },
                     onConfirmSso = { provider, handle ->
-                        viewModel.signInWithSso(provider, handle)
+                        when (provider) {
+                            SsoProvider.GOOGLE -> viewModel.loginWithGoogleLoginApi(handle)
+                            SsoProvider.FACEBOOK -> viewModel.loginWithFacebookLoginApi(handle)
+                            SsoProvider.MICROSOFT -> viewModel.loginAndSyncMicrosoftAccount(handle)
+                            SsoProvider.THREADS -> viewModel.signInWithSso(provider, handle)
+                        }
+                        onRefreshSystemWidget()
+                    },
+                    onConfirmPasskeySso = { provider, handle ->
+                        viewModel.signInWithPasskey(provider, handle)
                         onRefreshSystemWidget()
                     }
                 )
@@ -207,6 +234,24 @@ fun SunriseCalendarApp(
                 )
             }
 
+            // Interactive Weather Location & Live OpenWeather / Free Weather API Dialog
+            if (state.isWeatherLocationDialogOpen) {
+                WeatherLocationAndForecastDialog(
+                    weather = state.selectedDateWeather,
+                    activeLocationName = state.appCustomization.weatherLocationName,
+                    activeTimeZoneId = state.appCustomization.timeZoneId,
+                    onSelectPreset = { preset ->
+                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
+                        onRefreshSystemWidget()
+                    },
+                    onRefreshLiveWeather = {
+                        viewModel.refreshLiveWeatherFromApi(allowNetwork = true)
+                        onRefreshSystemWidget()
+                    },
+                    onDismiss = { viewModel.setWeatherLocationDialogOpen(false) }
+                )
+            }
+
             // Display Scaling & Foldable / Googlebook Posture Dialog
             if (state.isDisplaySettingsOpen) {
                 DisplayScalingAndFoldableDialog(
@@ -225,7 +270,7 @@ fun SunriseCalendarApp(
                 )
             }
 
-            // Comprehensive Settings Menu (Fonts, Colors, Username, Facebook/Google/Threads-IG Logins, Google Sync & Tasks)
+            // Comprehensive Settings Menu (Fonts, Colors, Weather, Timezone, 2FA QR, Passkeys, Microsoft/Google/Facebook/Threads Sync & iCal .ics)
             if (state.isSettingsMenuOpen) {
                 SunriseSettingsMenuDialog(
                     userProfile = state.userProfile,
@@ -234,6 +279,11 @@ fun SunriseCalendarApp(
                     platformAccounts = state.platformAccounts,
                     googleSyncSummary = state.googleSyncSummary,
                     googleTasks = state.googleTasks,
+                    microsoftSyncSummary = state.microsoftSyncSummary,
+                    twoFactorAuthState = state.twoFactorAuthState,
+                    passkeyCredentials = state.passkeyCredentials,
+                    icalImportSummary = state.icalImportSummary,
+                    currentWeather = state.selectedDateWeather,
                     onSelectFontFamily = { viewModel.setAppFontFamily(it) },
                     onSelectThemeAccent = { viewModel.setAppThemeAccent(it) },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
@@ -250,12 +300,40 @@ fun SunriseCalendarApp(
                         viewModel.setSettingsMenuOpen(false)
                         viewModel.openPlatformLoginPrompt(platform)
                     },
+                    onLoginWithGoogleLoginApi = { email ->
+                        viewModel.loginWithGoogleLoginApi(email)
+                        onRefreshSystemWidget()
+                    },
+                    onLoginWithFacebookLoginApi = { account ->
+                        viewModel.loginWithFacebookLoginApi(account)
+                        onRefreshSystemWidget()
+                    },
+                    onSignInWithPasskey = { provider ->
+                        viewModel.signInWithPasskey(provider)
+                        onRefreshSystemWidget()
+                    },
+                    onRegisterPasskeyForSso = { provider ->
+                        viewModel.registerPasskeyForSso(provider)
+                    },
+                    onRegisterPrimaryPasskey = {
+                        viewModel.registerPrimaryPasskey()
+                    },
+                    onGenerateTwoFactorQr = {
+                        viewModel.enableAndGenerateTwoFactorQr()
+                    },
+                    onVerifyTwoFactorCode = { code ->
+                        viewModel.verifyTwoFactorCode(code)
+                    },
                     onLoginAndSyncGoogleAccount = { email, token ->
                         viewModel.loginAndSyncGoogleAccount(email, token)
                         onRefreshSystemWidget()
                     },
                     onToggleGoogleSyncScope = { scope ->
                         viewModel.toggleGoogleSyncScope(scope)
+                        onRefreshSystemWidget()
+                    },
+                    onSyncGoogleTasksWithGoogleAccount = {
+                        viewModel.syncGoogleTasksWithGoogleAccount()
                         onRefreshSystemWidget()
                     },
                     onCreateGoogleTask = { title, notes, listName ->
@@ -270,6 +348,45 @@ fun SunriseCalendarApp(
                     onToggleTaskCompleted = { taskId ->
                         viewModel.toggleTaskCompleted(taskId)
                         onRefreshSystemWidget()
+                    },
+                    onLoginAndSyncMicrosoftAccount = { email, token ->
+                        viewModel.loginAndSyncMicrosoftAccount(email, token)
+                        onRefreshSystemWidget()
+                    },
+                    onSelectWeatherLocationPreset = { preset ->
+                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
+                        onRefreshSystemWidget()
+                    },
+                    onUpdateCustomWeatherLocation = { city, lat, lon, apiKey ->
+                        viewModel.updateCustomWeatherLocation(city, lat, lon, apiKey, allowNetwork = true)
+                        onRefreshSystemWidget()
+                    },
+                    onRefreshLiveWeather = {
+                        viewModel.refreshLiveWeatherFromApi(allowNetwork = true)
+                        onRefreshSystemWidget()
+                    },
+                    onSetTimeZoneSync = { zoneId ->
+                        viewModel.setTimeZoneSync(zoneId)
+                        onRefreshSystemWidget()
+                    },
+                    onToggleAutoSyncTimeZone = {
+                        viewModel.toggleAutoSyncTimeZone()
+                        onRefreshSystemWidget()
+                    },
+                    onImportBuiltInSampleIcs = {
+                        viewModel.importBuiltInSampleIcsCalendar()
+                        onRefreshSystemWidget()
+                    },
+                    onImportRawIcsContent = { icsText, fileName ->
+                        viewModel.importIcsContent(icsText, fileName)
+                        onRefreshSystemWidget()
+                    },
+                    onImportPhysicalIcsFile = { file ->
+                        viewModel.importIcsFromPhysicalFile(file)
+                        onRefreshSystemWidget()
+                    },
+                    onExportPhysicalIcsFile = { file ->
+                        viewModel.exportEventsToPhysicalIcsFile(file)
                     },
                     onResetToFreshInstallation = {
                         viewModel.resetToFreshInstallation()
@@ -354,11 +471,20 @@ private fun SunriseAdaptiveWorkspace(
                                     }
                                 }
                             }
-                            Text(
-                                text = "Sunrise Calendar · ${state.selectedDateWeather.summary}",
-                                fontSize = 11.sp,
-                                color = SunriseTextSecondary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { viewModel.setWeatherLocationDialogOpen(true) }
+                                    .testTag("open_weather_location_button")
+                            ) {
+                                Text(
+                                    text = "Sunrise Remix · 📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}",
+                                    fontSize = 11.sp,
+                                    color = SunriseTextSecondary
+                                )
+                            }
                         }
                     }
 
@@ -1216,4 +1342,136 @@ private fun CalendarViewMode.toIcon() = when (this) {
     CalendarViewMode.WEEK -> Icons.Default.CalendarViewWeek
     CalendarViewMode.MONTH -> Icons.Default.CalendarMonth
     CalendarViewMode.WIDGET_PREVIEW -> Icons.Default.Widgets
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WeatherLocationAndForecastDialog(
+    weather: DailyWeather,
+    activeLocationName: String,
+    activeTimeZoneId: String,
+    onSelectPreset: (WeatherLocationPreset) -> Unit,
+    onRefreshLiveWeather: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("weather_location_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = SunriseCoral
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "Current Weather Location & Live API",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
+                            )
+                            Text(
+                                text = "${weather.locationName} (${weather.latitude}, ${weather.longitude}) · TZ: $activeTimeZoneId",
+                                fontSize = 11.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                Surface(
+                    color = Color(0xFFFFF5EB),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${weather.icon} ${weather.locationName} · ${weather.summary}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SunriseTextPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("🌅 Morn ${weather.morningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            text = "Source: ${weather.apiSourceLabel} · Humidity ${weather.humidityPercent}% · Wind ${weather.windMph} mph",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Switch Weather Location (OpenWeather / Free Weather API)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseTextSecondary
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WeatherLocationPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = activeLocationName == preset.locationName,
+                            onClick = { onSelectPreset(preset) },
+                            label = { Text(preset.locationName, fontSize = 11.sp) },
+                            modifier = Modifier.testTag("dialog_weather_preset_${preset.name}")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onRefreshLiveWeather,
+                        modifier = Modifier.testTag("dialog_refresh_live_weather_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Pull Live Weather", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral)
+                    ) {
+                        Text("Done")
+                    }
+                }
+            }
+        }
+    }
 }

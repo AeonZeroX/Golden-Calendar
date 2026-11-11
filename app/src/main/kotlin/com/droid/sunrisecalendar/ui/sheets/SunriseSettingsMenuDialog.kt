@@ -1,5 +1,7 @@
 package com.droid.sunrisecalendar.ui.sheets
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,10 +32,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
@@ -64,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -77,17 +85,26 @@ import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TimeZoneSyncOption
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WeatherLocationPreset
+import com.droid.sunrisecalendar.ui.onboarding.QrCodeCanvasView
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import com.droid.sunrisecalendar.ui.theme.toComposeFontFamily
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,6 +115,11 @@ fun SunriseSettingsMenuDialog(
     platformAccounts: List<PlatformAccount>,
     googleSyncSummary: GoogleSyncSummary,
     googleTasks: List<CalendarEvent>,
+    microsoftSyncSummary: MicrosoftSyncSummary = MicrosoftSyncSummary(),
+    twoFactorAuthState: TwoFactorAuthState = TwoFactorAuthState(),
+    passkeyCredentials: List<PasskeyCredential> = emptyList(),
+    icalImportSummary: ICalImportSummary = ICalImportSummary(),
+    currentWeather: DailyWeather? = null,
     onSelectFontFamily: (AppFontFamily) -> Unit,
     onSelectThemeAccent: (AppThemeAccent) -> Unit,
     onSelectUiScale: (UiScalePreset) -> Unit,
@@ -106,13 +128,32 @@ fun SunriseSettingsMenuDialog(
     onUpdateUserProfile: (String, String, String, String) -> Unit,
     onOpenSsoLogin: (SsoProvider) -> Unit,
     onOpenPlatformLogin: (IntegrationPlatform) -> Unit,
+    onLoginWithGoogleLoginApi: (String) -> Unit = {},
+    onLoginWithFacebookLoginApi: (String) -> Unit = {},
+    onSignInWithPasskey: (SsoProvider) -> Unit = {},
+    onRegisterPasskeyForSso: (SsoProvider) -> Unit = {},
+    onRegisterPrimaryPasskey: () -> Unit = {},
+    onGenerateTwoFactorQr: () -> Unit = {},
+    onVerifyTwoFactorCode: (String) -> Unit = {},
     onLoginAndSyncGoogleAccount: (String, String) -> Unit,
     onToggleGoogleSyncScope: (GoogleSyncScope) -> Unit,
+    onSyncGoogleTasksWithGoogleAccount: () -> Unit = {},
     onCreateGoogleTask: (String, String, String) -> Unit,
     onToggleTaskCompleted: (String) -> Unit,
+    onLoginAndSyncMicrosoftAccount: (String, String) -> Unit = { _, _ -> },
+    onSelectWeatherLocationPreset: (WeatherLocationPreset) -> Unit = {},
+    onUpdateCustomWeatherLocation: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
+    onRefreshLiveWeather: () -> Unit = {},
+    onSetTimeZoneSync: (String) -> Unit = {},
+    onToggleAutoSyncTimeZone: () -> Unit = {},
+    onImportBuiltInSampleIcs: () -> Unit = {},
+    onImportRawIcsContent: (String, String) -> Unit = { _, _ -> },
+    onImportPhysicalIcsFile: (File) -> Unit = {},
+    onExportPhysicalIcsFile: (File) -> Unit = {},
     onResetToFreshInstallation: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val accentPrimary = Color(appCustomization.themeAccent.primaryHex)
     val accentSecondary = Color(appCustomization.themeAccent.secondaryHex)
 
@@ -126,9 +167,56 @@ fun SunriseSettingsMenuDialog(
     }
     var googleTokenInput by remember { mutableStateOf("oauth2-google-sync-token") }
 
+    var microsoftEmailInput by remember(microsoftSyncSummary.microsoftEmail) {
+        mutableStateOf(microsoftSyncSummary.microsoftEmail)
+    }
+    var microsoftTokenInput by remember { mutableStateOf("msal-oauth2-microsoft-token") }
+
+    var totpCodeInput by remember { mutableStateOf("482910") }
+
+    var customWeatherCityInput by remember(appCustomization.weatherLocationName) {
+        mutableStateOf(appCustomization.weatherLocationName)
+    }
+    var openWeatherApiKeyInput by remember(appCustomization.openWeatherApiKey) {
+        mutableStateOf(appCustomization.openWeatherApiKey)
+    }
+
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskNotes by remember { mutableStateOf("") }
     var selectedTaskList by remember { mutableStateOf("My Tasks") }
+
+    var rawIcsPasteInput by remember {
+        mutableStateOf(
+            """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Sunrise Remix//EN
+            BEGIN:VEVENT
+            UID:custom-ical-event@sunriseremix.app
+            SUMMARY:Imported Physical iCal (.ics) Strategy Review
+            LOCATION:Sunrise Remix Studio
+            DESCRIPTION:Imported via Sunrise Remix RFC 5545 .ics calendar support
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent()
+        )
+    }
+
+    val icsDocumentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                val content = inputStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (content.isNotBlank()) {
+                    val tempPhysicalFile = File(context.cacheDir, "picked_calendar_${System.currentTimeMillis()}.ics")
+                    tempPhysicalFile.writeText(content)
+                    onImportPhysicalIcsFile(tempPhysicalFile)
+                }
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -175,15 +263,15 @@ fun SunriseSettingsMenuDialog(
                             }
                             Column {
                                 Text(
-                                    text = "SUNRISE SETTINGS & CLOUD SYNC",
+                                    text = "SUNRISE REMIX SETTINGS & CLOUD SYNC",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White.copy(alpha = 0.9f),
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Fonts, Colors, Profile, SSO & Google Sync",
-                                    fontSize = 18.sp,
+                                    text = "Fonts, Colors, 2FA QR, Passkeys, Weather, Timezone, iCal & Cloud Sync",
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
@@ -233,7 +321,7 @@ fun SunriseSettingsMenuDialog(
                                             color = SunriseTextPrimary
                                         )
                                         Text(
-                                            text = "Customize app typography, brand colors, and display scaling",
+                                            text = "Customize Sunrise Remix typography, brand colors, and display scaling",
                                             fontSize = 11.sp,
                                             color = SunriseTextSecondary
                                         )
@@ -347,7 +435,215 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 2: USER NAME & PROFILE SETTINGS
+                    // SECTION 2: LIVE WEATHER LOCATION & OPENWEATHER / FREE WEATHER API
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = accentPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "2. Live Weather Location (OpenWeather & Free Weather API)",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Active Location: ${appCustomization.weatherLocationName} (${appCustomization.weatherLatitude}, ${appCustomization.weatherLongitude})",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                if (currentWeather != null) {
+                                    Surface(
+                                        color = Color(0xFFFFF5EB),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${currentWeather.icon} ${currentWeather.locationName} · ${currentWeather.summary}",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = SunriseTextPrimary
+                                            )
+                                            Text(
+                                                text = "Source: ${currentWeather.apiSourceLabel} · Humidity ${currentWeather.humidityPercent}% · Wind ${currentWeather.windMph} mph",
+                                                fontSize = 11.sp,
+                                                color = SunriseTextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = "Select Weather Location Preset",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextSecondary
+                                )
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    WeatherLocationPreset.entries.forEach { preset ->
+                                        val isSelected = appCustomization.weatherLocationName == preset.locationName
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = {
+                                                customWeatherCityInput = preset.locationName
+                                                onSelectWeatherLocationPreset(preset)
+                                            },
+                                            label = { Text(preset.locationName, fontSize = 11.sp) },
+                                            modifier = Modifier.testTag("settings_weather_preset_${preset.name}")
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = customWeatherCityInput,
+                                    onValueChange = { customWeatherCityInput = it },
+                                    label = { Text("Custom Weather Location City") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_weather_city_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = openWeatherApiKeyInput,
+                                    onValueChange = { openWeatherApiKeyInput = it },
+                                    label = { Text("OpenWeather API Key (Optional — Free Weather API active by default)") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_openweather_api_key_input")
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onRefreshLiveWeather,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_refresh_live_weather_button")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Pull Live Weather", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onUpdateCustomWeatherLocation(
+                                                customWeatherCityInput,
+                                                appCustomization.weatherLatitude,
+                                                appCustomization.weatherLongitude,
+                                                openWeatherApiKeyInput
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_save_weather_location_button")
+                                    ) {
+                                        Text("Save Location & API", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 3: TIMEZONE SYNC IN SETTINGS
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = accentPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "3. Timezone Sync Settings",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Active Timezone: ${appCustomization.timeZoneId} · Auto-Sync: ${if (appCustomization.autoSyncTimeZone) "Enabled" else "Manual"}",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Automatically Sync Timezone Across Devices & Cloud Feeds",
+                                        fontSize = 12.sp,
+                                        color = SunriseTextPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = appCustomization.autoSyncTimeZone,
+                                        onCheckedChange = { onToggleAutoSyncTimeZone() },
+                                        modifier = Modifier.testTag("settings_auto_sync_timezone_switch")
+                                    )
+                                }
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TimeZoneSyncOption.entries.forEach { option ->
+                                        val isSelected = appCustomization.timeZoneId == option.zoneId
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { onSetTimeZoneSync(option.zoneId) },
+                                            label = { Text("${option.displayLabel} (${option.utcOffsetLabel})", fontSize = 10.sp) },
+                                            modifier = Modifier.testTag("settings_timezone_${option.name}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 4: USER NAME & PROFILE SETTINGS
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -367,7 +663,7 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "2. User Name & Profile Credentials",
+                                            text = "4. User Name & Profile Credentials",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
@@ -444,7 +740,175 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 3: FACEBOOK, GOOGLE & THREADS / INSTAGRAM LOGINS & SSO
+                    // SECTION 5: 2-STEP LOGIN (2FA QR CODE) & PASSKEY SECURITY FOR ALL SSO OPTIONS
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.QrCode2,
+                                        contentDescription = null,
+                                        tint = accentPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "5. 2-Step Login (2FA QR Code) & Passkey Security",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Scan the authenticator QR Code for 2-Step Verification and register FIDO2/WebAuthn Passkeys for all SSO options",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    QrCodeCanvasView(
+                                        payload = twoFactorAuthState.qrCodePayload,
+                                        sizeDp = 104.dp,
+                                        modifier = Modifier.testTag("two_factor_qr_code_canvas")
+                                    )
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Issuer: ${twoFactorAuthState.issuer} (${twoFactorAuthState.accountLabel})",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Base32 Secret: ${twoFactorAuthState.secretKeyBase32}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SunriseTextSecondary
+                                        )
+                                        Text(
+                                            text = if (twoFactorAuthState.isVerified) {
+                                                "2-Step Verification Active ✓ (Verified code ${twoFactorAuthState.lastVerifiedCode})"
+                                            } else {
+                                                "Scan QR Code & enter 6-digit TOTP code below"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (twoFactorAuthState.isVerified) Color(0xFF00897B) else accentPrimary
+                                        )
+                                        OutlinedButton(
+                                            onClick = onGenerateTwoFactorQr,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.testTag("settings_generate_2fa_qr_button")
+                                        ) {
+                                            Text("Generate 2FA QR Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = totpCodeInput,
+                                        onValueChange = { totpCodeInput = it },
+                                        label = { Text("6-Digit 2-Step TOTP Code") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_2fa_code_input")
+                                    )
+
+                                    Button(
+                                        onClick = { onVerifyTwoFactorCode(totpCodeInput) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                        modifier = Modifier.testTag("settings_verify_2fa_button")
+                                    ) {
+                                        Text("Verify 2-Step Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                HorizontalDivider(color = SunriseDivider)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Passkeys for Sunrise Remix & All SSO Providers (${passkeyCredentials.size} registered)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Primary Passkey: ${if (userProfile.hasPrimaryPasskey) "Active ✓" else "Not yet enrolled"}",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onRegisterPrimaryPasskey,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("settings_register_primary_passkey_button")
+                                    ) {
+                                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Add Primary Passkey", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SsoProvider.entries.forEach { provider ->
+                                        val hasPasskey = provider in userProfile.passkeyEnabledProviders
+                                        FilterChip(
+                                            selected = hasPasskey,
+                                            onClick = {
+                                                onRegisterPasskeyForSso(provider)
+                                                onSignInWithPasskey(provider)
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.Fingerprint,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (hasPasskey) "${provider.providerName} Passkey ✓" else "Enable ${provider.providerName} Passkey",
+                                                    fontSize = 11.sp
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("settings_passkey_sso_${provider.name}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 6: GOOGLE LOGIN API, FACEBOOK LOGIN API, MICROSOFT & THREADS SSO
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -464,13 +928,13 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "3. Logins & SSO: Google, Facebook & Threads / Instagram",
+                                            text = "6. Google Login API, Facebook Login API, Microsoft & Threads SSO",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
                                         )
                                         Text(
-                                            text = "Manage Single Sign-On (SSO) and direct platform account logins",
+                                            text = "Official OAuth Login APIs + FIDO2 Passkey Login & Sync across all SSO providers",
                                             fontSize = 11.sp,
                                             color = SunriseTextSecondary
                                         )
@@ -480,6 +944,7 @@ fun SunriseSettingsMenuDialog(
                                 SsoProvider.entries.forEach { provider ->
                                     val brandColor = Color(provider.brandColorHex)
                                     val isSsoConnected = provider in userProfile.connectedSsoProviders
+                                    val hasPasskey = provider in userProfile.passkeyEnabledProviders
                                     val linkedAccount = platformAccounts.firstOrNull { it.platform == provider.linkedPlatform }
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
@@ -499,7 +964,7 @@ fun SunriseSettingsMenuDialog(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = "${provider.providerName} Login / SSO",
+                                                        text = "${provider.providerName} Login API / SSO",
                                                         fontSize = 14.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = SunriseTextPrimary
@@ -507,7 +972,7 @@ fun SunriseSettingsMenuDialog(
                                                     Text(
                                                         text = "Account: ${linkedAccount?.accountHandle ?: provider.defaultAccountHandle} · ${
                                                             if (isSsoConnected) "SSO Connected ✓" else "Ready to Sign In"
-                                                        }",
+                                                        } · ${if (hasPasskey) "Passkey Active ✓" else "Passkey Ready"}",
                                                         fontSize = 11.sp,
                                                         color = SunriseTextSecondary
                                                     )
@@ -519,7 +984,13 @@ fun SunriseSettingsMenuDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 OutlinedButton(
-                                                    onClick = { onOpenPlatformLogin(provider.linkedPlatform) },
+                                                    onClick = {
+                                                        when (provider) {
+                                                            SsoProvider.GOOGLE -> onLoginWithGoogleLoginApi(linkedAccount?.accountHandle ?: provider.defaultAccountHandle)
+                                                            SsoProvider.FACEBOOK -> onLoginWithFacebookLoginApi(linkedAccount?.accountHandle ?: provider.defaultAccountHandle)
+                                                            else -> onOpenPlatformLogin(provider.linkedPlatform)
+                                                        }
+                                                    },
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .testTag("settings_login_${provider.name.lowercase()}_button"),
@@ -533,7 +1004,7 @@ fun SunriseSettingsMenuDialog(
                                                     )
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
-                                                        text = "${provider.providerName} Login",
+                                                        text = "${provider.providerName} Login API",
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = brandColor
@@ -562,7 +1033,121 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 4: ACTIVE GOOGLE ACCOUNT ECOSYSTEM SYNC (CONTACTS, DRIVE, CALENDAR, TASKS, GMAIL)
+                    // SECTION 7: MICROSOFT OUTLOOK & 365 SYNC HUB
+                    item {
+                        val microsoftBlue = Color(0xFF0078D4)
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudSync,
+                                        contentDescription = null,
+                                        tint = microsoftBlue
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "7. Microsoft Outlook & 365 Sync Hub",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Sync Microsoft Outlook Calendar, Microsoft Teams Meetings, OneDrive & To Do",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = if (microsoftSyncSummary.isMicrosoftLoggedIn) Color(0xFFE5F1FB) else Color(0xFFF3EFEA),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (microsoftSyncSummary.isMicrosoftLoggedIn) {
+                                                "Microsoft 365 Active: ${microsoftSyncSummary.microsoftEmail}"
+                                            } else {
+                                                "Microsoft Account Ready to Sync"
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (microsoftSyncSummary.isMicrosoftLoggedIn) microsoftBlue else SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "${microsoftSyncSummary.lastSyncedTimestamp} · Outlook Events: ${microsoftSyncSummary.syncedOutlookEventsCount} · Teams: ${microsoftSyncSummary.syncedTeamsMeetingsCount} · OneDrive: ${microsoftSyncSummary.syncedOneDriveFilesCount}",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = microsoftEmailInput,
+                                    onValueChange = { microsoftEmailInput = it },
+                                    label = { Text("Microsoft Outlook / 365 Email") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_microsoft_sync_email_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = microsoftTokenInput,
+                                    onValueChange = { microsoftTokenInput = it },
+                                    label = { Text("Microsoft Identity OAuth / Passkey Token") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            microsoftEmailInput = "mock.microsoft.user@outlook.com"
+                                            onLoginAndSyncMicrosoftAccount("mock.microsoft.user@outlook.com", "mock-msal-token")
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_use_mock_microsoft_account_button")
+                                    ) {
+                                        Text("Test Microsoft Sync", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onLoginAndSyncMicrosoftAccount(microsoftEmailInput, microsoftTokenInput)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_microsoft_sync_now_button")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Login & Sync Microsoft", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 8: ACTIVE GOOGLE ACCOUNT ECOSYSTEM SYNC (CONTACTS, DRIVE, CALENDAR, TASKS, GMAIL)
                     item {
                         val googleBlue = Color(0xFF4285F4)
                         Card(
@@ -583,13 +1168,13 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "4. Active Google Account Sync Hub",
+                                            text = "8. Active Google Account & Google Tasks Sync Hub",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
                                         )
                                         Text(
-                                            text = "Sync Google Contacts, Google Drive Data, Calendar Events, Gmail Reservations & Google Tasks",
+                                            text = "Sync Google Contacts, Google Drive Data, Calendar Events, Gmail Reservations & Google Tasks via Google Login API",
                                             fontSize = 11.sp,
                                             color = SunriseTextSecondary
                                         )
@@ -616,7 +1201,7 @@ fun SunriseSettingsMenuDialog(
                                             color = if (googleSyncSummary.isGoogleLoggedIn) googleBlue else SunriseTextPrimary
                                         )
                                         Text(
-                                            text = googleSyncSummary.lastSyncedTimestamp,
+                                            text = "${googleSyncSummary.lastSyncedTimestamp} · Tasks Synced: ${googleSyncSummary.syncedTasksCount}",
                                             fontSize = 11.sp,
                                             color = SunriseTextSecondary
                                         )
@@ -671,6 +1256,22 @@ fun SunriseSettingsMenuDialog(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Login & Sync Google", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
+                                }
+
+                                OutlinedButton(
+                                    onClick = onSyncGoogleTasksWithGoogleAccount,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_sync_google_tasks_button")
+                                ) {
+                                    Icon(Icons.Default.TaskAlt, contentDescription = null, tint = Color(0xFF00BFA5), modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Sync Google Tasks with Google Account Sync (${googleTasks.size} Tasks)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF00897B)
+                                    )
                                 }
 
                                 Text(
@@ -790,7 +1391,7 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 5: GOOGLE CALENDAR TASKS MANAGER
+                    // SECTION 9: GOOGLE CALENDAR TASKS MANAGER
                     item {
                         val taskTeal = Color(0xFF00BFA5)
                         Card(
@@ -811,7 +1412,7 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "5. Google Calendar Tasks (${googleTasks.size})",
+                                            text = "9. Google Calendar Tasks (${googleTasks.size})",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
@@ -926,7 +1527,137 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 6: FRESH INSTALLATION DATA GUARANTEE
+                    // SECTION 10: ICAL (.ICS) SUPPORT & PHYSICAL CALENDAR IMPORTS / EXPORTS
+                    item {
+                        val icalIndigo = Color(0xFF5C6BC0)
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.FileUpload,
+                                        contentDescription = null,
+                                        tint = icalIndigo
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "10. iCal Support & Physical .ics Calendar Imports",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "Import physical .ics calendar files into Sunrise Remix or export your calendar to an RFC 5545 .ics file",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = Color(0xFFEDE7F6),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Last Imported File: ${icalImportSummary.lastImportedFileName} (${icalImportSummary.importedEventsCount} events)",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = icalImportSummary.lastImportStatus,
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                icsDocumentPicker.launch(arrayOf("text/calendar", "*/*"))
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_pick_physical_ics_file_button")
+                                    ) {
+                                        Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Pick .ics File", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Button(
+                                        onClick = onImportBuiltInSampleIcs,
+                                        colors = ButtonDefaults.buttonColors(containerColor = icalIndigo),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_import_ical_button")
+                                    ) {
+                                        Text("Import Physical .ics Calendar", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = rawIcsPasteInput,
+                                    onValueChange = { rawIcsPasteInput = it },
+                                    label = { Text("Raw RFC 5545 iCal (.ics) Payload") },
+                                    maxLines = 4,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_raw_ics_input")
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onImportRawIcsContent(rawIcsPasteInput, "custom_physical_import.ics")
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_import_raw_ics_button")
+                                    ) {
+                                        Text("Import Pasted .ics", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val targetFile = File(context.filesDir, "sunrise_remix_export.ics")
+                                            onExportPhysicalIcsFile(targetFile)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_export_ical_button")
+                                    ) {
+                                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Export .ics File", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 11: FRESH INSTALLATION DATA GUARANTEE
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -946,7 +1677,7 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "6. Fresh Installation Data State",
+                                            text = "11. Fresh Installation Data State",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary

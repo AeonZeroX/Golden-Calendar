@@ -409,6 +409,7 @@ fun EventEditorDialog(
                                 selectedPlatform = platform
                                 selectedColor = when (platform) {
                                     IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
+                                    IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
                                     IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
                                     IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
                                     IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL

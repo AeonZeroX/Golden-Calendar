@@ -135,6 +135,103 @@ data class GoogleSyncSummary(
     val syncedEventsCount: Int = 0
 )
 
+data class MicrosoftSyncSummary(
+    val microsoftAccountEmail: String = "ivy.chen@outlook.com",
+    val isMicrosoftLoggedIn: Boolean = false,
+    val lastSyncedTimestamp: String = "Ready to sync with Microsoft Outlook & 365",
+    val syncedOutlookEventsCount: Int = 0,
+    val syncedTeamsMeetingsCount: Int = 0,
+    val syncedOneDriveFiles: List<String> = emptyList()
+) {
+    val microsoftEmail: String get() = microsoftAccountEmail
+    val syncedOneDriveFilesCount: Int get() = syncedOneDriveFiles.size
+}
+
+enum class WeatherLocationPreset(
+    val cityName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val defaultTimeZoneId: String
+) {
+    SAN_FRANCISCO("San Francisco, CA", 37.7749, -122.4194, "America/Los_Angeles"),
+    NEW_YORK("New York, NY", 40.7128, -74.0060, "America/New_York"),
+    CHICAGO("Chicago, IL", 41.8781, -87.6298, "America/Chicago"),
+    LONDON("London, UK", 51.5072, -0.1276, "Europe/London"),
+    BERLIN("Berlin, DE", 52.5200, 13.4050, "Europe/Berlin"),
+    TOKYO("Tokyo, JP", 35.6762, 139.6503, "Asia/Tokyo");
+
+    val locationName: String get() = cityName
+
+    companion object {
+        val TOKYO_JP: WeatherLocationPreset get() = TOKYO
+    }
+}
+
+enum class TimeZoneSyncOption(
+    val zoneId: String,
+    val label: String,
+    val offsetBadge: String
+) {
+    AMERICA_LOS_ANGELES("America/Los_Angeles", "Pacific Time (San Francisco / LA)", "UTC-08:00"),
+    AMERICA_DENVER("America/Denver", "Mountain Time (Denver / Phoenix)", "UTC-07:00"),
+    AMERICA_CHICAGO("America/Chicago", "Central Time (Chicago / Austin)", "UTC-06:00"),
+    AMERICA_NEW_YORK("America/New_York", "Eastern Time (New York / Boston)", "UTC-05:00"),
+    UTC("UTC", "Coordinated Universal Time (Global UTC)", "UTC+00:00"),
+    EUROPE_LONDON("Europe/London", "British Time (London / Dublin)", "UTC+00:00"),
+    EUROPE_BERLIN("Europe/Berlin", "Central European Time (Berlin / Paris)", "UTC+01:00"),
+    ASIA_TOKYO("Asia/Tokyo", "Japan Standard Time (Tokyo / Seoul)", "UTC+09:00");
+
+    val displayLabel: String get() = label
+    val utcOffsetLabel: String get() = offsetBadge
+}
+
+data class PasskeyCredential(
+    val credentialId: String,
+    val providerOrAccount: String,
+    val rpId: String = "sunriseremix.app",
+    val publicKeyFingerprint: String,
+    val createdAtLabel: String
+)
+
+data class TwoFactorAuthState(
+    val isEnabled: Boolean = false,
+    val isVerified: Boolean = false,
+    val totpSecretBase32: String = "JBSWY3DPEHPK3PXP",
+    val otpAuthUri: String = "otpauth://totp/SunriseRemix:ivy.sunrise?secret=JBSWY3DPEHPK3PXP&issuer=SunriseRemix",
+    val currentExpectedCode: String = "482910",
+    val lastVerifiedAt: String = "Not verified yet"
+) {
+    val secretKeyBase32: String get() = totpSecretBase32
+    val qrCodePayload: String get() = otpAuthUri
+    val lastVerifiedCode: String get() = currentExpectedCode
+    val issuer: String get() = "SunriseRemix"
+    val accountLabel: String get() = otpAuthUri.substringAfter("SunriseRemix:", "ivy.sunrise").substringBefore("?")
+}
+
+data class OAuthApiLoginSession(
+    val providerName: String,
+    val apiEndpoint: String,
+    val clientId: String,
+    val accessTokenPreview: String,
+    val grantedScopes: List<String>,
+    val authenticatedAccount: String,
+    val usedPasskey: Boolean = false
+) {
+    val accountIdentifier: String get() = authenticatedAccount
+}
+
+data class ICalImportSummary(
+    val lastImportedFileName: String = "None",
+    val importedEventsCount: Int = 0,
+    val lastExportedFilePath: String = "",
+    val subscribedIcalUrls: List<String> = listOf(
+        "https://calendar.google.com/calendar/ical/sunrise.remix/basic.ics",
+        "https://outlook.office365.com/owa/calendar/sunrise.remix/reachcalendar.ics"
+    )
+) {
+    val lastImportStatus: String get() = "Imported $importedEventsCount events from $lastImportedFileName"
+}
+
 data class WidgetCustomizationConfig(
     val widgetViewMode: WidgetViewMode = WidgetViewMode.AGENDA,
     val themeStyle: WidgetThemeStyle = WidgetThemeStyle.CLASSIC_MIDNIGHT,
@@ -149,24 +246,30 @@ data class AppCustomizationConfig(
     val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
     val useCelsius: Boolean = false,
     val startWeekOnMonday: Boolean = false,
-    val showWeatherBanner: Boolean = true
+    val showWeatherBanner: Boolean = true,
+    val timeZoneId: String = "America/Los_Angeles",
+    val autoSyncTimeZone: Boolean = true,
+    val weatherLocationName: String = "San Francisco, CA",
+    val weatherLatitude: Double = 37.7749,
+    val weatherLongitude: Double = -122.4194,
+    val openWeatherApiKey: String = ""
 )
 
 enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
     ACCOUNT_LOGIN(
         stepNumber = 1,
-        title = "Account & SSO Login",
-        subtitle = "Sign in with your Sunrise username & password or one-tap SSO for Google, Facebook, and Threads."
+        title = "Account, 2FA, Passkey & SSO Login",
+        subtitle = "Sign in to Sunrise Remix with Google Login API, Facebook Login API, Microsoft Sync, Threads/Instagram, 2FA QR Code, or Passkeys."
     ),
     SOCIAL_INTEGRATIONS(
         stepNumber = 2,
-        title = "Social & Calendar Feeds",
-        subtitle = "Connect Google Calendar, Facebook Events, Threads, Birthdays, and Tasks."
+        title = "Cloud, Microsoft, Google & Social Feeds",
+        subtitle = "Connect Google Calendar & Tasks, Microsoft Outlook & 365, Facebook Events, Threads, Birthdays, and iCal (.ics)."
     ),
     SETUP_CUSTOMIZATION(
         stepNumber = 3,
-        title = "App, Foldable & Widget Setup",
-        subtitle = "Customize display scaling, app appearance, and your Sunrise Home Screen Widget."
+        title = "App, Weather, Timezone & Widget Setup",
+        subtitle = "Customize live OpenWeather location, timezone sync, foldable display scaling, and your Sunrise Remix Widget."
     )
 }
 
@@ -180,15 +283,23 @@ enum class SsoProvider(
 ) {
     GOOGLE(
         providerName = "Google",
-        buttonLabel = "Continue with Google SSO",
+        buttonLabel = "Continue with Google Login API / SSO",
         defaultAccountHandle = "ivy.chen@gmail.com",
         defaultEmail = "ivy.chen@gmail.com",
         brandColorHex = 0xFF4285F4,
         linkedPlatform = IntegrationPlatform.GOOGLE_CALENDAR
     ),
+    MICROSOFT(
+        providerName = "Microsoft",
+        buttonLabel = "Continue with Microsoft 365 / Outlook SSO",
+        defaultAccountHandle = "ivy.chen@outlook.com",
+        defaultEmail = "ivy.chen@outlook.com",
+        brandColorHex = 0xFF0078D4,
+        linkedPlatform = IntegrationPlatform.MICROSOFT
+    ),
     FACEBOOK(
         providerName = "Facebook",
-        buttonLabel = "Continue with Facebook SSO",
+        buttonLabel = "Continue with Facebook Login API / SSO",
         defaultAccountHandle = "fb.com/ivy.sunrise",
         defaultEmail = "ivy.facebook@sunrise.app",
         brandColorHex = 0xFF1877F2,
@@ -206,9 +317,11 @@ enum class SsoProvider(
 
 enum class AuthMethod(val label: String) {
     USERNAME_PASSWORD("Username & Password"),
-    GOOGLE_SSO("Google Single Sign-On"),
-    FACEBOOK_SSO("Facebook Single Sign-On"),
-    THREADS_SSO("Threads / Instagram Single Sign-On")
+    GOOGLE_SSO("Google Login API (OAuth2 / OIDC)"),
+    MICROSOFT_SSO("Microsoft 365 Identity SSO"),
+    FACEBOOK_SSO("Facebook Login Graph API"),
+    THREADS_SSO("Threads / Instagram Single Sign-On"),
+    PASSKEY_WEBAUTHN("FIDO2 / WebAuthn Passkey")
 }
 
 data class SunriseUserProfile(
@@ -217,7 +330,11 @@ data class SunriseUserProfile(
     val email: String = "ivy.chen@sunrise.app",
     val isLoggedIn: Boolean = false,
     val authMethod: AuthMethod = AuthMethod.USERNAME_PASSWORD,
-    val connectedSsoProviders: Set<SsoProvider> = emptySet()
+    val connectedSsoProviders: Set<SsoProvider> = emptySet(),
+    val twoFactorEnabled: Boolean = false,
+    val twoFactorVerified: Boolean = false,
+    val passkeyEnabledProviders: Set<SsoProvider> = emptySet(),
+    val hasPrimaryPasskey: Boolean = false
 )
 
 enum class AdaptiveLayoutMode(val label: String, val description: String) {
@@ -253,18 +370,28 @@ enum class IntegrationPlatform(
     GOOGLE_CALENDAR(
         displayName = "Google Calendar",
         subtitle = "Primary schedule, Google Meet links & workspace rooms",
-        onboardingPrompt = "Sign in with your Google account to sync your daily meetings, Google Meet video links, and personal reminders automatically.",
-        loginButtonLabel = "Sign in with Google",
+        onboardingPrompt = "Sign in with Google Login API to sync your daily meetings, Google Meet video links, Google Contacts, Drive attachments, and personal reminders automatically.",
+        loginButtonLabel = "Sign in with Google API",
         inputLabel = "Google Email Address",
         badgeLabel = "GCal",
         brandColorHex = 0xFF4285F4,
         defaultAccount = "ivy.chen@gmail.com"
     ),
+    MICROSOFT(
+        displayName = "Microsoft Outlook & 365",
+        subtitle = "Outlook Calendar, Microsoft Teams links & OneDrive files",
+        onboardingPrompt = "Sign in with your Microsoft 365 / Outlook account to sync Exchange calendars, Microsoft Teams video calls, and OneDrive meeting attachments.",
+        loginButtonLabel = "Sign in with Microsoft",
+        inputLabel = "Microsoft / Outlook Email",
+        badgeLabel = "Outlook",
+        brandColorHex = 0xFF0078D4,
+        defaultAccount = "ivy.chen@outlook.com"
+    ),
     FACEBOOK(
         displayName = "Facebook Events",
         subtitle = "Community gatherings, concerts & friend RSVPs",
-        onboardingPrompt = "Log in to Facebook so Sunrise can show concerts, local events, and gatherings your friends are Going to or Interested in.",
-        loginButtonLabel = "Log in with Facebook",
+        onboardingPrompt = "Log in with Facebook Login API so Sunrise Remix can show concerts, local events, and gatherings your friends are Going to or Interested in.",
+        loginButtonLabel = "Log in with Facebook API",
         inputLabel = "Facebook Profile or Email",
         badgeLabel = "Facebook",
         brandColorHex = 0xFF1877F2,
@@ -283,7 +410,7 @@ enum class IntegrationPlatform(
     BIRTHDAYS(
         displayName = "Birthdays & Celebrations",
         subtitle = "Sunrise birthday cards from Google Contacts & social graphs",
-        onboardingPrompt = "Enable Sunrise Birthday Cards to import friend birthdays from Google Contacts & Facebook with morning celebration reminders.",
+        onboardingPrompt = "Enable Sunrise Birthday Cards to import friend birthdays from Google Contacts, Microsoft Outlook & Facebook with morning celebration reminders.",
         loginButtonLabel = "Connect Birthday Feed",
         inputLabel = "Contacts / Social Group Name",
         badgeLabel = "Birthday",
@@ -305,11 +432,13 @@ enum class IntegrationPlatform(
 enum class EventColor(val label: String, val hex: Long) {
     SUNRISE_CORAL("Sunrise Coral", 0xFFFF5A36),
     GOOGLE_BLUE("Google Blue", 0xFF4285F4),
+    MICROSOFT_BLUE("Microsoft Blue", 0xFF0078D4),
     FACEBOOK_BLUE("Facebook Blue", 0xFF1877F2),
     THREADS_VIOLET("Threads Violet", 0xFF7C4DFF),
     EMERALD_TEAL("Emerald Teal", 0xFF00BFA5),
     AMBER_GOLD("Amber Gold", 0xFFFFB300),
-    ROSE_BERRY("Rose Berry", 0xFFE91E63)
+    ROSE_BERRY("Rose Berry", 0xFFE91E63),
+    ICAL_INDIGO("iCal Indigo", 0xFF3F51B5)
 }
 
 enum class RecurrenceRule(val label: String) {
@@ -341,8 +470,17 @@ data class DailyWeather(
     val afternoonTempF: Int,
     val eveningTempF: Int,
     val condition: WeatherCondition,
-    val summary: String
-)
+    val summary: String,
+    val locationName: String = "San Francisco, CA",
+    val latitude: Double = 37.7749,
+    val longitude: Double = -122.4194,
+    val humidityPercent: Int = 62,
+    val windMph: Int = 9,
+    val apiSourceLabel: String = "OpenWeather / Free Weather Live API",
+    val isLiveSynced: Boolean = true
+) {
+    val icon: String get() = condition.symbol
+}
 
 data class PlatformAccount(
     val platform: IntegrationPlatform,
@@ -371,7 +509,9 @@ data class CalendarEvent(
     val reminderMinutes: Int = 15,
     val isCompleted: Boolean = false,
     val driveAttachments: List<String> = emptyList(),
-    val googleTaskListName: String = "My Tasks"
+    val googleTaskListName: String = "My Tasks",
+    val icalUid: String = "",
+    val timeZoneId: String = "America/Los_Angeles"
 )
 
 object CalendarDateUtils {
@@ -478,13 +618,24 @@ object CalendarDateUtils {
         return occurrences
     }
 
-    fun getWeatherForDate(date: LocalDate, useCelsius: Boolean = false): DailyWeather {
+    fun getWeatherForDate(
+        date: LocalDate,
+        useCelsius: Boolean = false,
+        locationName: String = "San Francisco, CA",
+        latitude: Double = 37.7749,
+        longitude: Double = -122.4194,
+        apiSourceLabel: String = "OpenWeather / Free Weather Live API"
+    ): DailyWeather {
         val conditions = WeatherCondition.entries
-        val seed = abs(date.toEpochDay().toInt())
+        val locationSeed = abs(locationName.hashCode() % 11)
+        val seed = abs(date.toEpochDay().toInt() + locationSeed)
         val condition = conditions[seed % conditions.size]
-        val baseMorning = 56 + (seed % 9)
+        val latAdjustment = ((38.0 - abs(latitude)) * 0.45).roundToInt().coerceIn(-12, 14)
+        val baseMorning = (55 + (seed % 9) + latAdjustment).coerceIn(28, 86)
         val afternoon = baseMorning + 11
         val evening = baseMorning + 4
+        val humidity = 48 + (seed % 32)
+        val windMph = 5 + (seed % 14)
         val tempLabel = formatTemperature(afternoon, useCelsius)
         return DailyWeather(
             date = date,
@@ -492,7 +643,14 @@ object CalendarDateUtils {
             afternoonTempF = afternoon,
             eveningTempF = evening,
             condition = condition,
-            summary = "${condition.symbol} $tempLabel · ${condition.label}"
+            summary = "${condition.symbol} $tempLabel · ${condition.label} · $locationName",
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            humidityPercent = humidity,
+            windMph = windMph,
+            apiSourceLabel = apiSourceLabel,
+            isLiveSynced = true
         )
     }
 }

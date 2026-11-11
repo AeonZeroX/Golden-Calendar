@@ -7,12 +7,16 @@ import com.droid.sunrisecalendar.model.GoogleContactItem
 import com.droid.sunrisecalendar.model.GoogleDriveAttachment
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import java.time.LocalDate
@@ -39,6 +43,14 @@ interface CalendarDataSource {
     fun saveAppCustomization(config: AppCustomizationConfig) {}
     fun loadGoogleSyncSummary(): GoogleSyncSummary = GoogleSyncSummary()
     fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {}
+    fun loadMicrosoftSyncSummary(): MicrosoftSyncSummary = MicrosoftSyncSummary()
+    fun saveMicrosoftSyncSummary(summary: MicrosoftSyncSummary) {}
+    fun loadTwoFactorAuthState(): TwoFactorAuthState = TwoFactorAuthState()
+    fun saveTwoFactorAuthState(state: TwoFactorAuthState) {}
+    fun loadPasskeyCredentials(): List<PasskeyCredential> = emptyList()
+    fun savePasskeyCredentials(credentials: List<PasskeyCredential>) {}
+    fun loadICalImportSummary(): ICalImportSummary = ICalImportSummary()
+    fun saveICalImportSummary(summary: ICalImportSummary) {}
     fun resetToFreshInstallation() {}
 }
 
@@ -51,6 +63,7 @@ object SunriseSeedData {
                 isEnabled = true,
                 syncedEventCount = when (platform) {
                     IntegrationPlatform.GOOGLE_CALENDAR -> 6
+                    IntegrationPlatform.MICROSOFT -> 2
                     IntegrationPlatform.FACEBOOK -> 3
                     IntegrationPlatform.THREADS -> 3
                     IntegrationPlatform.BIRTHDAYS -> 2
@@ -78,6 +91,25 @@ object SunriseSeedData {
             meetingUrl = "meet.google.com/sun-morn-sync",
             attendees = listOf("Ivy Chen", "Marcus Vance", "Elena Rostova", "Devon Brooks"),
             reminderMinutes = 10
+        ),
+        CalendarEvent(
+            id = "msft-outlook-architecture",
+            title = "Microsoft 365 & Cross-Platform Calendar Sync",
+            description = "Outlook Calendar & Microsoft Teams call reviewing Exchange calendar sync, OneDrive decks, and iCal (.ics) interoperability.",
+            date = anchorDate,
+            startTime = LocalTime.of(10, 0),
+            endTime = LocalTime.of(11, 0),
+            isAllDay = false,
+            location = "Microsoft Teams · Building 92",
+            platform = IntegrationPlatform.MICROSOFT,
+            color = EventColor.MICROSOFT_BLUE,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "ivy.chen@outlook.com",
+            meetingUrl = "teams.microsoft.com/l/meetup-join/sunrise-remix",
+            attendees = listOf("ivy.chen@outlook.com", "elena.rostova@outlook.com"),
+            reminderMinutes = 15,
+            driveAttachments = listOf("OneDrive_Enterprise_Roadmap.pptx")
         ),
         CalendarEvent(
             id = "threads-creator-ama",
@@ -546,6 +578,55 @@ object SunriseSeedData {
 
         return results
     }
+
+    fun syncedMicrosoftEcosystemEvents(
+        microsoftEmail: String,
+        anchorDate: LocalDate
+    ): List<CalendarEvent> {
+        val cleanEmail = microsoftEmail.trim().ifBlank { "ivy.chen@outlook.com" }
+        return listOf(
+            CalendarEvent(
+                id = "msft-sync-teams-exec",
+                title = "Microsoft Outlook Sync: Executive Roadmap & Teams Live",
+                description = "Synced via Microsoft Identity Platform ($cleanEmail) · Includes Teams video conference & OneDrive specification.",
+                date = anchorDate,
+                startTime = LocalTime.of(12, 30),
+                endTime = LocalTime.of(13, 30),
+                isAllDay = false,
+                location = "Microsoft Teams · Executive Channel",
+                platform = IntegrationPlatform.MICROSOFT,
+                color = EventColor.MICROSOFT_BLUE,
+                recurrence = RecurrenceRule.NONE,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = cleanEmail,
+                meetingUrl = "teams.microsoft.com/l/meetup-join/exec-sync",
+                attendees = listOf(cleanEmail, "marcus.vance@outlook.com"),
+                reminderMinutes = 15,
+                driveAttachments = listOf(
+                    "OneDrive_Q4_Enterprise_Deck.pptx",
+                    "SharePoint_Architecture_Notes.docx"
+                )
+            ),
+            CalendarEvent(
+                id = "msft-sync-todo-review",
+                title = "Microsoft 365 Sprint Planning & Exchange Calendar Review",
+                description = "Synced from Microsoft Outlook Calendar ($cleanEmail) · Cross-team schedule alignment.",
+                date = anchorDate.plusDays(1),
+                startTime = LocalTime.of(14, 0),
+                endTime = LocalTime.of(15, 0),
+                isAllDay = false,
+                location = "Outlook Calendar · Hybrid Room 3C",
+                platform = IntegrationPlatform.MICROSOFT,
+                color = EventColor.MICROSOFT_BLUE,
+                recurrence = RecurrenceRule.WEEKLY,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = cleanEmail,
+                meetingUrl = "teams.microsoft.com/l/meetup-join/sprint-plan",
+                attendees = listOf(cleanEmail, "samir.shah@outlook.com"),
+                reminderMinutes = 15
+            )
+        )
+    }
 }
 
 class InMemoryCalendarDataSource(
@@ -560,6 +641,10 @@ class InMemoryCalendarDataSource(
     private var widgetConfig = WidgetCustomizationConfig()
     private var appConfig = AppCustomizationConfig()
     private var googleSyncSummary = GoogleSyncSummary()
+    private var microsoftSyncSummary = MicrosoftSyncSummary()
+    private var twoFactorAuthState = TwoFactorAuthState()
+    private var passkeyCredentials = emptyList<PasskeyCredential>()
+    private var icalImportSummary = ICalImportSummary()
 
     override fun loadEvents(): List<CalendarEvent> = events.toList()
 
@@ -644,6 +729,30 @@ class InMemoryCalendarDataSource(
         googleSyncSummary = summary
     }
 
+    override fun loadMicrosoftSyncSummary(): MicrosoftSyncSummary = microsoftSyncSummary
+
+    override fun saveMicrosoftSyncSummary(summary: MicrosoftSyncSummary) {
+        microsoftSyncSummary = summary
+    }
+
+    override fun loadTwoFactorAuthState(): TwoFactorAuthState = twoFactorAuthState
+
+    override fun saveTwoFactorAuthState(state: TwoFactorAuthState) {
+        twoFactorAuthState = state
+    }
+
+    override fun loadPasskeyCredentials(): List<PasskeyCredential> = passkeyCredentials
+
+    override fun savePasskeyCredentials(credentials: List<PasskeyCredential>) {
+        passkeyCredentials = credentials
+    }
+
+    override fun loadICalImportSummary(): ICalImportSummary = icalImportSummary
+
+    override fun saveICalImportSummary(summary: ICalImportSummary) {
+        icalImportSummary = summary
+    }
+
     override fun resetToFreshInstallation() {
         events.clear()
         events.addAll(SunriseSeedData.initialEvents(anchorDate))
@@ -656,5 +765,9 @@ class InMemoryCalendarDataSource(
         widgetConfig = WidgetCustomizationConfig()
         appConfig = AppCustomizationConfig()
         googleSyncSummary = GoogleSyncSummary()
+        microsoftSyncSummary = MicrosoftSyncSummary()
+        twoFactorAuthState = TwoFactorAuthState()
+        passkeyCredentials = emptyList()
+        icalImportSummary = ICalImportSummary()
     }
 }

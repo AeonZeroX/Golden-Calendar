@@ -3,6 +3,7 @@ package com.droid.sunrisecalendar.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.data.LiveWeatherService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
@@ -12,17 +13,24 @@ import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.OAuthApiLoginSession
 import com.droid.sunrisecalendar.model.OnboardingStep
+import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WeatherLocationPreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
 import com.droid.sunrisecalendar.model.WidgetViewMode
+import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,19 +59,25 @@ data class CalendarUiState(
     val isIntegrationsSheetOpen: Boolean = false,
     val isDisplaySettingsOpen: Boolean = false,
     val isSettingsMenuOpen: Boolean = false,
+    val isWeatherLocationDialogOpen: Boolean = false,
     val isSplashVisible: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val isOnboardingVisible: Boolean = true,
     val onboardingStep: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN,
     val userProfile: SunriseUserProfile = SunriseUserProfile(),
     val googleSyncSummary: GoogleSyncSummary = GoogleSyncSummary(),
+    val microsoftSyncSummary: MicrosoftSyncSummary = MicrosoftSyncSummary(),
+    val twoFactorAuthState: TwoFactorAuthState = TwoFactorAuthState(),
+    val passkeyCredentials: List<PasskeyCredential> = emptyList(),
+    val icalImportSummary: ICalImportSummary = ICalImportSummary(),
+    val activeOAuthSession: OAuthApiLoginSession? = null,
     val ssoPromptProvider: SsoProvider? = null,
     val loginPromptPlatform: IntegrationPlatform? = null,
     val uiScalePreset: UiScalePreset = UiScalePreset.STANDARD_100,
     val layoutOverrideMode: LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT,
     val widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
     val appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
-    val lastSyncStatus: String = "Connected · Google, Facebook & Threads/Instagram active",
+    val lastSyncStatus: String = "Connected · Google, Microsoft, Facebook & Threads/Instagram active",
     val widgetShowWeather: Boolean = true,
     val widgetShowSocialBadges: Boolean = true
 )
@@ -88,6 +102,10 @@ class CalendarViewModel(
             onboardingStep = OnboardingStep.ACCOUNT_LOGIN,
             userProfile = repository.loadUserProfile(),
             googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            twoFactorAuthState = repository.loadTwoFactorAuthState(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            icalImportSummary = repository.loadICalImportSummary(),
             uiScalePreset = repository.loadUiScalePreset(),
             layoutOverrideMode = repository.loadLayoutOverrideMode(),
             widgetCustomization = initialWidgetConfig,
@@ -282,6 +300,316 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(isSettingsMenuOpen = open)
     }
 
+    fun setWeatherLocationDialogOpen(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isWeatherLocationDialogOpen = open)
+    }
+
+    fun selectWeatherLocationPreset(
+        preset: WeatherLocationPreset,
+        allowNetwork: Boolean = false
+    ) {
+        val updated = _uiState.value.appCustomization.copy(
+            weatherLocationName = preset.locationName,
+            weatherLatitude = preset.latitude,
+            weatherLongitude = preset.longitude
+        )
+        repository.saveAppCustomization(updated)
+        val liveWeather = LiveWeatherService.fetchLiveWeather(
+            date = _uiState.value.selectedDate,
+            locationName = updated.weatherLocationName,
+            latitude = updated.weatherLatitude,
+            longitude = updated.weatherLongitude,
+            useCelsius = updated.useCelsius,
+            openWeatherApiKey = updated.openWeatherApiKey,
+            allowNetwork = allowNetwork
+        )
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            selectedDateWeather = liveWeather,
+            lastSyncStatus = "Live Weather location set to ${preset.locationName} (${liveWeather.apiSourceLabel})"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun updateCustomWeatherLocation(
+        locationName: String,
+        latitude: Double,
+        longitude: Double,
+        openWeatherApiKey: String = _uiState.value.appCustomization.openWeatherApiKey,
+        allowNetwork: Boolean = false
+    ) {
+        val cleanName = locationName.trim().ifBlank { "Custom Location" }
+        val updated = _uiState.value.appCustomization.copy(
+            weatherLocationName = cleanName,
+            weatherLatitude = latitude,
+            weatherLongitude = longitude,
+            openWeatherApiKey = openWeatherApiKey.trim()
+        )
+        repository.saveAppCustomization(updated)
+        val liveWeather = LiveWeatherService.fetchLiveWeather(
+            date = _uiState.value.selectedDate,
+            locationName = updated.weatherLocationName,
+            latitude = updated.weatherLatitude,
+            longitude = updated.weatherLongitude,
+            useCelsius = updated.useCelsius,
+            openWeatherApiKey = updated.openWeatherApiKey,
+            allowNetwork = allowNetwork
+        )
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            selectedDateWeather = liveWeather,
+            lastSyncStatus = "Updated weather location to $cleanName (${liveWeather.apiSourceLabel})"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun refreshLiveWeatherFromApi(allowNetwork: Boolean = false): DailyWeather {
+        val appConfig = _uiState.value.appCustomization
+        val liveWeather = LiveWeatherService.fetchLiveWeather(
+            date = _uiState.value.selectedDate,
+            locationName = appConfig.weatherLocationName,
+            latitude = appConfig.weatherLatitude,
+            longitude = appConfig.weatherLongitude,
+            useCelsius = appConfig.useCelsius,
+            openWeatherApiKey = appConfig.openWeatherApiKey,
+            allowNetwork = allowNetwork
+        )
+        _uiState.value = _uiState.value.copy(
+            selectedDateWeather = liveWeather,
+            lastSyncStatus = "Live Weather refreshed from ${liveWeather.apiSourceLabel} for ${liveWeather.locationName}"
+        )
+        onWidgetChanged()
+        return liveWeather
+    }
+
+    fun setTimeZoneSync(
+        timeZoneId: String,
+        autoSync: Boolean = _uiState.value.appCustomization.autoSyncTimeZone
+    ) {
+        val cleanZone = timeZoneId.trim().ifBlank { "America/Los_Angeles" }
+        val updated = _uiState.value.appCustomization.copy(
+            timeZoneId = cleanZone,
+            autoSyncTimeZone = autoSync
+        )
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Timezone sync updated to $cleanZone (Auto-Sync: ${if (autoSync) "ON" else "OFF"})"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleAutoSyncTimeZone() {
+        val current = _uiState.value.appCustomization
+        val nextAuto = !current.autoSyncTimeZone
+        setTimeZoneSync(timeZoneId = current.timeZoneId, autoSync = nextAuto)
+    }
+
+    fun loginAndSyncMicrosoftAccount(
+        microsoftEmail: String,
+        authToken: String = "msal-oauth2-token",
+        usePasskey: Boolean = false
+    ): MicrosoftSyncSummary {
+        val summary = repository.loginAndSyncMicrosoftAccount(
+            microsoftEmail = microsoftEmail,
+            authToken = authToken,
+            usePasskey = usePasskey
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            microsoftSyncSummary = summary,
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            lastSyncStatus = summary.lastSyncedTimestamp
+        )
+        recomputeState()
+        onWidgetChanged()
+        return _uiState.value.microsoftSyncSummary
+    }
+
+    fun loginWithGoogleLoginApi(
+        googleEmail: String,
+        idToken: String = "google-oidc-token",
+        usePasskey: Boolean = false
+    ): OAuthApiLoginSession {
+        val session = repository.loginWithGoogleLoginApi(
+            googleEmail = googleEmail,
+            idToken = idToken,
+            usePasskey = usePasskey
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            activeOAuthSession = session,
+            ssoPromptProvider = null,
+            lastSyncStatus = "Authenticated via ${session.apiEndpoint} (${session.accountIdentifier})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return session
+    }
+
+    fun loginWithFacebookLoginApi(
+        facebookAccount: String,
+        accessToken: String = "fb-graph-token",
+        usePasskey: Boolean = false
+    ): OAuthApiLoginSession {
+        val session = repository.loginWithFacebookLoginApi(
+            facebookAccount = facebookAccount,
+            accessToken = accessToken,
+            usePasskey = usePasskey
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            activeOAuthSession = session,
+            ssoPromptProvider = null,
+            lastSyncStatus = "Authenticated via ${session.apiEndpoint} (${session.accountIdentifier})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return session
+    }
+
+    fun signInWithPasskey(
+        provider: SsoProvider,
+        customHandle: String = provider.defaultAccountHandle
+    ) {
+        val updatedProfile = repository.signInWithPasskey(provider, customHandle)
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            ssoPromptProvider = null,
+            lastSyncStatus = "Signed in with Passkey (FIDO2/WebAuthn) for ${provider.providerName}"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun registerPasskeyForSso(provider: SsoProvider): PasskeyCredential {
+        val credential = repository.registerPasskeyForSso(provider)
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            lastSyncStatus = "Registered Passkey (${credential.credentialId}) for ${provider.providerName}"
+        )
+        recomputeState()
+        return credential
+    }
+
+    fun registerPrimaryPasskey(username: String = _uiState.value.userProfile.username): PasskeyCredential {
+        val credential = repository.registerPrimaryPasskey(username)
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            lastSyncStatus = "Registered Primary Account Passkey (${credential.credentialId})"
+        )
+        recomputeState()
+        return credential
+    }
+
+    fun enableAndGenerateTwoFactorQr(
+        username: String = _uiState.value.userProfile.username
+    ): TwoFactorAuthState {
+        val state = repository.enableAndGenerateTwoFactorQr(username)
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            twoFactorAuthState = state,
+            lastSyncStatus = "Generated 2-Step Verification QR Code (Secret: ${state.secretKeyBase32})"
+        )
+        recomputeState()
+        return state
+    }
+
+    fun verifyTwoFactorCode(enteredCode: String): TwoFactorAuthState {
+        val state = repository.verifyTwoFactorCode(enteredCode)
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            twoFactorAuthState = state,
+            lastSyncStatus = if (state.isVerified) {
+                "2-Step Verification (2FA) verified with code ${state.lastVerifiedCode}"
+            } else {
+                "Invalid 2-Step Verification code. Expected 6-digit TOTP."
+            }
+        )
+        recomputeState()
+        return state
+    }
+
+    fun importIcsContent(
+        icsText: String,
+        sourceFileName: String = "imported_calendar.ics"
+    ): List<CalendarEvent> {
+        val imported = repository.importIcsContent(
+            icsText = icsText,
+            sourceFileName = sourceFileName,
+            fallbackDate = _uiState.value.selectedDate,
+            defaultTimeZoneId = _uiState.value.appCustomization.timeZoneId
+        )
+        _uiState.value = _uiState.value.copy(
+            icalImportSummary = repository.loadICalImportSummary(),
+            lastSyncStatus = "Imported ${imported.size} iCal events from $sourceFileName"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
+    }
+
+    fun importBuiltInSampleIcsCalendar(): List<CalendarEvent> {
+        val imported = repository.importBuiltInSampleIcsCalendar(
+            baseDate = _uiState.value.selectedDate,
+            timeZoneId = _uiState.value.appCustomization.timeZoneId
+        )
+        _uiState.value = _uiState.value.copy(
+            icalImportSummary = repository.loadICalImportSummary(),
+            lastSyncStatus = "Imported ${imported.size} events from sunrise_remix_physical_import.ics"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
+    }
+
+    fun importIcsFromPhysicalFile(file: File): List<CalendarEvent> {
+        val imported = repository.importIcsFromPhysicalFile(
+            file = file,
+            fallbackDate = _uiState.value.selectedDate,
+            defaultTimeZoneId = _uiState.value.appCustomization.timeZoneId
+        )
+        _uiState.value = _uiState.value.copy(
+            icalImportSummary = repository.loadICalImportSummary(),
+            lastSyncStatus = "Imported ${imported.size} iCal events from physical file ${file.name}"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
+    }
+
+    fun exportEventsToPhysicalIcsFile(file: File): File {
+        val exported = repository.exportEventsToPhysicalIcsFile(
+            file = file,
+            timeZoneId = _uiState.value.appCustomization.timeZoneId
+        )
+        _uiState.value = _uiState.value.copy(
+            lastSyncStatus = "Exported calendar to physical iCal file ${exported.name}"
+        )
+        return exported
+    }
+
+    fun syncGoogleTasksWithGoogleAccount(): GoogleSyncSummary {
+        val currentSummary = _uiState.value.googleSyncSummary
+        val targetEmail = currentSummary.googleAccountEmail.ifBlank { "ivy.chen@gmail.com" }
+        val updatedScopes = currentSummary.enabledScopes + GoogleSyncScope.GOOGLE_TASKS
+        return loginAndSyncGoogleAccount(
+            googleEmail = targetEmail,
+            scopes = updatedScopes
+        )
+    }
+
     fun setAppFontFamily(fontFamily: AppFontFamily) {
         val updated = _uiState.value.appCustomization.copy(fontFamily = fontFamily)
         repository.saveAppCustomization(updated)
@@ -361,6 +689,11 @@ class CalendarViewModel(
             selectedDate = initialDate,
             userProfile = repository.loadUserProfile(),
             googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            twoFactorAuthState = repository.loadTwoFactorAuthState(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            icalImportSummary = repository.loadICalImportSummary(),
+            activeOAuthSession = null,
             uiScalePreset = repository.loadUiScalePreset(),
             layoutOverrideMode = repository.loadLayoutOverrideMode(),
             widgetCustomization = freshWidgetConfig,
@@ -593,6 +926,7 @@ class CalendarViewModel(
             .filter { it.platform == IntegrationPlatform.TASKS }
             .sortedWith(compareBy<CalendarEvent> { it.isCompleted }.thenBy { it.date }.thenBy { it.startTime })
         val currentGoogleSummary = repository.loadGoogleSyncSummary()
+        val currentMicrosoftSummary = repository.loadMicrosoftSyncSummary()
 
         _uiState.value = current.copy(
             visibleEvents = expanded,
@@ -607,10 +941,21 @@ class CalendarViewModel(
                 syncedTasksCount = googleTasksList.size,
                 syncedEventsCount = allRawEvents.count { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
             ),
+            microsoftSyncSummary = currentMicrosoftSummary.copy(
+                syncedOutlookEventsCount = allRawEvents.count { it.platform == IntegrationPlatform.MICROSOFT }
+            ),
+            twoFactorAuthState = repository.loadTwoFactorAuthState(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            icalImportSummary = repository.loadICalImportSummary(),
             platformAccounts = accounts,
-            selectedDateWeather = CalendarDateUtils.getWeatherForDate(
+            selectedDateWeather = LiveWeatherService.fetchLiveWeather(
                 date = selected,
-                useCelsius = appConfig.useCelsius
+                locationName = appConfig.weatherLocationName,
+                latitude = appConfig.weatherLatitude,
+                longitude = appConfig.weatherLongitude,
+                useCelsius = appConfig.useCelsius,
+                openWeatherApiKey = appConfig.openWeatherApiKey,
+                allowNetwork = false
             ),
             monthGridDates = monthDates,
             weekDates = weekDates

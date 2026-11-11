@@ -180,6 +180,23 @@ class SunriseSqliteAndWidgetIntegrationTest {
         dbSource.setOnboardingCompleted(true)
         assertTrue(dbSource.isOnboardingCompleted())
 
+        // Test Microsoft Sync, 2FA QR Code, Passkeys & iCal (.ics) SQLite persistence
+        val msSummary = repo.loginAndSyncMicrosoftAccount(
+            microsoftEmail = "ivy.sqlite@outlook.com",
+            authToken = "sqlite-msal-token",
+            usePasskey = true
+        )
+        assertTrue(msSummary.isMicrosoftLoggedIn)
+        assertEquals("ivy.sqlite@outlook.com", dbSource.loadMicrosoftSyncSummary().microsoftEmail)
+        val twoFaState = repo.enableAndGenerateTwoFactorQr("ivy.sunrise")
+        assertTrue(twoFaState.isEnabled)
+        val verifiedTwoFa = repo.verifyTwoFactorCode("482910")
+        assertTrue(verifiedTwoFa.isVerified)
+        assertTrue(dbSource.loadTwoFactorAuthState().isVerified)
+        val importedIcs = repo.importBuiltInSampleIcsCalendar(anchorDate, "America/New_York")
+        assertEquals(2, importedIcs.size)
+        assertEquals(2, dbSource.loadICalImportSummary().importedEventsCount)
+
         dbSource.deleteEvent("sqlite-test-event")
         assertFalse(dbSource.loadEvents().any { it.id == "sqlite-test-event" })
 
@@ -187,6 +204,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         dbSource.resetToFreshInstallation()
         assertFalse(dbSource.isOnboardingCompleted())
         assertFalse(dbSource.loadGoogleSyncSummary().isGoogleLoggedIn)
+        assertFalse(dbSource.loadMicrosoftSyncSummary().isMicrosoftLoggedIn)
         dbSource.close()
     }
 
@@ -330,13 +348,28 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("EVENT INSPECTOR").assertExists()
 
-        // 8. Open Settings Menu & verify Fonts, Colors, Mock Google Account Sync & Google Calendar Tasks UI
+        // 8. Exercise Weather Location & Live API Dialog
+        viewModel.setWeatherLocationDialogOpen(true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("weather_location_dialog").assertExists()
+        viewModel.setWeatherLocationDialogOpen(false)
+        composeTestRule.waitForIdle()
+
+        // 9. Open Settings Menu & verify Fonts, Colors, 2FA QR, Passkeys, Microsoft Sync, Google Sync, Timezone & iCal .ics UI
         viewModel.setSettingsMenuOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
         viewModel.setAppThemeAccent(AppThemeAccent.ROSE_BERRY)
+        viewModel.enableAndGenerateTwoFactorQr("ivy.sunrise")
+        viewModel.verifyTwoFactorCode("482910")
+        viewModel.registerPasskeyForSso(SsoProvider.GOOGLE)
+        viewModel.registerPasskeyForSso(SsoProvider.MICROSOFT)
+        viewModel.loginAndSyncMicrosoftAccount("ivy.chen@outlook.com", "msal-token")
         viewModel.loginAndSyncGoogleAccount("mock.google.user@gmail.com", "mock-token")
+        viewModel.syncGoogleTasksWithGoogleAccount()
+        viewModel.setTimeZoneSync("America/New_York", autoSync = true)
+        viewModel.importBuiltInSampleIcsCalendar()
         viewModel.createGoogleCalendarTask("Compose UI Synced Task", "Notes", anchorDate, "My Tasks")
         composeTestRule.waitForIdle()
         viewModel.setSettingsMenuOpen(false)

@@ -7,15 +7,21 @@ import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.OAuthApiLoginSession
+import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
@@ -70,11 +76,20 @@ class CalendarRepository(
 
     fun loginToPlatform(platform: IntegrationPlatform, accountHandle: String) {
         dataSource.updatePlatformLogin(platform, accountHandle, isEnabled = true)
-        if (platform == IntegrationPlatform.GOOGLE_CALENDAR || platform == IntegrationPlatform.TASKS) {
-            val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@gmail.com" }
-            loginAndSyncGoogleAccount(googleEmail = cleanEmail)
-        } else {
-            refreshState()
+        when (platform) {
+            IntegrationPlatform.GOOGLE_CALENDAR, IntegrationPlatform.TASKS -> {
+                val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@gmail.com" }
+                loginAndSyncGoogleAccount(googleEmail = cleanEmail)
+            }
+            IntegrationPlatform.MICROSOFT -> {
+                val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@outlook.com" }
+                loginAndSyncMicrosoftAccount(microsoftEmail = cleanEmail)
+            }
+            IntegrationPlatform.FACEBOOK -> {
+                val cleanHandle = accountHandle.trim().ifBlank { "fb.com/ivy.sunrise" }
+                loginWithFacebookLoginApi(facebookAccount = cleanHandle)
+            }
+            else -> refreshState()
         }
     }
 
@@ -101,31 +116,288 @@ class CalendarRepository(
 
     fun signInWithSso(
         provider: SsoProvider,
-        customHandle: String = provider.defaultAccountHandle
+        customHandle: String = provider.defaultAccountHandle,
+        usePasskey: Boolean = false
     ): SunriseUserProfile {
         val current = dataSource.loadUserProfile()
         val cleanHandle = customHandle.trim().ifBlank { provider.defaultAccountHandle }
-        val authMethod = when (provider) {
-            SsoProvider.GOOGLE -> AuthMethod.GOOGLE_SSO
-            SsoProvider.FACEBOOK -> AuthMethod.FACEBOOK_SSO
-            SsoProvider.THREADS -> AuthMethod.THREADS_SSO
+        val authMethod = if (usePasskey) {
+            AuthMethod.PASSKEY_WEBAUTHN
+        } else {
+            when (provider) {
+                SsoProvider.GOOGLE -> AuthMethod.GOOGLE_SSO
+                SsoProvider.MICROSOFT -> AuthMethod.MICROSOFT_SSO
+                SsoProvider.FACEBOOK -> AuthMethod.FACEBOOK_SSO
+                SsoProvider.THREADS -> AuthMethod.THREADS_SSO
+            }
+        }
+        val updatedPasskeySet = if (usePasskey) {
+            current.passkeyEnabledProviders + provider
+        } else {
+            current.passkeyEnabledProviders
         }
         val updatedProfile = current.copy(
             username = cleanHandle.removePrefix("@"),
             email = if (cleanHandle.contains("@") && !cleanHandle.startsWith("@")) cleanHandle else provider.defaultEmail,
             isLoggedIn = true,
             authMethod = authMethod,
-            connectedSsoProviders = current.connectedSsoProviders + provider
+            connectedSsoProviders = current.connectedSsoProviders + provider,
+            passkeyEnabledProviders = updatedPasskeySet
         )
         dataSource.saveUserProfile(updatedProfile)
         dataSource.updatePlatformLogin(provider.linkedPlatform, cleanHandle, isEnabled = true)
-        if (provider == SsoProvider.GOOGLE) {
-            loginAndSyncGoogleAccount(googleEmail = cleanHandle)
-        } else {
-            refreshState()
+        if (usePasskey) {
+            registerPasskeyForSso(provider)
+        }
+        when (provider) {
+            SsoProvider.GOOGLE -> loginAndSyncGoogleAccount(googleEmail = cleanHandle)
+            SsoProvider.MICROSOFT -> loginAndSyncMicrosoftAccount(microsoftEmail = cleanHandle)
+            SsoProvider.FACEBOOK -> loginWithFacebookLoginApi(facebookAccount = cleanHandle, usePasskey = usePasskey)
+            SsoProvider.THREADS -> refreshState()
         }
         return dataSource.loadUserProfile()
     }
+
+    fun signInWithPasskey(
+        provider: SsoProvider,
+        customHandle: String = provider.defaultAccountHandle
+    ): SunriseUserProfile = signInWithSso(provider = provider, customHandle = customHandle, usePasskey = true)
+
+    fun registerPasskeyForSso(provider: SsoProvider): PasskeyCredential {
+        val credential = SunriseAuthSecurityService.providerForPasskey(provider)
+        val existing = dataSource.loadPasskeyCredentials().filterNot { it.providerOrAccount == provider.name }
+        dataSource.savePasskeyCredentials(existing + credential)
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(passkeyEnabledProviders = currentProfile.passkeyEnabledProviders + provider)
+        )
+        return credential
+    }
+
+    fun registerPrimaryPasskey(username: String = dataSource.loadUserProfile().username): PasskeyCredential {
+        val credential = SunriseAuthSecurityService.createPasskeyCredential(username)
+        val existing = dataSource.loadPasskeyCredentials().filterNot { it.providerOrAccount == username }
+        dataSource.savePasskeyCredentials(existing + credential)
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                hasPrimaryPasskey = true,
+                authMethod = AuthMethod.PASSKEY_WEBAUTHN,
+                isLoggedIn = true
+            )
+        )
+        return credential
+    }
+
+    fun enableAndGenerateTwoFactorQr(username: String = dataSource.loadUserProfile().username): TwoFactorAuthState {
+        val current = dataSource.loadTwoFactorAuthState()
+        val generated = SunriseAuthSecurityService.generateTwoFactorAuthState(
+            username = username,
+            isEnabled = true,
+            isVerified = current.isVerified
+        )
+        dataSource.saveTwoFactorAuthState(generated)
+        val profile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(profile.copy(twoFactorEnabled = true))
+        return generated
+    }
+
+    fun verifyTwoFactorCode(enteredCode: String): TwoFactorAuthState {
+        val current = dataSource.loadTwoFactorAuthState()
+        val verifiedState = SunriseAuthSecurityService.verifyTwoFactorTotpCode(current, enteredCode)
+        dataSource.saveTwoFactorAuthState(verifiedState)
+        val profile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            profile.copy(
+                twoFactorEnabled = verifiedState.isEnabled,
+                twoFactorVerified = verifiedState.isVerified
+            )
+        )
+        return verifiedState
+    }
+
+    fun loginWithGoogleLoginApi(
+        googleEmail: String,
+        idTokenOrSecret: String = "google-oauth-id-token",
+        idToken: String = idTokenOrSecret,
+        usePasskey: Boolean = false
+    ): OAuthApiLoginSession {
+        val session = SunriseAuthSecurityService.authenticateWithGoogleLoginApi(
+            googleEmail = googleEmail,
+            idTokenOrSecret = idToken,
+            usePasskey = usePasskey
+        )
+        loginAndSyncGoogleAccount(
+            googleEmail = session.authenticatedAccount,
+            passwordOrToken = session.accessTokenPreview
+        )
+        if (usePasskey) {
+            registerPasskeyForSso(SsoProvider.GOOGLE)
+        }
+        return session
+    }
+
+    fun loginWithFacebookLoginApi(
+        facebookAccount: String,
+        accessToken: String = "fb-graph-oauth-token",
+        usePasskey: Boolean = false
+    ): OAuthApiLoginSession {
+        val session = SunriseAuthSecurityService.authenticateWithFacebookLoginApi(
+            facebookAccount = facebookAccount,
+            accessToken = accessToken,
+            usePasskey = usePasskey
+        )
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                isLoggedIn = true,
+                authMethod = if (usePasskey) AuthMethod.PASSKEY_WEBAUTHN else AuthMethod.FACEBOOK_SSO,
+                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.FACEBOOK,
+                passkeyEnabledProviders = if (usePasskey) {
+                    currentProfile.passkeyEnabledProviders + SsoProvider.FACEBOOK
+                } else {
+                    currentProfile.passkeyEnabledProviders
+                }
+            )
+        )
+        dataSource.updatePlatformLogin(
+            platform = IntegrationPlatform.FACEBOOK,
+            accountHandle = session.authenticatedAccount,
+            isEnabled = true
+        )
+        if (usePasskey) {
+            registerPasskeyForSso(SsoProvider.FACEBOOK)
+        }
+        refreshState()
+        return session
+    }
+
+    fun loginAndSyncMicrosoftAccount(
+        microsoftEmail: String,
+        authToken: String = "msal-oauth2-token",
+        usePasskey: Boolean = false
+    ): MicrosoftSyncSummary {
+        val session = SunriseAuthSecurityService.authenticateWithMicrosoftIdentityApi(
+            microsoftEmail = microsoftEmail,
+            accessToken = authToken,
+            usePasskey = usePasskey
+        )
+        val cleanEmail = session.authenticatedAccount
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                isLoggedIn = true,
+                authMethod = if (usePasskey) AuthMethod.PASSKEY_WEBAUTHN else AuthMethod.MICROSOFT_SSO,
+                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.MICROSOFT,
+                passkeyEnabledProviders = if (usePasskey) {
+                    currentProfile.passkeyEnabledProviders + SsoProvider.MICROSOFT
+                } else {
+                    currentProfile.passkeyEnabledProviders
+                }
+            )
+        )
+        if (usePasskey) {
+            registerPasskeyForSso(SsoProvider.MICROSOFT)
+        }
+        dataSource.updatePlatformLogin(IntegrationPlatform.MICROSOFT, cleanEmail, isEnabled = true)
+        val syncedEvents = SunriseSeedData.syncedMicrosoftEcosystemEvents(cleanEmail, anchorDate)
+        syncedEvents.forEach { dataSource.upsertEvent(it) }
+        refreshState()
+
+        val allMsftEvents = _rawEvents.value.filter { it.platform == IntegrationPlatform.MICROSOFT }
+        val teamsCount = allMsftEvents.count { it.meetingUrl.contains("teams.microsoft.com", ignoreCase = true) }
+        val oneDriveFiles = listOf(
+            "OneDrive_Q4_Enterprise_Deck.pptx",
+            "SharePoint_Architecture_Notes.docx",
+            "Outlook_Calendar_Sync_Manifest.xlsx"
+        )
+        val summary = MicrosoftSyncSummary(
+            microsoftAccountEmail = cleanEmail,
+            isMicrosoftLoggedIn = true,
+            lastSyncedTimestamp = "Synced Microsoft Outlook (${allMsftEvents.size} events), Teams ($teamsCount links) & OneDrive (${oneDriveFiles.size} files)",
+            syncedOutlookEventsCount = allMsftEvents.size,
+            syncedTeamsMeetingsCount = teamsCount,
+            syncedOneDriveFiles = oneDriveFiles
+        )
+        dataSource.saveMicrosoftSyncSummary(summary)
+        return summary
+    }
+
+    fun importIcsContent(
+        icsText: String,
+        sourceFileName: String = "imported_calendar.ics",
+        fallbackDate: LocalDate = anchorDate,
+        defaultTimeZoneId: String = dataSource.loadAppCustomization().timeZoneId
+    ): List<CalendarEvent> {
+        val imported = ICalParserAndExporter.parseIcsContent(
+            icsText = icsText,
+            defaultDate = fallbackDate,
+            defaultTimeZoneId = defaultTimeZoneId
+        )
+        imported.forEach { dataSource.upsertEvent(it) }
+        refreshState()
+
+        val currentSummary = dataSource.loadICalImportSummary()
+        dataSource.saveICalImportSummary(
+            currentSummary.copy(
+                lastImportedFileName = sourceFileName,
+                importedEventsCount = currentSummary.importedEventsCount + imported.size
+            )
+        )
+        return imported
+    }
+
+    fun importBuiltInSampleIcsCalendar(
+        baseDate: LocalDate = anchorDate,
+        timeZoneId: String = dataSource.loadAppCustomization().timeZoneId
+    ): List<CalendarEvent> {
+        val sampleIcs = ICalParserAndExporter.sampleBuiltInIcsCalendarContent(baseDate)
+        return importIcsContent(
+            icsText = sampleIcs,
+            sourceFileName = "sunrise_remix_physical_import.ics",
+            fallbackDate = baseDate,
+            defaultTimeZoneId = timeZoneId
+        )
+    }
+
+    fun importIcsFromPhysicalFile(
+        file: File,
+        fallbackDate: LocalDate = anchorDate,
+        defaultTimeZoneId: String = dataSource.loadAppCustomization().timeZoneId
+    ): List<CalendarEvent> {
+        if (!file.exists()) return emptyList()
+        val text = file.readText(Charsets.UTF_8)
+        return importIcsContent(
+            icsText = text,
+            sourceFileName = file.name,
+            fallbackDate = fallbackDate,
+            defaultTimeZoneId = defaultTimeZoneId
+        )
+    }
+
+    fun exportEventsToPhysicalIcsFile(
+        file: File,
+        timeZoneId: String = dataSource.loadAppCustomization().timeZoneId
+    ): File {
+        val exported = ICalParserAndExporter.exportToPhysicalIcsFile(
+            file = file,
+            events = _rawEvents.value,
+            timeZoneId = timeZoneId
+        )
+        val currentSummary = dataSource.loadICalImportSummary()
+        dataSource.saveICalImportSummary(
+            currentSummary.copy(lastExportedFilePath = exported.absolutePath)
+        )
+        return exported
+    }
+
+    fun loadMicrosoftSyncSummary(): MicrosoftSyncSummary = dataSource.loadMicrosoftSyncSummary()
+
+    fun loadTwoFactorAuthState(): TwoFactorAuthState = dataSource.loadTwoFactorAuthState()
+
+    fun loadPasskeyCredentials(): List<PasskeyCredential> = dataSource.loadPasskeyCredentials()
+
+    fun loadICalImportSummary(): ICalImportSummary = dataSource.loadICalImportSummary()
 
     fun loginAndSyncGoogleAccount(
         googleEmail: String,

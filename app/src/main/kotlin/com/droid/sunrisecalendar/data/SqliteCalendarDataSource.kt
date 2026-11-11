@@ -12,13 +12,17 @@ import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
@@ -264,13 +268,26 @@ class SqliteCalendarDataSource(
         } else {
             ssoCsv.split("|").mapNotNull { runCatching { SsoProvider.valueOf(it) }.getOrNull() }.toSet()
         }
+        val passkeyCsv = prefs.getString(KEY_PROFILE_PASSKEY_CSV, "") ?: ""
+        val passkeyProviders = if (passkeyCsv.isBlank()) {
+            emptySet()
+        } else {
+            passkeyCsv.split("|").mapNotNull { runCatching { SsoProvider.valueOf(it) }.getOrNull() }.toSet()
+        }
+        val twoFactorEnabled = prefs.getBoolean(KEY_PROFILE_2FA_ENABLED, false)
+        val twoFactorVerified = prefs.getBoolean(KEY_PROFILE_2FA_VERIFIED, false)
+        val hasPrimaryPasskey = prefs.getBoolean(KEY_PROFILE_PRIMARY_PASSKEY, false)
         return SunriseUserProfile(
             username = username,
             displayName = displayName,
             email = email,
             isLoggedIn = loggedIn,
             authMethod = authMethod,
-            connectedSsoProviders = ssoProviders
+            connectedSsoProviders = ssoProviders,
+            twoFactorEnabled = twoFactorEnabled,
+            twoFactorVerified = twoFactorVerified,
+            passkeyEnabledProviders = passkeyProviders,
+            hasPrimaryPasskey = hasPrimaryPasskey
         )
     }
 
@@ -282,6 +299,10 @@ class SqliteCalendarDataSource(
             .putBoolean(KEY_PROFILE_LOGGED_IN, profile.isLoggedIn)
             .putString(KEY_PROFILE_AUTH_METHOD, profile.authMethod.name)
             .putString(KEY_PROFILE_SSO_CSV, profile.connectedSsoProviders.joinToString("|") { it.name })
+            .putString(KEY_PROFILE_PASSKEY_CSV, profile.passkeyEnabledProviders.joinToString("|") { it.name })
+            .putBoolean(KEY_PROFILE_2FA_ENABLED, profile.twoFactorEnabled)
+            .putBoolean(KEY_PROFILE_2FA_VERIFIED, profile.twoFactorVerified)
+            .putBoolean(KEY_PROFILE_PRIMARY_PASSKEY, profile.hasPrimaryPasskey)
             .commit()
     }
 
@@ -321,6 +342,12 @@ class SqliteCalendarDataSource(
         val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
         val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
+        val timeZoneId = prefs.getString(KEY_APP_TIMEZONE_ID, "America/Los_Angeles") ?: "America/Los_Angeles"
+        val autoSyncTz = prefs.getBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, true)
+        val weatherLocation = prefs.getString(KEY_APP_WEATHER_LOCATION, "San Francisco, CA") ?: "San Francisco, CA"
+        val weatherLat = prefs.getString(KEY_APP_WEATHER_LAT, "37.7749")?.toDoubleOrNull() ?: 37.7749
+        val weatherLon = prefs.getString(KEY_APP_WEATHER_LON, "-122.4194")?.toDoubleOrNull() ?: -122.4194
+        val openWeatherKey = prefs.getString(KEY_APP_OPENWEATHER_KEY, "") ?: ""
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
@@ -328,7 +355,13 @@ class SqliteCalendarDataSource(
                 .getOrDefault(AppFontFamily.DEFAULT_SANS),
             useCelsius = useCelsius,
             startWeekOnMonday = startMonday,
-            showWeatherBanner = showBanner
+            showWeatherBanner = showBanner,
+            timeZoneId = timeZoneId,
+            autoSyncTimeZone = autoSyncTz,
+            weatherLocationName = weatherLocation,
+            weatherLatitude = weatherLat,
+            weatherLongitude = weatherLon,
+            openWeatherApiKey = openWeatherKey
         )
     }
 
@@ -339,6 +372,126 @@ class SqliteCalendarDataSource(
             .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
             .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
+            .putString(KEY_APP_TIMEZONE_ID, config.timeZoneId)
+            .putBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, config.autoSyncTimeZone)
+            .putString(KEY_APP_WEATHER_LOCATION, config.weatherLocationName)
+            .putString(KEY_APP_WEATHER_LAT, config.weatherLatitude.toString())
+            .putString(KEY_APP_WEATHER_LON, config.weatherLongitude.toString())
+            .putString(KEY_APP_OPENWEATHER_KEY, config.openWeatherApiKey)
+            .commit()
+    }
+
+    override fun loadMicrosoftSyncSummary(): MicrosoftSyncSummary {
+        val email = prefs.getString(KEY_MSFT_SYNC_EMAIL, "ivy.chen@outlook.com") ?: "ivy.chen@outlook.com"
+        val loggedIn = prefs.getBoolean(KEY_MSFT_SYNC_LOGGED_IN, false)
+        val lastTimestamp = prefs.getString(KEY_MSFT_SYNC_TIMESTAMP, "Ready to sync with Microsoft Outlook & 365")
+            ?: "Ready to sync with Microsoft Outlook & 365"
+        val outlookCount = prefs.getInt(KEY_MSFT_SYNC_EVENTS_COUNT, 0)
+        val teamsCount = prefs.getInt(KEY_MSFT_SYNC_TEAMS_COUNT, 0)
+        val oneDriveCsv = prefs.getString(KEY_MSFT_SYNC_ONEDRIVE_CSV, "") ?: ""
+        return MicrosoftSyncSummary(
+            microsoftAccountEmail = email,
+            isMicrosoftLoggedIn = loggedIn,
+            lastSyncedTimestamp = lastTimestamp,
+            syncedOutlookEventsCount = outlookCount,
+            syncedTeamsMeetingsCount = teamsCount,
+            syncedOneDriveFiles = if (oneDriveCsv.isBlank()) emptyList() else oneDriveCsv.split("|")
+        )
+    }
+
+    override fun saveMicrosoftSyncSummary(summary: MicrosoftSyncSummary) {
+        prefs.edit()
+            .putString(KEY_MSFT_SYNC_EMAIL, summary.microsoftAccountEmail)
+            .putBoolean(KEY_MSFT_SYNC_LOGGED_IN, summary.isMicrosoftLoggedIn)
+            .putString(KEY_MSFT_SYNC_TIMESTAMP, summary.lastSyncedTimestamp)
+            .putInt(KEY_MSFT_SYNC_EVENTS_COUNT, summary.syncedOutlookEventsCount)
+            .putInt(KEY_MSFT_SYNC_TEAMS_COUNT, summary.syncedTeamsMeetingsCount)
+            .putString(KEY_MSFT_SYNC_ONEDRIVE_CSV, summary.syncedOneDriveFiles.joinToString("|"))
+            .commit()
+    }
+
+    override fun loadTwoFactorAuthState(): TwoFactorAuthState {
+        val enabled = prefs.getBoolean(KEY_2FA_ENABLED, false)
+        val verified = prefs.getBoolean(KEY_2FA_VERIFIED, false)
+        val secret = prefs.getString(KEY_2FA_SECRET, "JBSWY3DPEHPK3PXP") ?: "JBSWY3DPEHPK3PXP"
+        val uri = prefs.getString(
+            KEY_2FA_URI,
+            "otpauth://totp/SunriseRemix:ivy.sunrise?secret=$secret&issuer=SunriseRemix"
+        ) ?: "otpauth://totp/SunriseRemix:ivy.sunrise?secret=$secret&issuer=SunriseRemix"
+        val expectedCode = prefs.getString(KEY_2FA_EXPECTED_CODE, "482910") ?: "482910"
+        val lastVerifiedAt = prefs.getString(KEY_2FA_LAST_VERIFIED, "Not verified yet") ?: "Not verified yet"
+        return TwoFactorAuthState(
+            isEnabled = enabled,
+            isVerified = verified,
+            totpSecretBase32 = secret,
+            otpAuthUri = uri,
+            currentExpectedCode = expectedCode,
+            lastVerifiedAt = lastVerifiedAt
+        )
+    }
+
+    override fun saveTwoFactorAuthState(state: TwoFactorAuthState) {
+        prefs.edit()
+            .putBoolean(KEY_2FA_ENABLED, state.isEnabled)
+            .putBoolean(KEY_2FA_VERIFIED, state.isVerified)
+            .putString(KEY_2FA_SECRET, state.totpSecretBase32)
+            .putString(KEY_2FA_URI, state.otpAuthUri)
+            .putString(KEY_2FA_EXPECTED_CODE, state.currentExpectedCode)
+            .putString(KEY_2FA_LAST_VERIFIED, state.lastVerifiedAt)
+            .commit()
+    }
+
+    override fun loadPasskeyCredentials(): List<PasskeyCredential> {
+        val raw = prefs.getString(KEY_PASSKEYS_JSON, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        val arr = JSONArray(raw)
+        val list = mutableListOf<PasskeyCredential>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            list.add(
+                PasskeyCredential(
+                    credentialId = obj.getString("credential_id"),
+                    providerOrAccount = obj.getString("provider_or_account"),
+                    rpId = obj.optString("rp_id", "sunriseremix.app"),
+                    publicKeyFingerprint = obj.getString("public_key_fingerprint"),
+                    createdAtLabel = obj.optString("created_at_label", "Active Passkey")
+                )
+            )
+        }
+        return list
+    }
+
+    override fun savePasskeyCredentials(credentials: List<PasskeyCredential>) {
+        val arr = JSONArray()
+        credentials.forEach { pk ->
+            val obj = JSONObject().apply {
+                put("credential_id", pk.credentialId)
+                put("provider_or_account", pk.providerOrAccount)
+                put("rp_id", pk.rpId)
+                put("public_key_fingerprint", pk.publicKeyFingerprint)
+                put("created_at_label", pk.createdAtLabel)
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_PASSKEYS_JSON, arr.toString()).commit()
+    }
+
+    override fun loadICalImportSummary(): ICalImportSummary {
+        val lastFile = prefs.getString(KEY_ICAL_LAST_FILE, "None") ?: "None"
+        val importedCount = prefs.getInt(KEY_ICAL_IMPORTED_COUNT, 0)
+        val lastExport = prefs.getString(KEY_ICAL_LAST_EXPORT, "") ?: ""
+        return ICalImportSummary(
+            lastImportedFileName = lastFile,
+            importedEventsCount = importedCount,
+            lastExportedFilePath = lastExport
+        )
+    }
+
+    override fun saveICalImportSummary(summary: ICalImportSummary) {
+        prefs.edit()
+            .putString(KEY_ICAL_LAST_FILE, summary.lastImportedFileName)
+            .putInt(KEY_ICAL_IMPORTED_COUNT, summary.importedEventsCount)
+            .putString(KEY_ICAL_LAST_EXPORT, summary.lastExportedFilePath)
             .commit()
     }
 
@@ -644,6 +797,32 @@ class SqliteCalendarDataSource(
         private const val KEY_GOOGLE_SYNC_SCOPES_CSV = "google_sync_scopes_csv"
         private const val KEY_GOOGLE_SYNC_TASKS_COUNT = "google_sync_tasks_count"
         private const val KEY_GOOGLE_SYNC_EVENTS_COUNT = "google_sync_events_count"
+        private const val KEY_PROFILE_PASSKEY_CSV = "profile_passkey_csv"
+        private const val KEY_PROFILE_2FA_ENABLED = "profile_2fa_enabled"
+        private const val KEY_PROFILE_2FA_VERIFIED = "profile_2fa_verified"
+        private const val KEY_PROFILE_PRIMARY_PASSKEY = "profile_primary_passkey"
+        private const val KEY_APP_TIMEZONE_ID = "app_timezone_id"
+        private const val KEY_APP_AUTO_SYNC_TIMEZONE = "app_auto_sync_timezone"
+        private const val KEY_APP_WEATHER_LOCATION = "app_weather_location"
+        private const val KEY_APP_WEATHER_LAT = "app_weather_lat"
+        private const val KEY_APP_WEATHER_LON = "app_weather_lon"
+        private const val KEY_APP_OPENWEATHER_KEY = "app_openweather_key"
+        private const val KEY_MSFT_SYNC_EMAIL = "msft_sync_email"
+        private const val KEY_MSFT_SYNC_LOGGED_IN = "msft_sync_logged_in"
+        private const val KEY_MSFT_SYNC_TIMESTAMP = "msft_sync_timestamp"
+        private const val KEY_MSFT_SYNC_EVENTS_COUNT = "msft_sync_events_count"
+        private const val KEY_MSFT_SYNC_TEAMS_COUNT = "msft_sync_teams_count"
+        private const val KEY_MSFT_SYNC_ONEDRIVE_CSV = "msft_sync_onedrive_csv"
+        private const val KEY_2FA_ENABLED = "two_factor_enabled"
+        private const val KEY_2FA_VERIFIED = "two_factor_verified"
+        private const val KEY_2FA_SECRET = "two_factor_secret"
+        private const val KEY_2FA_URI = "two_factor_uri"
+        private const val KEY_2FA_EXPECTED_CODE = "two_factor_expected_code"
+        private const val KEY_2FA_LAST_VERIFIED = "two_factor_last_verified"
+        private const val KEY_PASSKEYS_JSON = "passkeys_json"
+        private const val KEY_ICAL_LAST_FILE = "ical_last_file"
+        private const val KEY_ICAL_IMPORTED_COUNT = "ical_imported_count"
+        private const val KEY_ICAL_LAST_EXPORT = "ical_last_export"
         private const val TABLE_EVENTS = "calendar_events"
         private const val TABLE_PLATFORMS = "platform_accounts"
     }

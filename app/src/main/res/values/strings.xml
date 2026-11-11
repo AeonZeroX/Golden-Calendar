@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Sunrise Calendar</string>
-    <string name="widget_description">Sunrise Agenda Widget with Google Calendar, Facebook Events, Threads, and daily weather.</string>
+    <string name="app_name">Sunrise Remix</string>
+    <string name="widget_description">Sunrise Remix Widget with Google Calendar, Microsoft Outlook, Facebook, Threads, iCal &amp; live OpenWeather.</string>
 </resources>
