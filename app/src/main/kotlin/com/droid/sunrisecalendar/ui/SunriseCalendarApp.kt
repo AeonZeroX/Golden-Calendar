@@ -1,0 +1,1085 @@
+package com.droid.sunrisecalendar.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarViewDay
+import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DevicesFold
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
+import com.droid.sunrisecalendar.model.CalendarDateUtils
+import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CalendarViewMode
+import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.ui.onboarding.DisplayScalingAndFoldableDialog
+import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
+import com.droid.sunrisecalendar.ui.onboarding.SunriseOnboardingScreen
+import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
+import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
+import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
+import com.droid.sunrisecalendar.ui.theme.SunriseAmber
+import com.droid.sunrisecalendar.ui.theme.SunriseCoral
+import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
+import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
+import com.droid.sunrisecalendar.ui.views.PlatformBadgePill
+import com.droid.sunrisecalendar.ui.views.SunriseAgendaView
+import com.droid.sunrisecalendar.ui.views.SunriseDayView
+import com.droid.sunrisecalendar.ui.views.SunriseMonthView
+import com.droid.sunrisecalendar.ui.views.SunriseWeekView
+import com.droid.sunrisecalendar.ui.views.SunriseWidgetPreviewView
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun SunriseCalendarApp(
+    viewModel: CalendarViewModel,
+    onRefreshSystemWidget: () -> Unit = {}
+) {
+    val state by viewModel.uiState.collectAsState()
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density * state.uiScalePreset.scaleFactor,
+        fontScale = baseDensity.fontScale * state.uiScalePreset.scaleFactor
+    )
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val windowWidthDp = maxWidth.value.toInt()
+        val adaptiveLayoutMode = CalendarDateUtils.resolveAdaptiveLayoutMode(
+            widthDp = windowWidthDp,
+            overrideMode = state.layoutOverrideMode
+        )
+
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            if (state.isOnboardingVisible) {
+                SunriseOnboardingScreen(
+                    accounts = state.platformAccounts,
+                    selectedScale = state.uiScalePreset,
+                    selectedLayoutOverride = state.layoutOverrideMode,
+                    onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
+                    onTogglePlatform = { viewModel.togglePlatform(it) },
+                    onSelectScale = { viewModel.setUiScalePreset(it) },
+                    onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
+                    onFinishOnboarding = { viewModel.completeOnboarding() }
+                )
+            } else {
+                SunriseAdaptiveWorkspace(
+                    state = state,
+                    adaptiveLayoutMode = adaptiveLayoutMode,
+                    viewModel = viewModel,
+                    onRefreshSystemWidget = onRefreshSystemWidget
+                )
+            }
+
+            // Platform Social Sign-In Prompt Dialog (works both during onboarding and from main app)
+            state.loginPromptPlatform?.let { platform ->
+                val currentHandle = state.platformAccounts
+                    .firstOrNull { it.platform == platform }
+                    ?.accountHandle
+                    ?: platform.defaultAccount
+                PlatformLoginPromptDialog(
+                    platform = platform,
+                    currentHandle = currentHandle,
+                    onDismiss = { viewModel.openPlatformLoginPrompt(null) },
+                    onConfirmLogin = { p, handle ->
+                        viewModel.loginToPlatform(p, handle)
+                        onRefreshSystemWidget()
+                    }
+                )
+            }
+
+            // Display Scaling & Foldable / Googlebook Posture Dialog
+            if (state.isDisplaySettingsOpen) {
+                DisplayScalingAndFoldableDialog(
+                    selectedScale = state.uiScalePreset,
+                    selectedLayoutOverride = state.layoutOverrideMode,
+                    detectedModeLabel = "${adaptiveLayoutMode.label} (${windowWidthDp}dp)",
+                    onSelectScale = { viewModel.setUiScalePreset(it) },
+                    onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
+                    onOpenSocialOnboarding = { viewModel.reopenOnboarding() },
+                    onDismiss = { viewModel.setDisplaySettingsOpen(false) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SunriseAdaptiveWorkspace(
+    state: CalendarUiState,
+    adaptiveLayoutMode: AdaptiveLayoutMode,
+    viewModel: CalendarViewModel,
+    onRefreshSystemWidget: () -> Unit
+) {
+    val monthTitleFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
+    val isWideLayout = adaptiveLayoutMode != AdaptiveLayoutMode.COMPACT
+
+    Scaffold(
+        topBar = {
+            Column(modifier = Modifier.fillMaxWidth().background(Color.White)) {
+                // Signature Sunrise Warm Gradient Ribbon
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Brush.horizontalGradient(listOf(SunriseCoral, SunriseAmber)))
+                )
+
+                // Top Header Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Month Title + Collapsible Mini-Month Toggle
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { viewModel.toggleMiniMonthExpanded() }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = state.selectedDate.format(monthTitleFormatter),
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SunriseTextPrimary
+                                )
+                                if (!isWideLayout) {
+                                    Icon(
+                                        imageVector = if (state.isMiniMonthExpanded) {
+                                            Icons.Default.ExpandLess
+                                        } else {
+                                            Icons.Default.ExpandMore
+                                        },
+                                        contentDescription = "Toggle Sunrise mini calendar",
+                                        tint = SunriseCoral
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        color = Color(0xFFFFEFEA),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = adaptiveLayoutMode.label,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseCoral,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Sunrise Calendar · ${state.selectedDateWeather.summary}",
+                                fontSize = 11.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                    }
+
+                    // Right Action Controls: Today Badge, Foldable/Scale Settings, Search, Connected Integrations
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            color = if (state.selectedDate == state.today) SunriseCoral else Color(0xFFFFEFEA),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.clickable { viewModel.jumpToToday() }
+                        ) {
+                            Text(
+                                text = "TODAY ${state.today.dayOfMonth}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.selectedDate == state.today) Color.White else SunriseCoral,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+
+                        IconButton(onClick = { viewModel.setDisplaySettingsOpen(true) }) {
+                            Icon(
+                                imageVector = Icons.Default.DevicesFold,
+                                contentDescription = "Foldable Dual-Pane & Display Scaling",
+                                tint = SunriseCoral
+                            )
+                        }
+
+                        IconButton(onClick = { viewModel.toggleSearchActive() }) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search events",
+                                tint = if (state.isSearchActive) SunriseCoral else SunriseTextPrimary
+                            )
+                        }
+
+                        IconButton(onClick = { viewModel.setIntegrationsSheetOpen(true) }) {
+                            Icon(
+                                imageVector = Icons.Default.Hub,
+                                contentDescription = "Connected Platforms",
+                                tint = SunriseCoral
+                            )
+                        }
+                    }
+                }
+
+                // Expandable Search Bar
+                AnimatedVisibility(visible = state.isSearchActive) {
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = { viewModel.updateSearchQuery(it) },
+                        placeholder = { Text("Search Google Calendar, Facebook, Threads, locations...") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+
+                // Connected Media & Calendar Platform Filter Strip
+                PlatformIntegrationFilterStrip(
+                    accounts = state.platformAccounts,
+                    onTogglePlatform = { viewModel.togglePlatform(it) },
+                    onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
+                    onOpenSocialSignIn = { viewModel.reopenOnboarding() }
+                )
+
+                // Compact Phone Mode: Expandable Mini-Month Scrubber in Top Header
+                AnimatedVisibility(
+                    visible = !isWideLayout &&
+                        state.isMiniMonthExpanded &&
+                        (state.viewMode == CalendarViewMode.AGENDA || state.viewMode == CalendarViewMode.DAY)
+                ) {
+                    SunriseMiniMonthScrubber(
+                        monthGridDates = state.monthGridDates,
+                        selectedDate = state.selectedDate,
+                        today = state.today,
+                        eventsByDate = state.eventsByDate,
+                        showAllSixWeeks = false,
+                        onSelectDate = { viewModel.selectDate(it) }
+                    )
+                }
+
+                HorizontalDivider(color = SunriseDivider, thickness = 1.dp)
+            }
+        },
+        floatingActionButton = {
+            if (!isWideLayout) {
+                FloatingActionButton(
+                    onClick = { viewModel.openCreateEvent(state.selectedDate) },
+                    containerColor = SunriseCoral,
+                    contentColor = Color.White,
+                    shape = CircleShape
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Create Event")
+                }
+            }
+        },
+        bottomBar = {
+            if (!isWideLayout) {
+                NavigationBar(
+                    containerColor = Color.White,
+                    tonalElevation = 4.dp
+                ) {
+                    CalendarViewMode.entries.forEach { mode ->
+                        val icon = mode.toIcon()
+                        NavigationBarItem(
+                            selected = state.viewMode == mode,
+                            onClick = { viewModel.setViewMode(mode) },
+                            icon = { Icon(icon, contentDescription = mode.label) },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (state.viewMode == mode) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = SunriseCoral,
+                                selectedTextColor = SunriseCoral,
+                                indicatorColor = Color(0xFFFFEFEA)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        if (!isWideLayout) {
+            // COMPACT PHONE SINGLE-PANE VIEW
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                ActiveCalendarViewContent(
+                    state = state,
+                    viewModel = viewModel,
+                    onRefreshSystemWidget = onRefreshSystemWidget
+                )
+            }
+        } else {
+            // FOLDABLE DUAL-PANE & TABLET / GOOGLEBOOK MULTI-PANE WORKSPACE
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .testTag("foldable_dual_pane_workspace")
+            ) {
+                // Left Navigation Rail for Foldables, Tablets & Googlebook
+                NavigationRail(
+                    containerColor = Color.White,
+                    header = {
+                        FloatingActionButton(
+                            onClick = { viewModel.openCreateEvent(state.selectedDate) },
+                            containerColor = SunriseCoral,
+                            contentColor = Color.White,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .size(46.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Create Event")
+                        }
+                    }
+                ) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CalendarViewMode.entries.forEach { mode ->
+                        val icon = mode.toIcon()
+                        NavigationRailItem(
+                            selected = state.viewMode == mode,
+                            onClick = { viewModel.setViewMode(mode) },
+                            icon = { Icon(icon, contentDescription = mode.label) },
+                            label = {
+                                Text(
+                                    text = mode.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (state.viewMode == mode) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = SunriseCoral,
+                                selectedTextColor = SunriseCoral,
+                                indicatorColor = Color(0xFFFFEFEA)
+                            )
+                        )
+                    }
+                }
+
+                VerticalDivider(color = SunriseDivider, thickness = 1.dp)
+
+                // Left Pane (Foldable Dual-Pane Left Half / Tablet Sidebar)
+                SunriseDualPaneLeftSidebar(
+                    monthGridDates = state.monthGridDates,
+                    selectedDate = state.selectedDate,
+                    today = state.today,
+                    weather = state.selectedDateWeather,
+                    eventsByDate = state.eventsByDate,
+                    accounts = state.platformAccounts,
+                    onSelectDate = { viewModel.selectDate(it) },
+                    onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
+                    onTogglePlatform = { viewModel.togglePlatform(it) },
+                    onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
+                    modifier = Modifier
+                        .width(if (adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK) 300.dp else 310.dp)
+                        .fillMaxHeight()
+                )
+
+                // Hinge-Safe Foldable Gutter Divider
+                VerticalDivider(color = SunriseDivider, thickness = 1.5.dp)
+
+                // Right / Center Pane: Active Calendar View
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    ActiveCalendarViewContent(
+                        state = state,
+                        viewModel = viewModel,
+                        onRefreshSystemWidget = onRefreshSystemWidget
+                    )
+                }
+
+                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock
+                if (adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
+                    VerticalDivider(color = SunriseDivider, thickness = 1.dp)
+                    SunriseInlineEventInspector(
+                        selectedDate = state.selectedDate,
+                        inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
+                        onEdit = { viewModel.openEditEvent(it) },
+                        onDelete = { viewModel.deleteEvent(it) },
+                        onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
+                        onCreateNew = { viewModel.openCreateEvent(state.selectedDate) },
+                        modifier = Modifier
+                            .width(290.dp)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+
+    // Event Detail Modal (used on Phone & Foldable 2-pane when an event is tapped)
+    if (adaptiveLayoutMode != AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
+        state.inspectingEvent?.let { inspecting ->
+            EventDetailDialog(
+                event = inspecting,
+                onDismiss = { viewModel.inspectEvent(null) },
+                onEdit = { viewModel.openEditEvent(it) },
+                onDelete = { viewModel.deleteEvent(it) },
+                onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) }
+            )
+        }
+    }
+
+    // Create / Edit Event Modal
+    if (state.isEventEditorOpen) {
+        EventEditorDialog(
+            initialDate = state.selectedDate,
+            editingEvent = state.editingEvent,
+            onDismiss = { viewModel.closeEventEditor() },
+            onSave = { viewModel.saveEvent(it) }
+        )
+    }
+
+    // Connected Media & Platforms Hub Modal
+    if (state.isIntegrationsSheetOpen) {
+        ConnectedIntegrationsDialog(
+            accounts = state.platformAccounts,
+            lastSyncStatus = state.lastSyncStatus,
+            onTogglePlatform = { viewModel.togglePlatform(it) },
+            onOpenLoginPrompt = {
+                viewModel.setIntegrationsSheetOpen(false)
+                viewModel.openPlatformLoginPrompt(it)
+            },
+            onSyncNow = {
+                viewModel.syncConnectedPlatforms()
+                onRefreshSystemWidget()
+            },
+            onDismiss = { viewModel.setIntegrationsSheetOpen(false) }
+        )
+    }
+}
+
+@Composable
+private fun ActiveCalendarViewContent(
+    state: CalendarUiState,
+    viewModel: CalendarViewModel,
+    onRefreshSystemWidget: () -> Unit
+) {
+    when (state.viewMode) {
+        CalendarViewMode.AGENDA -> SunriseAgendaView(
+            selectedDate = state.selectedDate,
+            today = state.today,
+            eventsByDate = state.eventsByDate,
+            onSelectDate = { viewModel.selectDate(it) },
+            onEventClick = { viewModel.inspectEvent(it) },
+            onToggleTask = { viewModel.toggleTaskCompleted(it) },
+            onCreateEventAtDate = { viewModel.openCreateEvent(it) }
+        )
+
+        CalendarViewMode.DAY -> SunriseDayView(
+            selectedDate = state.selectedDate,
+            today = state.today,
+            weather = state.selectedDateWeather,
+            events = state.eventsForSelectedDate,
+            onPreviousDay = { viewModel.navigatePrevious() },
+            onNextDay = { viewModel.navigateNext() },
+            onEventClick = { viewModel.inspectEvent(it) },
+            onCreateEventOnDate = { viewModel.openCreateEvent(it) }
+        )
+
+        CalendarViewMode.WEEK -> SunriseWeekView(
+            weekDates = state.weekDates,
+            selectedDate = state.selectedDate,
+            today = state.today,
+            eventsByDate = state.eventsByDate,
+            onSelectDate = { viewModel.selectDate(it) },
+            onEventClick = { viewModel.inspectEvent(it) }
+        )
+
+        CalendarViewMode.MONTH -> SunriseMonthView(
+            monthGridDates = state.monthGridDates,
+            selectedDate = state.selectedDate,
+            today = state.today,
+            eventsByDate = state.eventsByDate,
+            onSelectDate = { viewModel.selectDate(it) },
+            onEventClick = { viewModel.inspectEvent(it) },
+            onToggleTask = { viewModel.toggleTaskCompleted(it) }
+        )
+
+        CalendarViewMode.WIDGET_PREVIEW -> SunriseWidgetPreviewView(
+            today = state.today,
+            widgetEvents = state.widgetEvents,
+            showWeather = state.widgetShowWeather,
+            showSocialBadges = state.widgetShowSocialBadges,
+            onToggleWeather = { viewModel.toggleWidgetWeather() },
+            onToggleSocialBadges = { viewModel.toggleWidgetSocialBadges() },
+            onEventClick = { viewModel.inspectEvent(it) },
+            onQuickAddClick = { viewModel.openCreateEvent(state.today) },
+            onRefreshWidget = {
+                viewModel.syncConnectedPlatforms()
+                onRefreshSystemWidget()
+            }
+        )
+    }
+}
+
+@Composable
+private fun SunriseDualPaneLeftSidebar(
+    monthGridDates: List<LocalDate>,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    weather: DailyWeather,
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    accounts: List<PlatformAccount>,
+    onSelectDate: (LocalDate) -> Unit,
+    onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
+    onTogglePlatform: (IntegrationPlatform) -> Unit,
+    onCreateEvent: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier = modifier
+            .background(Color.White)
+            .verticalScroll(scrollState)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Full 6-Week Interactive Mini-Month Calendar
+        SunriseMiniMonthScrubber(
+            monthGridDates = monthGridDates,
+            selectedDate = selectedDate,
+            today = today,
+            eventsByDate = eventsByDate,
+            showAllSixWeeks = true,
+            onSelectDate = onSelectDate
+        )
+
+        // Sunrise 3-Part Weather Card
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF5F0)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "SUNRISE WEATHER FORECAST",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseCoral,
+                    letterSpacing = 0.6.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = weather.summary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseTextPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("🌅 Morn ${weather.morningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                    Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                    Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                }
+            }
+        }
+
+        // Connected Social Accounts Sidebar Card
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFAF8F5)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "CONNECTED SOCIAL ACCOUNTS",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseTextSecondary,
+                    letterSpacing = 0.6.sp
+                )
+
+                accounts.forEach { account ->
+                    val brandColor = Color(account.platform.brandColorHex)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onTogglePlatform(account.platform) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (account.isEnabled) brandColor else Color(0xFFB0B6BF))
+                                )
+                                Text(
+                                    text = account.platform.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SunriseTextPrimary
+                                )
+                            }
+                            Text(
+                                text = account.accountHandle,
+                                fontSize = 10.sp,
+                                color = SunriseTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Text(
+                            text = "Sign In",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = brandColor,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenLoginPrompt(account.platform) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onCreateEvent,
+            colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("New Sunrise Event")
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SunriseInlineEventInspector(
+    selectedDate: LocalDate,
+    inspectingEvent: CalendarEvent?,
+    onEdit: (CalendarEvent) -> Unit,
+    onDelete: (String) -> Unit,
+    onUpdateRsvp: (String, RsvpStatus) -> Unit,
+    onCreateNew: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    Column(
+        modifier = modifier
+            .background(Color.White)
+            .verticalScroll(scrollState)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "EVENT INSPECTOR",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = SunriseTextSecondary,
+            letterSpacing = 0.8.sp
+        )
+
+        if (inspectingEvent == null) {
+            Text(
+                text = "Select any event on the calendar to inspect details, RSVP on Facebook/Google, or join a Threads Live room.",
+                fontSize = 13.sp,
+                color = SunriseTextSecondary
+            )
+            OutlinedButton(onClick = onCreateNew, modifier = Modifier.fillMaxWidth()) {
+                Text("+ Schedule on $selectedDate")
+            }
+        } else {
+            val accentColor = Color(inspectingEvent.color.hex)
+            PlatformBadgePill(
+                platform = inspectingEvent.platform,
+                color = Color(inspectingEvent.platform.brandColorHex)
+            )
+            Text(
+                text = inspectingEvent.title,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = SunriseTextPrimary
+            )
+            Text(
+                text = "${inspectingEvent.date} · ${
+                    CalendarDateUtils.formatTimeRange(
+                        inspectingEvent.startTime,
+                        inspectingEvent.endTime,
+                        inspectingEvent.isAllDay
+                    )
+                }",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor
+            )
+
+            if (inspectingEvent.location.isNotBlank()) {
+                Text(
+                    text = "📍 ${inspectingEvent.location}",
+                    fontSize = 12.sp,
+                    color = SunriseTextPrimary
+                )
+            }
+            if (inspectingEvent.socialHandle.isNotBlank() || inspectingEvent.meetingUrl.isNotBlank()) {
+                Text(
+                    text = "🔗 ${listOf(inspectingEvent.socialHandle, inspectingEvent.meetingUrl).filter { it.isNotBlank() }.joinToString(" · ")}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(inspectingEvent.platform.brandColorHex)
+                )
+            }
+            if (inspectingEvent.description.isNotBlank()) {
+                Text(
+                    text = inspectingEvent.description,
+                    fontSize = 13.sp,
+                    color = SunriseTextSecondary
+                )
+            }
+
+            HorizontalDivider(color = SunriseDivider)
+
+            Text(
+                text = "Quick RSVP",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = SunriseTextSecondary
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RsvpStatus.entries.forEach { status ->
+                    FilterChip(
+                        selected = inspectingEvent.rsvpStatus == status,
+                        onClick = { onUpdateRsvp(inspectingEvent.id, status) },
+                        label = { Text(status.label, fontSize = 11.sp) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onDelete(inspectingEvent.id) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Delete", fontSize = 12.sp)
+                }
+                Button(
+                    onClick = { onEdit(inspectingEvent) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Edit", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatformIntegrationFilterStrip(
+    accounts: List<PlatformAccount>,
+    onTogglePlatform: (IntegrationPlatform) -> Unit,
+    onOpenHub: () -> Unit,
+    onOpenSocialSignIn: () -> Unit
+) {
+    val scrollState = rememberScrollState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFFFAF8F5))
+            .horizontalScroll(scrollState)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        accounts.forEach { account ->
+            val brandColor = Color(account.platform.brandColorHex)
+            val isEnabled = account.isEnabled
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (isEnabled) brandColor.copy(alpha = 0.13f) else Color(0xFFECE9E2))
+                    .border(
+                        width = 1.dp,
+                        color = if (isEnabled) brandColor.copy(alpha = 0.45f) else Color.Transparent,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .clickable { onTogglePlatform(account.platform) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isEnabled) brandColor else Color(0xFF9EA5B0))
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${account.platform.badgeLabel} (${account.syncedEventCount})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isEnabled) brandColor else SunriseTextSecondary
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenSocialSignIn)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Login,
+                contentDescription = null,
+                tint = SunriseCoral,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Social Sign-In",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = SunriseCoral
+            )
+        }
+
+        Text(
+            text = "Integrations",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = SunriseTextSecondary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenHub)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun SunriseMiniMonthScrubber(
+    monthGridDates: List<LocalDate>,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    showAllSixWeeks: Boolean,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val activeMonth = YearMonth.from(selectedDate)
+    val dayHeaders = listOf("S", "M", "T", "W", "T", "F", "S")
+
+    val weeks = monthGridDates.chunked(7)
+    val visibleWeeks = if (showAllSixWeeks) {
+        weeks
+    } else {
+        val selectedWeekIndex = weeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0)
+        weeks.drop((selectedWeekIndex - 1).coerceAtLeast(0)).take(3)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            dayHeaders.forEach { d ->
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = d,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        visibleWeeks.forEach { week ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp)
+            ) {
+                week.forEach { date ->
+                    val isToday = date == today
+                    val isSelected = date == selectedDate
+                    val inMonth = YearMonth.from(date) == activeMonth
+                    val dots = eventsByDate[date].orEmpty().take(3)
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelectDate(date) }
+                            .padding(vertical = 3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isSelected -> SunriseCoral
+                                        isToday -> SunriseCoral.copy(alpha = 0.16f)
+                                        else -> Color.Transparent
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = date.dayOfMonth.toString(),
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isSelected -> Color.White
+                                    isToday -> SunriseCoral
+                                    !inMonth -> Color(0xFFB8BEC7)
+                                    else -> SunriseTextPrimary
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.height(5.dp)
+                        ) {
+                            dots.forEach { ev ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(ev.color.hex))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun CalendarViewMode.toIcon() = when (this) {
+    CalendarViewMode.AGENDA -> Icons.Default.ViewAgenda
+    CalendarViewMode.DAY -> Icons.Default.CalendarViewDay
+    CalendarViewMode.WEEK -> Icons.Default.CalendarViewWeek
+    CalendarViewMode.MONTH -> Icons.Default.CalendarMonth
+    CalendarViewMode.WIDGET_PREVIEW -> Icons.Default.Widgets
+}

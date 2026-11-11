@@ -1,0 +1,57 @@
+name: Sunrise Calendar Android CI & Release
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Generate CI Signing Keystore
+        run: |
+          mkdir -p app/keystore
+          keytool -genkeypair -v \
+            -keystore app/keystore/release.jks \
+            -alias releaseKey \
+            -keyalg RSA \
+            -keysize 4096 \
+            -sigalg SHA256withRSA \
+            -validity 10000 \
+            -storepass "${{ secrets.KEYSTORE_PASSWORD || 'sunrise2026' }}" \
+            -keypass "${{ secrets.KEY_PASSWORD || 'sunrise2026' }}" \
+            -dname "CN=Sunrise Calendar, OU=Mobile, O=Droid, L=Mountain View, ST=CA, C=US"
+
+      - name: Run Unit & Robolectric Integration Tests + Coverage
+        run: ./gradlew testDebugUnitTest jacocoTestReport
+
+      - name: Run Android Lint Static Analysis
+        run: ./gradlew lintDebug
+
+      - name: Assemble Signed Debug & Release APKs
+        run: ./gradlew assembleDebug assembleRelease
+
+      - name: Upload Signed SunriseCalendar APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: SunriseCalendar-APKs
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk

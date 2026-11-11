@@ -1,0 +1,366 @@
+package com.droid.sunrisecalendar.data
+
+import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.RecurrenceRule
+import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.UiScalePreset
+import java.time.LocalDate
+import java.time.LocalTime
+
+interface CalendarDataSource {
+    fun loadEvents(): List<CalendarEvent>
+    fun upsertEvent(event: CalendarEvent)
+    fun deleteEvent(eventId: String)
+    fun loadPlatformAccounts(): List<PlatformAccount>
+    fun updatePlatformEnabled(platform: IntegrationPlatform, isEnabled: Boolean)
+    fun updatePlatformLogin(platform: IntegrationPlatform, accountHandle: String, isEnabled: Boolean = true)
+    fun isOnboardingCompleted(): Boolean = false
+    fun setOnboardingCompleted(completed: Boolean) {}
+    fun loadUiScalePreset(): UiScalePreset = UiScalePreset.STANDARD_100
+    fun saveUiScalePreset(preset: UiScalePreset) {}
+    fun loadLayoutOverrideMode(): LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT
+    fun saveLayoutOverrideMode(mode: LayoutOverrideMode) {}
+}
+
+object SunriseSeedData {
+    fun defaultPlatformAccounts(): List<PlatformAccount> =
+        IntegrationPlatform.entries.map { platform ->
+            PlatformAccount(
+                platform = platform,
+                accountHandle = platform.defaultAccount,
+                isEnabled = true,
+                syncedEventCount = when (platform) {
+                    IntegrationPlatform.GOOGLE_CALENDAR -> 6
+                    IntegrationPlatform.FACEBOOK -> 3
+                    IntegrationPlatform.THREADS -> 3
+                    IntegrationPlatform.BIRTHDAYS -> 2
+                    IntegrationPlatform.TASKS -> 2
+                },
+                lastSyncedLabel = "Connected · Live feed"
+            )
+        }
+
+    fun initialEvents(anchorDate: LocalDate): List<CalendarEvent> = listOf(
+        CalendarEvent(
+            id = "gcal-morning-sync",
+            title = "Product & Design Morning Standup",
+            description = "Daily alignment on Q4 mobile roadmap, Sunrise interactions, and sprint velocity.",
+            date = anchorDate,
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(9, 45),
+            isAllDay = false,
+            location = "Google Meet · Studio 4B",
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            recurrence = RecurrenceRule.DAILY,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "ivy.chen@gmail.com",
+            meetingUrl = "meet.google.com/sun-morn-sync",
+            attendees = listOf("Ivy Chen", "Marcus Vance", "Elena Rostova", "Devon Brooks"),
+            reminderMinutes = 10
+        ),
+        CalendarEvent(
+            id = "threads-creator-ama",
+            title = "Threads Live: Mobile Craft & Micro-Interactions",
+            description = "Hosting a live community Q&A thread on classic Sunrise calendar ergonomics and tactile UI motion.",
+            date = anchorDate,
+            startTime = LocalTime.of(11, 30),
+            endTime = LocalTime.of(12, 30),
+            isAllDay = false,
+            location = "Threads Audio Room · @ivy.designs",
+            platform = IntegrationPlatform.THREADS,
+            color = EventColor.THREADS_VIOLET,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "@ivy.designs",
+            meetingUrl = "threads.net/@ivy.designs/live",
+            attendees = listOf("@ivy.designs", "@motion.craft", "@compose.daily"),
+            reminderMinutes = 15
+        ),
+        CalendarEvent(
+            id = "task-flight-checkin",
+            title = "Review keynote deck & export widget assets",
+            description = "Finalize the Sunrise Agenda home screen widget adaptive previews before afternoon review.",
+            date = anchorDate,
+            startTime = LocalTime.of(14, 0),
+            endTime = LocalTime.of(14, 45),
+            isAllDay = false,
+            location = "Workspace Desk",
+            platform = IntegrationPlatform.TASKS,
+            color = EventColor.EMERALD_TEAL,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "Google Tasks",
+            attendees = listOf("Ivy Chen"),
+            reminderMinutes = 30,
+            isCompleted = false
+        ),
+        CalendarEvent(
+            id = "fb-rooftop-jazz",
+            title = "Sunset Vinyl & Espresso Social at Conservatory",
+            description = "Facebook Event hosted by Bay Area Design Guild · 48 friends going, 19 interested.",
+            date = anchorDate,
+            startTime = LocalTime.of(18, 30),
+            endTime = LocalTime.of(20, 30),
+            isAllDay = false,
+            location = "The Conservatory Rooftop · SoMa",
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "fb.com/events/sunset-vinyl",
+            attendees = listOf("Liam O'Connor", "Sofia Patel", "Noah Kim", "Chloe Bennett"),
+            reminderMinutes = 60
+        ),
+        CalendarEvent(
+            id = "bday-maya-lin",
+            title = "Maya Lin's Birthday 🎂",
+            description = "Send Maya a Sunrise birthday card or post a wish on Facebook & Threads!",
+            date = anchorDate,
+            startTime = LocalTime.of(0, 0),
+            endTime = LocalTime.of(23, 59),
+            isAllDay = true,
+            location = "Synced from Facebook & Contacts",
+            platform = IntegrationPlatform.BIRTHDAYS,
+            color = EventColor.SUNRISE_CORAL,
+            recurrence = RecurrenceRule.YEARLY,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "@maya.creates",
+            attendees = listOf("Maya Lin"),
+            reminderMinutes = 60
+        ),
+        CalendarEvent(
+            id = "gcal-arch-review",
+            title = "Android Glance & Compose Architecture Deep Dive",
+            description = "Reviewing widget RemoteViews latency, SQLite persistence, and smooth calendar pager transitions.",
+            date = anchorDate.plusDays(1),
+            startTime = LocalTime.of(10, 30),
+            endTime = LocalTime.of(12, 0),
+            isAllDay = false,
+            location = "Building 43 · Room Horizon",
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            recurrence = RecurrenceRule.WEEKLY,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "ivy.chen@gmail.com",
+            meetingUrl = "meet.google.com/gln-arch-rev",
+            attendees = listOf("Ivy Chen", "Samir Shah", "Hannah Abbott"),
+            reminderMinutes = 15
+        ),
+        CalendarEvent(
+            id = "threads-design-crit",
+            title = "Threads Drop: Open Source Iconography Pack",
+            description = "Scheduled multi-post thread unveiling the new Sunrise vector weather & social icon system.",
+            date = anchorDate.plusDays(1),
+            startTime = LocalTime.of(15, 0),
+            endTime = LocalTime.of(16, 0),
+            isAllDay = false,
+            location = "Threads Scheduled Post",
+            platform = IntegrationPlatform.THREADS,
+            color = EventColor.THREADS_VIOLET,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.INTERESTED,
+            socialHandle = "@sunrise.design",
+            meetingUrl = "threads.net/@sunrise.design",
+            attendees = listOf("@sunrise.design", "@ivy.designs"),
+            reminderMinutes = 15
+        ),
+        CalendarEvent(
+            id = "fb-farmers-market",
+            title = "Ferry Building Artisans & Coffee Tasting",
+            description = "Facebook Community Event · Specialty pour-over flights and local pastries.",
+            date = anchorDate.plusDays(2),
+            startTime = LocalTime.of(9, 30),
+            endTime = LocalTime.of(11, 30),
+            isAllDay = false,
+            location = "Ferry Building Plaza · Embarcadero",
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.INTERESTED,
+            socialHandle = "fb.com/events/ferry-coffee",
+            attendees = listOf("Sofia Patel", "Lucas Meyer"),
+            reminderMinutes = 30
+        ),
+        CalendarEvent(
+            id = "gcal-dinner-rsvp",
+            title = "Team Celebration Dinner at Nopa",
+            description = "Reservation for 6 under Ivy Chen. Celebrating the v1.0 Sunrise Calendar milestone.",
+            date = anchorDate.plusDays(2),
+            startTime = LocalTime.of(19, 0),
+            endTime = LocalTime.of(21, 0),
+            isAllDay = false,
+            location = "560 Divisadero St · San Francisco",
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.AMBER_GOLD,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "ivy.chen@gmail.com",
+            attendees = listOf("Ivy Chen", "Marcus Vance", "Elena Rostova", "Samir Shah"),
+            reminderMinutes = 60
+        ),
+        CalendarEvent(
+            id = "bday-jordan",
+            title = "Jordan Taylor's Birthday 🎈",
+            description = "Synced from Facebook Friends & Google Contacts.",
+            date = anchorDate.plusDays(3),
+            startTime = LocalTime.of(0, 0),
+            endTime = LocalTime.of(23, 59),
+            isAllDay = true,
+            location = "Facebook Birthday Reminder",
+            platform = IntegrationPlatform.BIRTHDAYS,
+            color = EventColor.ROSE_BERRY,
+            recurrence = RecurrenceRule.YEARLY,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "@jordan.taylor",
+            attendees = listOf("Jordan Taylor"),
+            reminderMinutes = 60
+        ),
+        CalendarEvent(
+            id = "task-weekly-retro",
+            title = "Publish Sprint Retro Notes to Workspace",
+            description = "Summarize user feedback on the Sunrise mini-month scrubber and widget agenda density.",
+            date = anchorDate.minusDays(1),
+            startTime = LocalTime.of(16, 0),
+            endTime = LocalTime.of(16, 45),
+            isAllDay = false,
+            location = "Google Docs",
+            platform = IntegrationPlatform.TASKS,
+            color = EventColor.EMERALD_TEAL,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "Google Tasks",
+            attendees = listOf("Ivy Chen"),
+            reminderMinutes = 15,
+            isCompleted = true
+        ),
+        CalendarEvent(
+            id = "fb-gallery-night",
+            title = "First Thursday Indie Art & Synth Showcase",
+            description = "Facebook Event · Live modular synth performance and digital typography exhibition.",
+            date = anchorDate.plusDays(4),
+            startTime = LocalTime.of(18, 0),
+            endTime = LocalTime.of(21, 0),
+            isAllDay = false,
+            location = "Minnesota Street Project · Dogpatch",
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "fb.com/events/indie-art-synth",
+            attendees = listOf("Chloe Bennett", "Noah Kim"),
+            reminderMinutes = 45
+        )
+    )
+
+    fun extraSyncedPlatformEvents(anchorDate: LocalDate): List<CalendarEvent> = listOf(
+        CalendarEvent(
+            id = "threads-live-sync-${anchorDate}",
+            title = "Threads Creator Roundtable: Designing for Glanceability",
+            description = "Newly synced from @threads.design · Live conversational thread on home screen widgets.",
+            date = anchorDate,
+            startTime = LocalTime.of(16, 30),
+            endTime = LocalTime.of(17, 30),
+            isAllDay = false,
+            location = "Threads Live · @threads.design",
+            platform = IntegrationPlatform.THREADS,
+            color = EventColor.THREADS_VIOLET,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.INTERESTED,
+            socialHandle = "@threads.design",
+            meetingUrl = "threads.net/@threads.design",
+            attendees = listOf("@threads.design", "@ivy.designs"),
+            reminderMinutes = 15
+        ),
+        CalendarEvent(
+            id = "fb-weekend-run-${anchorDate}",
+            title = "Marina Sunrise 5K Run & Matcha Meetup",
+            description = "Newly synced from Facebook Events · 32 friends marked Going.",
+            date = anchorDate.plusDays(1),
+            startTime = LocalTime.of(7, 30),
+            endTime = LocalTime.of(9, 0),
+            isAllDay = false,
+            location = "Crissy Field East Beach",
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = "fb.com/events/sunrise-run-club",
+            attendees = listOf("Liam O'Connor", "Maya Lin"),
+            reminderMinutes = 30
+        )
+    )
+}
+
+class InMemoryCalendarDataSource(
+    anchorDate: LocalDate = LocalDate.now()
+) : CalendarDataSource {
+    private val events = SunriseSeedData.initialEvents(anchorDate).toMutableList()
+    private val accounts = SunriseSeedData.defaultPlatformAccounts().toMutableList()
+    private var onboardingDone = false
+    private var scalePreset = UiScalePreset.STANDARD_100
+    private var layoutOverride = LayoutOverrideMode.AUTO_DETECT
+
+    override fun loadEvents(): List<CalendarEvent> = events.toList()
+
+    override fun upsertEvent(event: CalendarEvent) {
+        val index = events.indexOfFirst { it.id == event.id }
+        if (index >= 0) {
+            events[index] = event
+        } else {
+            events.add(event)
+        }
+    }
+
+    override fun deleteEvent(eventId: String) {
+        val baseId = eventId.substringBefore("_")
+        events.removeAll { it.id == eventId || it.id == baseId }
+    }
+
+    override fun loadPlatformAccounts(): List<PlatformAccount> = accounts.toList()
+
+    override fun updatePlatformEnabled(platform: IntegrationPlatform, isEnabled: Boolean) {
+        val index = accounts.indexOfFirst { it.platform == platform }
+        if (index >= 0) {
+            accounts[index] = accounts[index].copy(isEnabled = isEnabled)
+        }
+    }
+
+    override fun updatePlatformLogin(
+        platform: IntegrationPlatform,
+        accountHandle: String,
+        isEnabled: Boolean
+    ) {
+        val index = accounts.indexOfFirst { it.platform == platform }
+        if (index >= 0) {
+            val cleanHandle = accountHandle.trim().ifBlank { platform.defaultAccount }
+            accounts[index] = accounts[index].copy(
+                accountHandle = cleanHandle,
+                isEnabled = isEnabled,
+                lastSyncedLabel = "Signed in as $cleanHandle"
+            )
+        }
+    }
+
+    override fun isOnboardingCompleted(): Boolean = onboardingDone
+
+    override fun setOnboardingCompleted(completed: Boolean) {
+        onboardingDone = completed
+    }
+
+    override fun loadUiScalePreset(): UiScalePreset = scalePreset
+
+    override fun saveUiScalePreset(preset: UiScalePreset) {
+        scalePreset = preset
+    }
+
+    override fun loadLayoutOverrideMode(): LayoutOverrideMode = layoutOverride
+
+    override fun saveLayoutOverrideMode(mode: LayoutOverrideMode) {
+        layoutOverride = mode
+    }
+}
