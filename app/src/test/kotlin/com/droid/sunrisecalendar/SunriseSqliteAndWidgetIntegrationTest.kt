@@ -12,13 +12,22 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.InMemoryCalendarDataSource
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
+import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
@@ -58,7 +67,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
     }
 
     @Test
-    fun sqliteDataSource_persistsEventsAndPlatformAccountToggles() {
+    fun sqliteDataSource_persistsEventsProfileSsoAndWidgetAppCustomizations() {
         val dbSource = SqliteCalendarDataSource(context, anchorDate = anchorDate)
 
         val initialEvents = dbSource.loadEvents()
@@ -103,6 +112,50 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals("@foldable.threads", updatedThreads.accountHandle)
         assertTrue(updatedThreads.isEnabled)
 
+        // Test UserProfile & SSO persistence
+        val profile = SunriseUserProfile(
+            username = "ivy.sunrise",
+            displayName = "Ivy Chen",
+            email = "ivy@sunrise.app",
+            isLoggedIn = true,
+            authMethod = AuthMethod.GOOGLE_SSO,
+            connectedSsoProviders = setOf(SsoProvider.GOOGLE, SsoProvider.FACEBOOK, SsoProvider.THREADS)
+        )
+        dbSource.saveUserProfile(profile)
+        val loadedProfile = dbSource.loadUserProfile()
+        assertTrue(loadedProfile.isLoggedIn)
+        assertEquals(AuthMethod.GOOGLE_SSO, loadedProfile.authMethod)
+        assertEquals(3, loadedProfile.connectedSsoProviders.size)
+
+        // Test WidgetCustomization persistence
+        val widgetConfig = WidgetCustomizationConfig(
+            widgetViewMode = WidgetViewMode.MONTH,
+            themeStyle = WidgetThemeStyle.WARM_CREAM,
+            showWeather = false,
+            showSocialBadges = true,
+            maxVisibleEvents = 8,
+            compactRows = true
+        )
+        dbSource.saveWidgetCustomization(widgetConfig)
+        val loadedWidgetConfig = dbSource.loadWidgetCustomization()
+        assertEquals(WidgetViewMode.MONTH, loadedWidgetConfig.widgetViewMode)
+        assertEquals(WidgetThemeStyle.WARM_CREAM, loadedWidgetConfig.themeStyle)
+        assertFalse(loadedWidgetConfig.showWeather)
+        assertTrue(loadedWidgetConfig.compactRows)
+
+        // Test AppCustomization persistence
+        val appConfig = AppCustomizationConfig(
+            themeAccent = AppThemeAccent.OCEAN_HORIZON,
+            useCelsius = true,
+            startWeekOnMonday = true,
+            showWeatherBanner = true
+        )
+        dbSource.saveAppCustomization(appConfig)
+        val loadedAppConfig = dbSource.loadAppCustomization()
+        assertEquals(AppThemeAccent.OCEAN_HORIZON, loadedAppConfig.themeAccent)
+        assertTrue(loadedAppConfig.useCelsius)
+        assertTrue(loadedAppConfig.startWeekOnMonday)
+
         dbSource.setOnboardingCompleted(true)
         assertTrue(dbSource.isOnboardingCompleted())
 
@@ -112,22 +165,32 @@ class SunriseSqliteAndWidgetIntegrationTest {
     }
 
     @Test
-    fun sunriseWidgetProvider_updatesAppWidgetWithoutError() {
+    fun sunriseWidgetProvider_updatesAppWidgetAcrossAllWidgetViewModes() {
+        val dbSource = SqliteCalendarDataSource(context, anchorDate = anchorDate)
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val shadowWidgetManager = Shadows.shadowOf(appWidgetManager)
         val widgetId = shadowWidgetManager.createWidget(
             SunriseWidgetProvider::class.java,
             R.layout.widget_sunrise_agenda
         )
-        SunriseWidgetProvider.updateAppWidget(context, appWidgetManager, widgetId)
+
+        WidgetViewMode.entries.forEach { mode ->
+            dbSource.saveWidgetCustomization(WidgetCustomizationConfig(widgetViewMode = mode))
+            SunriseWidgetProvider.updateAppWidget(context, appWidgetManager, widgetId)
+        }
         SunriseWidgetProvider.refreshAllWidgets(context)
+        dbSource.close()
     }
 
     @Test
-    fun composeApp_rendersOnboardingAndAllCalendarViewsAndFoldableModes() {
+    fun composeApp_rendersSplashOnboardingSsoAllCalendarViewsAndWidgetCustomizations() {
         val dataSource = InMemoryCalendarDataSource(anchorDate = anchorDate)
         val repository = CalendarRepository(dataSource = dataSource, anchorDate = anchorDate)
-        val viewModel = CalendarViewModel(repository = repository, initialDate = anchorDate)
+        val viewModel = CalendarViewModel(
+            repository = repository,
+            initialDate = anchorDate,
+            showSplashOnLaunch = true
+        )
 
         composeTestRule.setContent {
             SunriseCalendarTheme {
@@ -135,15 +198,42 @@ class SunriseSqliteAndWidgetIntegrationTest {
             }
         }
 
-        // First launch shows onboarding & platform login dialog
+        // 1. Sunrise Intro Splash Screen is rendered first
+        composeTestRule.onNodeWithTag("sunrise_splash_screen").assertExists()
+        composeTestRule.onNodeWithTag("splash_enter_button").assertExists()
+        viewModel.dismissSplashScreen()
+        composeTestRule.waitForIdle()
+
+        // 2. Onboarding Step 1: Username/Password + SSO Sign-On Page
         composeTestRule.onNodeWithTag("onboarding_screen").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_login_page").assertExists()
+        viewModel.loginWithUsernamePassword("ivy.sunrise", "Ivy Chen", "ivy@sunrise.app", "sunrise2026")
+        composeTestRule.waitForIdle()
+
+        // Exercise SSO dialog for Google, Facebook & Threads
+        viewModel.openSsoPrompt(SsoProvider.GOOGLE)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sso_dialog_GOOGLE").assertExists()
+        composeTestRule.onNodeWithTag("confirm_sso_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // 3. Onboarding Step 2: Social Media & Calendar Feeds Page
+        viewModel.setOnboardingStep(OnboardingStep.SOCIAL_INTEGRATIONS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_socials_page").assertExists()
         viewModel.openPlatformLoginPrompt(IntegrationPlatform.THREADS)
         composeTestRule.waitForIdle()
         viewModel.loginToPlatform(IntegrationPlatform.THREADS, "@sunrise.live")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("complete_onboarding_button").performClick()
 
-        // Main Agenda view rendered
+        // 4. Onboarding Step 3: App, Foldable & Widget Setup Page
+        viewModel.setOnboardingStep(OnboardingStep.SETUP_CUSTOMIZATION)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_setup_page").assertExists()
+        viewModel.completeOnboarding()
+        composeTestRule.waitForIdle()
+
+        // 5. Main Agenda view rendered
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
 
         // Exercise EventDetailDialog, EventEditorDialog, ConnectedIntegrationsDialog, DisplayScalingDialog
@@ -169,12 +259,8 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         viewModel.toggleSearchActive()
         viewModel.toggleTaskCompleted("task-flight-checkin")
-        viewModel.toggleWidgetWeather()
-        viewModel.toggleWidgetSocialBadges()
-        viewModel.toggleMiniMonthExpanded()
-        viewModel.toggleMiniMonthExpanded()
 
-        // Switch through Day, Week, Month, and Widget Preview views
+        // 6. Switch through Day, Week, Month, and Multi-View Widget Studio
         viewModel.setViewMode(CalendarViewMode.DAY)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("day_view").assertExists()
@@ -191,7 +277,24 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("widget_preview_view").assertExists()
 
-        // Test Foldable Dual-Pane & Tablet/Googlebook layouts
+        // Exercise all 4 Widget Views inside the Widget Preview (Agenda, Day, Week, Month)
+        viewModel.setWidgetViewMode(WidgetViewMode.AGENDA)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("widget_body_AGENDA").assertExists()
+
+        viewModel.setWidgetViewMode(WidgetViewMode.DAY)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("widget_body_DAY").assertExists()
+
+        viewModel.setWidgetViewMode(WidgetViewMode.WEEK)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("widget_body_WEEK").assertExists()
+
+        viewModel.setWidgetViewMode(WidgetViewMode.MONTH)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("widget_body_MONTH").assertExists()
+
+        // 7. Test Foldable Dual-Pane & Tablet/Googlebook layouts
         viewModel.setViewMode(CalendarViewMode.AGENDA)
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_FOLDABLE_DUAL_PANE)
         composeTestRule.waitForIdle()

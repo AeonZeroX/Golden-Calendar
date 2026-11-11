@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
@@ -11,7 +14,12 @@ import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import java.time.LocalDate
 import java.time.LocalTime
 import org.json.JSONArray
@@ -201,6 +209,94 @@ class SqliteCalendarDataSource(
 
     override fun saveLayoutOverrideMode(mode: LayoutOverrideMode) {
         prefs.edit().putString(KEY_LAYOUT_OVERRIDE, mode.name).commit()
+    }
+
+    override fun loadUserProfile(): SunriseUserProfile {
+        val username = prefs.getString(KEY_PROFILE_USERNAME, "ivy.sunrise") ?: "ivy.sunrise"
+        val displayName = prefs.getString(KEY_PROFILE_DISPLAY_NAME, "Ivy Chen") ?: "Ivy Chen"
+        val email = prefs.getString(KEY_PROFILE_EMAIL, "ivy.chen@sunrise.app") ?: "ivy.chen@sunrise.app"
+        val loggedIn = prefs.getBoolean(KEY_PROFILE_LOGGED_IN, false)
+        val authRaw = prefs.getString(KEY_PROFILE_AUTH_METHOD, AuthMethod.USERNAME_PASSWORD.name)
+        val authMethod = runCatching { AuthMethod.valueOf(authRaw ?: AuthMethod.USERNAME_PASSWORD.name) }
+            .getOrDefault(AuthMethod.USERNAME_PASSWORD)
+        val ssoCsv = prefs.getString(KEY_PROFILE_SSO_CSV, "") ?: ""
+        val ssoProviders = if (ssoCsv.isBlank()) {
+            emptySet()
+        } else {
+            ssoCsv.split("|").mapNotNull { runCatching { SsoProvider.valueOf(it) }.getOrNull() }.toSet()
+        }
+        return SunriseUserProfile(
+            username = username,
+            displayName = displayName,
+            email = email,
+            isLoggedIn = loggedIn,
+            authMethod = authMethod,
+            connectedSsoProviders = ssoProviders
+        )
+    }
+
+    override fun saveUserProfile(profile: SunriseUserProfile) {
+        prefs.edit()
+            .putString(KEY_PROFILE_USERNAME, profile.username)
+            .putString(KEY_PROFILE_DISPLAY_NAME, profile.displayName)
+            .putString(KEY_PROFILE_EMAIL, profile.email)
+            .putBoolean(KEY_PROFILE_LOGGED_IN, profile.isLoggedIn)
+            .putString(KEY_PROFILE_AUTH_METHOD, profile.authMethod.name)
+            .putString(KEY_PROFILE_SSO_CSV, profile.connectedSsoProviders.joinToString("|") { it.name })
+            .commit()
+    }
+
+    override fun loadWidgetCustomization(): WidgetCustomizationConfig {
+        val viewModeRaw = prefs.getString(KEY_WIDGET_VIEW_MODE, WidgetViewMode.AGENDA.name)
+        val themeRaw = prefs.getString(KEY_WIDGET_THEME_STYLE, WidgetThemeStyle.CLASSIC_MIDNIGHT.name)
+        val showWeather = prefs.getBoolean(KEY_WIDGET_SHOW_WEATHER, true)
+        val showBadges = prefs.getBoolean(KEY_WIDGET_SHOW_BADGES, true)
+        val maxEvents = prefs.getInt(KEY_WIDGET_MAX_EVENTS, 5)
+        val compactRows = prefs.getBoolean(KEY_WIDGET_COMPACT_ROWS, false)
+        return WidgetCustomizationConfig(
+            widgetViewMode = runCatching { WidgetViewMode.valueOf(viewModeRaw ?: WidgetViewMode.AGENDA.name) }
+                .getOrDefault(WidgetViewMode.AGENDA),
+            themeStyle = runCatching { WidgetThemeStyle.valueOf(themeRaw ?: WidgetThemeStyle.CLASSIC_MIDNIGHT.name) }
+                .getOrDefault(WidgetThemeStyle.CLASSIC_MIDNIGHT),
+            showWeather = showWeather,
+            showSocialBadges = showBadges,
+            maxVisibleEvents = maxEvents,
+            compactRows = compactRows
+        )
+    }
+
+    override fun saveWidgetCustomization(config: WidgetCustomizationConfig) {
+        prefs.edit()
+            .putString(KEY_WIDGET_VIEW_MODE, config.widgetViewMode.name)
+            .putString(KEY_WIDGET_THEME_STYLE, config.themeStyle.name)
+            .putBoolean(KEY_WIDGET_SHOW_WEATHER, config.showWeather)
+            .putBoolean(KEY_WIDGET_SHOW_BADGES, config.showSocialBadges)
+            .putInt(KEY_WIDGET_MAX_EVENTS, config.maxVisibleEvents)
+            .putBoolean(KEY_WIDGET_COMPACT_ROWS, config.compactRows)
+            .commit()
+    }
+
+    override fun loadAppCustomization(): AppCustomizationConfig {
+        val accentRaw = prefs.getString(KEY_APP_ACCENT, AppThemeAccent.SUNRISE_CORAL.name)
+        val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
+        val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
+        val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
+        return AppCustomizationConfig(
+            themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
+                .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
+            useCelsius = useCelsius,
+            startWeekOnMonday = startMonday,
+            showWeatherBanner = showBanner
+        )
+    }
+
+    override fun saveAppCustomization(config: AppCustomizationConfig) {
+        prefs.edit()
+            .putString(KEY_APP_ACCENT, config.themeAccent.name)
+            .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
+            .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
+            .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
+            .commit()
     }
 
     private fun loadEventsFromSqlite(): List<CalendarEvent> {
@@ -420,6 +516,22 @@ class SqliteCalendarDataSource(
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_UI_SCALE_PRESET = "ui_scale_preset"
         private const val KEY_LAYOUT_OVERRIDE = "layout_override_mode"
+        private const val KEY_PROFILE_USERNAME = "profile_username"
+        private const val KEY_PROFILE_DISPLAY_NAME = "profile_display_name"
+        private const val KEY_PROFILE_EMAIL = "profile_email"
+        private const val KEY_PROFILE_LOGGED_IN = "profile_logged_in"
+        private const val KEY_PROFILE_AUTH_METHOD = "profile_auth_method"
+        private const val KEY_PROFILE_SSO_CSV = "profile_sso_csv"
+        private const val KEY_WIDGET_VIEW_MODE = "widget_view_mode"
+        private const val KEY_WIDGET_THEME_STYLE = "widget_theme_style"
+        private const val KEY_WIDGET_SHOW_WEATHER = "widget_show_weather"
+        private const val KEY_WIDGET_SHOW_BADGES = "widget_show_badges"
+        private const val KEY_WIDGET_MAX_EVENTS = "widget_max_events"
+        private const val KEY_WIDGET_COMPACT_ROWS = "widget_compact_rows"
+        private const val KEY_APP_ACCENT = "app_accent"
+        private const val KEY_APP_USE_CELSIUS = "app_use_celsius"
+        private const val KEY_APP_START_MONDAY = "app_start_monday"
+        private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"
         private const val TABLE_EVENTS = "calendar_events"
         private const val TABLE_PLATFORMS = "platform_accounts"
     }

@@ -55,9 +55,9 @@
                 android:id="@+id/widget_day_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="WEDNESDAY, NOV 11"
+                android:text="WEDNESDAY, NOV 11 · AGENDA"
                 android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -81,6 +81,19 @@
             android:textSize="18sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- Dynamic Mode Summary Strip (Day / Week / Month / Agenda indicator) -->
+    <TextView
+        android:id="@+id/widget_mode_summary_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#26FFFFFF"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:text="AGENDA VIEW · UPCOMING SCHEDULE"
+        android:textColor="#FFFFB347"
+        android:textSize="10sp"
+        android:textStyle="bold" />
 
     <!-- Event Row 1 -->
     <LinearLayout

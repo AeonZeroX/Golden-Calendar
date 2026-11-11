@@ -3,15 +3,23 @@ package com.droid.sunrisecalendar.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
+import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,11 +46,17 @@ data class CalendarUiState(
     val isEventEditorOpen: Boolean = false,
     val isIntegrationsSheetOpen: Boolean = false,
     val isDisplaySettingsOpen: Boolean = false,
+    val isSplashVisible: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val isOnboardingVisible: Boolean = true,
+    val onboardingStep: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN,
+    val userProfile: SunriseUserProfile = SunriseUserProfile(),
+    val ssoPromptProvider: SsoProvider? = null,
     val loginPromptPlatform: IntegrationPlatform? = null,
     val uiScalePreset: UiScalePreset = UiScalePreset.STANDARD_100,
     val layoutOverrideMode: LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT,
+    val widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
+    val appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
     val lastSyncStatus: String = "Connected · Google, Facebook & Threads active",
     val widgetShowWeather: Boolean = true,
     val widgetShowSocialBadges: Boolean = true
@@ -51,24 +65,106 @@ data class CalendarUiState(
 class CalendarViewModel(
     private val repository: CalendarRepository,
     private val initialDate: LocalDate = LocalDate.now(),
-    private val onWidgetChanged: () -> Unit = {}
+    private val onWidgetChanged: () -> Unit = {},
+    showSplashOnLaunch: Boolean = false
 ) : ViewModel() {
 
     private val initialOnboardingDone = repository.isOnboardingCompleted()
+    private val initialWidgetConfig = repository.loadWidgetCustomization()
+    private val initialAppConfig = repository.loadAppCustomization()
     private val _uiState = MutableStateFlow(
         CalendarUiState(
             today = initialDate,
             selectedDate = initialDate,
+            isSplashVisible = showSplashOnLaunch,
             hasCompletedOnboarding = initialOnboardingDone,
             isOnboardingVisible = !initialOnboardingDone,
+            onboardingStep = OnboardingStep.ACCOUNT_LOGIN,
+            userProfile = repository.loadUserProfile(),
             uiScalePreset = repository.loadUiScalePreset(),
-            layoutOverrideMode = repository.loadLayoutOverrideMode()
+            layoutOverrideMode = repository.loadLayoutOverrideMode(),
+            widgetCustomization = initialWidgetConfig,
+            appCustomization = initialAppConfig,
+            widgetShowWeather = initialWidgetConfig.showWeather,
+            widgetShowSocialBadges = initialWidgetConfig.showSocialBadges
         )
     )
     val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
 
     init {
         recomputeState()
+    }
+
+    fun dismissSplashScreen() {
+        _uiState.value = _uiState.value.copy(isSplashVisible = false)
+    }
+
+    fun replaySplashIntro() {
+        _uiState.value = _uiState.value.copy(isSplashVisible = true)
+    }
+
+    fun setOnboardingStep(step: OnboardingStep) {
+        _uiState.value = _uiState.value.copy(onboardingStep = step)
+    }
+
+    fun nextOnboardingStep() {
+        val current = _uiState.value.onboardingStep
+        val next = when (current) {
+            OnboardingStep.ACCOUNT_LOGIN -> OnboardingStep.SOCIAL_INTEGRATIONS
+            OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingStep.SETUP_CUSTOMIZATION
+            OnboardingStep.SETUP_CUSTOMIZATION -> {
+                completeOnboarding()
+                return
+            }
+        }
+        _uiState.value = _uiState.value.copy(onboardingStep = next)
+    }
+
+    fun previousOnboardingStep() {
+        val current = _uiState.value.onboardingStep
+        val prev = when (current) {
+            OnboardingStep.ACCOUNT_LOGIN -> OnboardingStep.ACCOUNT_LOGIN
+            OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingStep.ACCOUNT_LOGIN
+            OnboardingStep.SETUP_CUSTOMIZATION -> OnboardingStep.SOCIAL_INTEGRATIONS
+        }
+        _uiState.value = _uiState.value.copy(onboardingStep = prev)
+    }
+
+    fun loginWithUsernamePassword(
+        username: String,
+        displayName: String,
+        email: String,
+        password: String
+    ) {
+        val updatedProfile = repository.loginWithUsernamePassword(
+            username = username,
+            displayName = displayName,
+            email = email,
+            password = password
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            lastSyncStatus = "Signed in as ${updatedProfile.displayName} (@${updatedProfile.username})"
+        )
+        recomputeState()
+    }
+
+    fun openSsoPrompt(provider: SsoProvider?) {
+        _uiState.value = _uiState.value.copy(ssoPromptProvider = provider)
+    }
+
+    fun signInWithSso(
+        provider: SsoProvider,
+        customHandle: String = provider.defaultAccountHandle
+    ) {
+        val updatedProfile = repository.signInWithSso(provider, customHandle)
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            ssoPromptProvider = null,
+            lastSyncStatus = "Authenticated via ${provider.providerName} SSO (${customHandle.ifBlank { provider.defaultAccountHandle }})"
+        )
+        recomputeState()
+        onWidgetChanged()
     }
 
     fun selectDate(date: LocalDate) {
@@ -154,8 +250,11 @@ class CalendarViewModel(
         )
     }
 
-    fun reopenOnboarding() {
-        _uiState.value = _uiState.value.copy(isOnboardingVisible = true)
+    fun reopenOnboarding(step: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN) {
+        _uiState.value = _uiState.value.copy(
+            isOnboardingVisible = true,
+            onboardingStep = step
+        )
     }
 
     fun setUiScalePreset(preset: UiScalePreset) {
@@ -170,6 +269,93 @@ class CalendarViewModel(
 
     fun setDisplaySettingsOpen(open: Boolean) {
         _uiState.value = _uiState.value.copy(isDisplaySettingsOpen = open)
+    }
+
+    fun setWidgetViewMode(mode: WidgetViewMode) {
+        val updated = _uiState.value.widgetCustomization.copy(widgetViewMode = mode)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun setWidgetThemeStyle(style: WidgetThemeStyle) {
+        val updated = _uiState.value.widgetCustomization.copy(themeStyle = style)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        onWidgetChanged()
+    }
+
+    fun setWidgetMaxVisibleEvents(maxEvents: Int) {
+        val clamped = maxEvents.coerceIn(2, 10)
+        val updated = _uiState.value.widgetCustomization.copy(maxVisibleEvents = clamped)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleWidgetCompactRows() {
+        val current = _uiState.value.widgetCustomization
+        val updated = current.copy(compactRows = !current.compactRows)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        onWidgetChanged()
+    }
+
+    fun toggleWidgetWeather() {
+        val current = _uiState.value.widgetCustomization
+        val nextShow = !current.showWeather
+        val updated = current.copy(showWeather = nextShow)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            widgetCustomization = updated,
+            widgetShowWeather = nextShow
+        )
+        onWidgetChanged()
+    }
+
+    fun toggleWidgetSocialBadges() {
+        val current = _uiState.value.widgetCustomization
+        val nextShow = !current.showSocialBadges
+        val updated = current.copy(showSocialBadges = nextShow)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            widgetCustomization = updated,
+            widgetShowSocialBadges = nextShow
+        )
+        onWidgetChanged()
+    }
+
+    fun setAppThemeAccent(accent: AppThemeAccent) {
+        val updated = _uiState.value.appCustomization.copy(themeAccent = accent)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun toggleUseCelsius() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(useCelsius = !current.useCelsius)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleStartWeekOnMonday() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(startWeekOnMonday = !current.startWeekOnMonday)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleShowWeatherBanner() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(showWeatherBanner = !current.showWeatherBanner)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
     }
 
     fun syncConnectedPlatforms() {
@@ -255,22 +441,22 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
-    fun toggleWidgetWeather() {
-        _uiState.value = _uiState.value.copy(widgetShowWeather = !_uiState.value.widgetShowWeather)
-    }
-
-    fun toggleWidgetSocialBadges() {
-        _uiState.value = _uiState.value.copy(widgetShowSocialBadges = !_uiState.value.widgetShowSocialBadges)
-    }
-
     private fun recomputeState() {
         val current = _uiState.value
         val selected = current.selectedDate
         val accounts = repository.platformAccounts.value
         val enabledPlatforms = accounts.filter { it.isEnabled }.map { it.platform }.toSet()
+        val appConfig = current.appCustomization
+        val widgetConfig = current.widgetCustomization
 
-        val monthDates = CalendarDateUtils.getMonthGridDates(YearMonth.from(selected))
-        val weekDates = CalendarDateUtils.getWeekDates(selected)
+        val monthDates = CalendarDateUtils.getMonthGridDates(
+            yearMonth = YearMonth.from(selected),
+            startWeekOnMonday = appConfig.startWeekOnMonday
+        )
+        val weekDates = CalendarDateUtils.getWeekDates(
+            date = selected,
+            startWeekOnMonday = appConfig.startWeekOnMonday
+        )
 
         val rangeStart = minOf(monthDates.first(), selected.minusDays(7), current.today.minusDays(7))
         val rangeEnd = maxOf(monthDates.last(), selected.plusDays(21), current.today.plusDays(21))
@@ -303,9 +489,15 @@ class CalendarViewModel(
             visibleEvents = expanded,
             eventsByDate = byDate,
             eventsForSelectedDate = forSelected,
-            widgetEvents = repository.getUpcomingEventsForWidget(fromDate = current.today, limit = 6),
+            widgetEvents = repository.getUpcomingEventsForWidget(
+                fromDate = current.today,
+                limit = widgetConfig.maxVisibleEvents
+            ),
             platformAccounts = accounts,
-            selectedDateWeather = CalendarDateUtils.getWeatherForDate(selected),
+            selectedDateWeather = CalendarDateUtils.getWeatherForDate(
+                date = selected,
+                useCelsius = appConfig.useCelsius
+            ),
             monthGridDates = monthDates,
             weekDates = weekDates
         )
@@ -314,11 +506,12 @@ class CalendarViewModel(
     class Factory(
         private val repository: CalendarRepository,
         private val initialDate: LocalDate = LocalDate.now(),
-        private val onWidgetChanged: () -> Unit = {}
+        private val onWidgetChanged: () -> Unit = {},
+        private val showSplashOnLaunch: Boolean = true
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CalendarViewModel(repository, initialDate, onWidgetChanged) as T
+            return CalendarViewModel(repository, initialDate, onWidgetChanged, showSplashOnLaunch) as T
         }
     }
 }

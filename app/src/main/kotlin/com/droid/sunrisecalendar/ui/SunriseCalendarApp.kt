@@ -87,7 +87,9 @@ import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.ui.onboarding.DisplayScalingAndFoldableDialog
 import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
+import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
 import com.droid.sunrisecalendar.ui.onboarding.SunriseOnboardingScreen
+import com.droid.sunrisecalendar.ui.onboarding.SunriseSplashScreen
 import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
 import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
 import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
@@ -127,15 +129,40 @@ fun SunriseCalendarApp(
         )
 
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
-            if (state.isOnboardingVisible) {
+            if (state.isSplashVisible) {
+                SunriseSplashScreen(
+                    today = state.today,
+                    weather = state.selectedDateWeather,
+                    onEnterApp = { viewModel.dismissSplashScreen() }
+                )
+            } else if (state.isOnboardingVisible) {
                 SunriseOnboardingScreen(
+                    currentStep = state.onboardingStep,
+                    userProfile = state.userProfile,
                     accounts = state.platformAccounts,
                     selectedScale = state.uiScalePreset,
                     selectedLayoutOverride = state.layoutOverrideMode,
+                    widgetCustomization = state.widgetCustomization,
+                    appCustomization = state.appCustomization,
+                    onSelectStep = { viewModel.setOnboardingStep(it) },
+                    onNextStep = { viewModel.nextOnboardingStep() },
+                    onPreviousStep = { viewModel.previousOnboardingStep() },
+                    onLoginWithCredentials = { user, name, email, pass ->
+                        viewModel.loginWithUsernamePassword(user, name, email, pass)
+                    },
+                    onOpenSsoPrompt = { viewModel.openSsoPrompt(it) },
                     onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onSelectScale = { viewModel.setUiScalePreset(it) },
                     onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
+                    onSelectWidgetViewMode = { viewModel.setWidgetViewMode(it) },
+                    onSelectWidgetTheme = { viewModel.setWidgetThemeStyle(it) },
+                    onToggleWidgetWeather = { viewModel.toggleWidgetWeather() },
+                    onToggleWidgetBadges = { viewModel.toggleWidgetSocialBadges() },
+                    onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
+                    onToggleUseCelsius = { viewModel.toggleUseCelsius() },
+                    onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
+                    onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onFinishOnboarding = { viewModel.completeOnboarding() }
                 )
             } else {
@@ -144,6 +171,18 @@ fun SunriseCalendarApp(
                     adaptiveLayoutMode = adaptiveLayoutMode,
                     viewModel = viewModel,
                     onRefreshSystemWidget = onRefreshSystemWidget
+                )
+            }
+
+            // Single Sign-On (SSO) Prompt Dialog for Google, Facebook & Threads
+            state.ssoPromptProvider?.let { ssoProvider ->
+                SsoSignOnDialog(
+                    provider = ssoProvider,
+                    onDismiss = { viewModel.openSsoPrompt(null) },
+                    onConfirmSso = { provider, handle ->
+                        viewModel.signInWithSso(provider, handle)
+                        onRefreshSystemWidget()
+                    }
                 )
             }
 
@@ -169,10 +208,15 @@ fun SunriseCalendarApp(
                 DisplayScalingAndFoldableDialog(
                     selectedScale = state.uiScalePreset,
                     selectedLayoutOverride = state.layoutOverrideMode,
+                    appCustomization = state.appCustomization,
                     detectedModeLabel = "${adaptiveLayoutMode.label} (${windowWidthDp}dp)",
                     onSelectScale = { viewModel.setUiScalePreset(it) },
                     onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
+                    onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
+                    onToggleUseCelsius = { viewModel.toggleUseCelsius() },
+                    onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
                     onOpenSocialOnboarding = { viewModel.reopenOnboarding() },
+                    onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onDismiss = { viewModel.setDisplaySettingsOpen(false) }
                 )
             }
@@ -593,10 +637,22 @@ private fun ActiveCalendarViewContent(
         CalendarViewMode.WIDGET_PREVIEW -> SunriseWidgetPreviewView(
             today = state.today,
             widgetEvents = state.widgetEvents,
+            eventsByDate = state.eventsByDate,
+            monthGridDates = state.monthGridDates,
+            weekDates = state.weekDates,
+            widgetCustomization = state.widgetCustomization,
+            appCustomization = state.appCustomization,
             showWeather = state.widgetShowWeather,
             showSocialBadges = state.widgetShowSocialBadges,
+            onSelectWidgetViewMode = { viewModel.setWidgetViewMode(it) },
+            onSelectWidgetTheme = { viewModel.setWidgetThemeStyle(it) },
+            onSelectMaxVisibleEvents = { viewModel.setWidgetMaxVisibleEvents(it) },
+            onToggleCompactRows = { viewModel.toggleWidgetCompactRows() },
             onToggleWeather = { viewModel.toggleWidgetWeather() },
             onToggleSocialBadges = { viewModel.toggleWidgetSocialBadges() },
+            onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
+            onToggleUseCelsius = { viewModel.toggleUseCelsius() },
+            onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
             onEventClick = { viewModel.inspectEvent(it) },
             onQuickAddClick = { viewModel.openCreateEvent(state.today) },
             onRefreshWidget = {

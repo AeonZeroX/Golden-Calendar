@@ -13,7 +13,9 @@ import com.droid.sunrisecalendar.R
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
 import com.droid.sunrisecalendar.model.CalendarDateUtils
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -45,9 +47,11 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val today = LocalDate.now()
-            val weather = CalendarDateUtils.getWeatherForDate(today)
             val dataSource = SqliteCalendarDataSource(context, anchorDate = today)
             val repository = CalendarRepository(dataSource = dataSource, anchorDate = today)
+            val widgetConfig = repository.loadWidgetCustomization()
+            val appConfig = repository.loadAppCustomization()
+            val weather = CalendarDateUtils.getWeatherForDate(today, useCelsius = appConfig.useCelsius)
             val upcoming = repository.getUpcomingEventsForWidget(fromDate = today, limit = 3)
 
             val views = RemoteViews(context.packageName, R.layout.widget_sunrise_agenda)
@@ -58,12 +62,35 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_day_number, today.dayOfMonth.toString())
             views.setTextViewText(
                 R.id.widget_day_title,
-                today.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)).uppercase(Locale.US)
+                "${today.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)).uppercase(Locale.US)} · ${widgetConfig.widgetViewMode.shortBadge}"
             )
-            views.setTextViewText(
-                R.id.widget_weather_subtitle,
-                "${weather.summary} · GCal, FB & Threads"
-            )
+
+            if (widgetConfig.showWeather) {
+                views.setViewVisibility(R.id.widget_weather_subtitle, View.VISIBLE)
+                views.setTextViewText(
+                    R.id.widget_weather_subtitle,
+                    "${weather.summary} · GCal, FB & Threads"
+                )
+            } else {
+                views.setViewVisibility(R.id.widget_weather_subtitle, View.GONE)
+            }
+
+            val modeSummaryText = when (widgetConfig.widgetViewMode) {
+                WidgetViewMode.AGENDA -> "AGENDA VIEW · ${upcoming.size} UPCOMING EVENTS · ${widgetConfig.themeStyle.label.uppercase(Locale.US)}"
+                WidgetViewMode.DAY -> "DAILY TIMELINE · MORNING ${CalendarDateUtils.formatTemperature(weather.morningTempF, appConfig.useCelsius)} / NOON ${CalendarDateUtils.formatTemperature(weather.afternoonTempF, appConfig.useCelsius)} / EVE ${CalendarDateUtils.formatTemperature(weather.eveningTempF, appConfig.useCelsius)}"
+                WidgetViewMode.WEEK -> {
+                    val weekDates = CalendarDateUtils.getWeekDates(today, appConfig.startWeekOnMonday)
+                    val weekShort = weekDates.joinToString("  ") {
+                        "${it.format(DateTimeFormatter.ofPattern("EE", Locale.US)).uppercase(Locale.US)} ${it.dayOfMonth}"
+                    }
+                    "WEEKLY VIEW · $weekShort"
+                }
+                WidgetViewMode.MONTH -> {
+                    val ym = YearMonth.from(today)
+                    "MONTHLY VIEW · ${ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)).uppercase(Locale.US)} (${ym.lengthOfMonth()} DAYS)"
+                }
+            }
+            views.setTextViewText(R.id.widget_mode_summary_bar, modeSummaryText)
 
             val launchIntent = Intent(context, MainActivity::class.java)
             val pendingIntent = PendingIntent.getActivity(
@@ -98,7 +125,12 @@ class SunriseWidgetProvider : AppWidgetProvider() {
                         metaIds[i],
                         event.location.ifBlank { event.socialHandle.ifBlank { event.platform.displayName } }
                     )
-                    views.setTextViewText(badgeIds[i], event.platform.badgeLabel)
+                    if (widgetConfig.showSocialBadges) {
+                        views.setViewVisibility(badgeIds[i], View.VISIBLE)
+                        views.setTextViewText(badgeIds[i], event.platform.badgeLabel)
+                    } else {
+                        views.setViewVisibility(badgeIds[i], View.GONE)
+                    }
                 }
             }
 

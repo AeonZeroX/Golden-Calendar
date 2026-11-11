@@ -3,14 +3,20 @@ package com.droid.sunrisecalendar
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.InMemoryCalendarDataSource
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
+import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import java.time.LocalDate
 import java.time.LocalTime
@@ -52,19 +58,27 @@ class SunriseCalendarTest {
     }
 
     @Test
-    fun monthGridDates_alwaysReturns42DaysStartingOnSunday() {
-        val grid = CalendarDateUtils.getMonthGridDates(YearMonth.of(2026, 11))
-        assertEquals(42, grid.size)
-        assertEquals(LocalDate.of(2026, 11, 1), grid.first())
-        assertEquals(java.time.DayOfWeek.SUNDAY, grid.first().dayOfWeek)
+    fun monthGridDates_alwaysReturns42DaysStartingOnSundayOrMonday() {
+        val gridSunday = CalendarDateUtils.getMonthGridDates(YearMonth.of(2026, 11), startWeekOnMonday = false)
+        assertEquals(42, gridSunday.size)
+        assertEquals(LocalDate.of(2026, 11, 1), gridSunday.first())
+        assertEquals(java.time.DayOfWeek.SUNDAY, gridSunday.first().dayOfWeek)
+
+        val gridMonday = CalendarDateUtils.getMonthGridDates(YearMonth.of(2026, 11), startWeekOnMonday = true)
+        assertEquals(42, gridMonday.size)
+        assertEquals(java.time.DayOfWeek.MONDAY, gridMonday.first().dayOfWeek)
     }
 
     @Test
-    fun weekDates_returns7DaysStartingOnSunday() {
-        val week = CalendarDateUtils.getWeekDates(anchorDate)
+    fun weekDates_returns7DaysStartingOnSundayOrMonday() {
+        val week = CalendarDateUtils.getWeekDates(anchorDate, startWeekOnMonday = false)
         assertEquals(7, week.size)
         assertEquals(LocalDate.of(2026, 11, 8), week.first())
         assertEquals(LocalDate.of(2026, 11, 14), week.last())
+
+        val mondayWeek = CalendarDateUtils.getWeekDates(anchorDate, startWeekOnMonday = true)
+        assertEquals(7, mondayWeek.size)
+        assertEquals(LocalDate.of(2026, 11, 9), mondayWeek.first())
     }
 
     @Test
@@ -258,5 +272,68 @@ class SunriseCalendarTest {
 
         viewModel.reopenOnboarding()
         assertTrue(viewModel.uiState.value.isOnboardingVisible)
+    }
+
+    @Test
+    fun splashIntroUsernamePasswordSsoAndWidgetAppCustomizations_workEndToEnd() = runTest {
+        // 1. Splash screen control
+        viewModel.replaySplashIntro()
+        assertTrue(viewModel.uiState.value.isSplashVisible)
+        viewModel.dismissSplashScreen()
+        assertFalse(viewModel.uiState.value.isSplashVisible)
+
+        // 2. Username & Password Login
+        viewModel.loginWithUsernamePassword(
+            username = "alex.sunrise",
+            displayName = "Alex Rivera",
+            email = "alex@sunrise.app",
+            password = "secretPassword123"
+        )
+        val profileAfterCredentials = viewModel.uiState.value.userProfile
+        assertTrue(profileAfterCredentials.isLoggedIn)
+        assertEquals("alex.sunrise", profileAfterCredentials.username)
+        assertEquals("Alex Rivera", profileAfterCredentials.displayName)
+        assertEquals(AuthMethod.USERNAME_PASSWORD, profileAfterCredentials.authMethod)
+
+        // 3. SSO Sign-Ons for Google, Facebook, and Threads
+        viewModel.openSsoPrompt(SsoProvider.GOOGLE)
+        assertEquals(SsoProvider.GOOGLE, viewModel.uiState.value.ssoPromptProvider)
+        viewModel.signInWithSso(SsoProvider.GOOGLE, "alex.rivera@gmail.com")
+        viewModel.signInWithSso(SsoProvider.FACEBOOK, "fb.com/alex.rivera")
+        viewModel.signInWithSso(SsoProvider.THREADS, "@alex.threads")
+
+        val profileAfterSso = viewModel.uiState.value.userProfile
+        assertTrue(profileAfterSso.connectedSsoProviders.containsAll(SsoProvider.entries))
+        assertEquals(AuthMethod.THREADS_SSO, profileAfterSso.authMethod)
+
+        // 4. Onboarding step progression
+        assertEquals(OnboardingStep.ACCOUNT_LOGIN, viewModel.uiState.value.onboardingStep)
+        viewModel.nextOnboardingStep()
+        assertEquals(OnboardingStep.SOCIAL_INTEGRATIONS, viewModel.uiState.value.onboardingStep)
+        viewModel.nextOnboardingStep()
+        assertEquals(OnboardingStep.SETUP_CUSTOMIZATION, viewModel.uiState.value.onboardingStep)
+        viewModel.previousOnboardingStep()
+        assertEquals(OnboardingStep.SOCIAL_INTEGRATIONS, viewModel.uiState.value.onboardingStep)
+
+        // 5. Widget View Modes (Agenda, Day, Week, Month) & Customizations
+        WidgetViewMode.entries.forEach { mode ->
+            viewModel.setWidgetViewMode(mode)
+            assertEquals(mode, viewModel.uiState.value.widgetCustomization.widgetViewMode)
+        }
+        viewModel.setWidgetThemeStyle(WidgetThemeStyle.WARM_CREAM)
+        assertEquals(WidgetThemeStyle.WARM_CREAM, viewModel.uiState.value.widgetCustomization.themeStyle)
+        viewModel.setWidgetMaxVisibleEvents(8)
+        assertEquals(8, viewModel.uiState.value.widgetCustomization.maxVisibleEvents)
+        viewModel.toggleWidgetCompactRows()
+        assertTrue(viewModel.uiState.value.widgetCustomization.compactRows)
+
+        // 6. App Customizations
+        viewModel.setAppThemeAccent(AppThemeAccent.THREADS_VIOLET)
+        assertEquals(AppThemeAccent.THREADS_VIOLET, viewModel.uiState.value.appCustomization.themeAccent)
+        viewModel.toggleUseCelsius()
+        assertTrue(viewModel.uiState.value.appCustomization.useCelsius)
+        assertTrue(viewModel.uiState.value.selectedDateWeather.summary.contains("°C"))
+        viewModel.toggleStartWeekOnMonday()
+        assertTrue(viewModel.uiState.value.appCustomization.startWeekOnMonday)
     }
 }

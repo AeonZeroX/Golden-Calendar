@@ -1,5 +1,6 @@
 package com.droid.sunrisecalendar.data
 
+import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
@@ -7,7 +8,9 @@ import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -24,6 +27,12 @@ interface CalendarDataSource {
     fun saveUiScalePreset(preset: UiScalePreset) {}
     fun loadLayoutOverrideMode(): LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT
     fun saveLayoutOverrideMode(mode: LayoutOverrideMode) {}
+    fun loadUserProfile(): SunriseUserProfile = SunriseUserProfile()
+    fun saveUserProfile(profile: SunriseUserProfile) {}
+    fun loadWidgetCustomization(): WidgetCustomizationConfig = WidgetCustomizationConfig()
+    fun saveWidgetCustomization(config: WidgetCustomizationConfig) {}
+    fun loadAppCustomization(): AppCustomizationConfig = AppCustomizationConfig()
+    fun saveAppCustomization(config: AppCustomizationConfig) {}
 }
 
 object SunriseSeedData {
@@ -304,6 +313,9 @@ class InMemoryCalendarDataSource(
     private var onboardingDone = false
     private var scalePreset = UiScalePreset.STANDARD_100
     private var layoutOverride = LayoutOverrideMode.AUTO_DETECT
+    private var userProfile = SunriseUserProfile()
+    private var widgetConfig = WidgetCustomizationConfig()
+    private var appConfig = AppCustomizationConfig()
 
     override fun loadEvents(): List<CalendarEvent> = events.toList()
 
@@ -362,5 +374,23 @@ class InMemoryCalendarDataSource(
 
     override fun saveLayoutOverrideMode(mode: LayoutOverrideMode) {
         layoutOverride = mode
+    }
+
+    override fun loadUserProfile(): SunriseUserProfile = userProfile
+
+    override fun saveUserProfile(profile: SunriseUserProfile) {
+        userProfile = profile
+    }
+
+    override fun loadWidgetCustomization(): WidgetCustomizationConfig = widgetConfig
+
+    override fun saveWidgetCustomization(config: WidgetCustomizationConfig) {
+        widgetConfig = config
+    }
+
+    override fun loadAppCustomization(): AppCustomizationConfig = appConfig
+
+    override fun saveAppCustomization(config: AppCustomizationConfig) {
+        appConfig = config
     }
 }

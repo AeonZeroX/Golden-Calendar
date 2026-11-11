@@ -9,6 +9,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class CalendarViewMode(val label: String) {
     AGENDA("Agenda"),
@@ -17,6 +18,155 @@ enum class CalendarViewMode(val label: String) {
     MONTH("Month"),
     WIDGET_PREVIEW("Widget")
 }
+
+enum class WidgetViewMode(val label: String, val shortBadge: String, val description: String) {
+    AGENDA("Agenda View", "AGENDA", "Chronological stream of upcoming events with social badges"),
+    DAY("Daily View", "DAY", "Today's morning, afternoon & evening hourly timeline"),
+    WEEK("Weekly View", "WEEK", "7-day week strip with daily event counts & schedule"),
+    MONTH("Monthly View", "MONTH", "Compact month calendar grid with event indicator dots")
+}
+
+enum class WidgetThemeStyle(
+    val label: String,
+    val cardBackgroundHex: Long,
+    val headerStartHex: Long,
+    val headerEndHex: Long,
+    val primaryTextHex: Long,
+    val secondaryTextHex: Long,
+    val isDark: Boolean
+) {
+    CLASSIC_MIDNIGHT(
+        label = "Sunrise Translucent Dark",
+        cardBackgroundHex = 0xEB181C22,
+        headerStartHex = 0xFFFF5A36,
+        headerEndHex = 0xFFFFB340,
+        primaryTextHex = 0xFFFFFFFF,
+        secondaryTextHex = 0xFFCBD5E1,
+        isDark = true
+    ),
+    WARM_CREAM(
+        label = "Sunrise Warm Cream",
+        cardBackgroundHex = 0xFFFFFBF7,
+        headerStartHex = 0xFFFF5A36,
+        headerEndHex = 0xFFFF8F3D,
+        primaryTextHex = 0xFF1F242B,
+        secondaryTextHex = 0xFF636B78,
+        isDark = false
+    ),
+    CORAL_DAWN(
+        label = "Coral Dawn Gradient",
+        cardBackgroundHex = 0xFF2B1614,
+        headerStartHex = 0xFFE63946,
+        headerEndHex = 0xFFFF9F1C,
+        primaryTextHex = 0xFFFFFFFF,
+        secondaryTextHex = 0xFFFED7AA,
+        isDark = true
+    ),
+    PURE_MINIMAL(
+        label = "Minimal Crisp White",
+        cardBackgroundHex = 0xFFFFFFFF,
+        headerStartHex = 0xFF2563EB,
+        headerEndHex = 0xFF60A5FA,
+        primaryTextHex = 0xFF111827,
+        secondaryTextHex = 0xFF6B7280,
+        isDark = false
+    )
+}
+
+enum class AppThemeAccent(
+    val label: String,
+    val primaryHex: Long,
+    val secondaryHex: Long
+) {
+    SUNRISE_CORAL("Sunrise Coral (Classic)", 0xFFFF5A36, 0xFFFFB340),
+    GOLDEN_AMBER("Morning Gold", 0xFFF59E0B, 0xFFFBBF24),
+    OCEAN_HORIZON("Pacific Horizon", 0xFF0284C7, 0xFF38BDF8),
+    THREADS_VIOLET("Creator Violet", 0xFF7C4DFF, 0xFFB388FF)
+}
+
+data class WidgetCustomizationConfig(
+    val widgetViewMode: WidgetViewMode = WidgetViewMode.AGENDA,
+    val themeStyle: WidgetThemeStyle = WidgetThemeStyle.CLASSIC_MIDNIGHT,
+    val showWeather: Boolean = true,
+    val showSocialBadges: Boolean = true,
+    val maxVisibleEvents: Int = 5,
+    val compactRows: Boolean = false
+)
+
+data class AppCustomizationConfig(
+    val themeAccent: AppThemeAccent = AppThemeAccent.SUNRISE_CORAL,
+    val useCelsius: Boolean = false,
+    val startWeekOnMonday: Boolean = false,
+    val showWeatherBanner: Boolean = true
+)
+
+enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
+    ACCOUNT_LOGIN(
+        stepNumber = 1,
+        title = "Account & SSO Login",
+        subtitle = "Sign in with your Sunrise username & password or one-tap SSO for Google, Facebook, and Threads."
+    ),
+    SOCIAL_INTEGRATIONS(
+        stepNumber = 2,
+        title = "Social & Calendar Feeds",
+        subtitle = "Connect Google Calendar, Facebook Events, Threads, Birthdays, and Tasks."
+    ),
+    SETUP_CUSTOMIZATION(
+        stepNumber = 3,
+        title = "App, Foldable & Widget Setup",
+        subtitle = "Customize display scaling, app appearance, and your Sunrise Home Screen Widget."
+    )
+}
+
+enum class SsoProvider(
+    val providerName: String,
+    val buttonLabel: String,
+    val defaultAccountHandle: String,
+    val defaultEmail: String,
+    val brandColorHex: Long,
+    val linkedPlatform: IntegrationPlatform
+) {
+    GOOGLE(
+        providerName = "Google",
+        buttonLabel = "Continue with Google SSO",
+        defaultAccountHandle = "ivy.chen@gmail.com",
+        defaultEmail = "ivy.chen@gmail.com",
+        brandColorHex = 0xFF4285F4,
+        linkedPlatform = IntegrationPlatform.GOOGLE_CALENDAR
+    ),
+    FACEBOOK(
+        providerName = "Facebook",
+        buttonLabel = "Continue with Facebook SSO",
+        defaultAccountHandle = "fb.com/ivy.sunrise",
+        defaultEmail = "ivy.facebook@sunrise.app",
+        brandColorHex = 0xFF1877F2,
+        linkedPlatform = IntegrationPlatform.FACEBOOK
+    ),
+    THREADS(
+        providerName = "Threads",
+        buttonLabel = "Continue with Threads SSO",
+        defaultAccountHandle = "@ivy.designs",
+        defaultEmail = "ivy.threads@sunrise.app",
+        brandColorHex = 0xFF7C4DFF,
+        linkedPlatform = IntegrationPlatform.THREADS
+    )
+}
+
+enum class AuthMethod(val label: String) {
+    USERNAME_PASSWORD("Username & Password"),
+    GOOGLE_SSO("Google Single Sign-On"),
+    FACEBOOK_SSO("Facebook Single Sign-On"),
+    THREADS_SSO("Threads Single Sign-On")
+}
+
+data class SunriseUserProfile(
+    val username: String = "ivy.sunrise",
+    val displayName: String = "Ivy Chen",
+    val email: String = "ivy.chen@sunrise.app",
+    val isLoggedIn: Boolean = false,
+    val authMethod: AuthMethod = AuthMethod.USERNAME_PASSWORD,
+    val connectedSsoProviders: Set<SsoProvider> = emptySet()
+)
 
 enum class AdaptiveLayoutMode(val label: String, val description: String) {
     COMPACT("Phone (Single Pane)", "Compact vertical layout with collapsible mini-month header"),
@@ -190,15 +340,26 @@ object CalendarDateUtils {
         }
     }
 
-    fun getMonthGridDates(yearMonth: YearMonth): List<LocalDate> {
+    fun getMonthGridDates(yearMonth: YearMonth, startWeekOnMonday: Boolean = false): List<LocalDate> {
         val firstOfMonth = yearMonth.atDay(1)
-        val firstGridDay = firstOfMonth.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+        val startDay = if (startWeekOnMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+        val firstGridDay = firstOfMonth.with(TemporalAdjusters.previousOrSame(startDay))
         return (0 until 42).map { offset -> firstGridDay.plusDays(offset.toLong()) }
     }
 
-    fun getWeekDates(date: LocalDate): List<LocalDate> {
-        val sunday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-        return (0 until 7).map { offset -> sunday.plusDays(offset.toLong()) }
+    fun getWeekDates(date: LocalDate, startWeekOnMonday: Boolean = false): List<LocalDate> {
+        val startDay = if (startWeekOnMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+        val firstDay = date.with(TemporalAdjusters.previousOrSame(startDay))
+        return (0 until 7).map { offset -> firstDay.plusDays(offset.toLong()) }
+    }
+
+    fun formatTemperature(tempF: Int, useCelsius: Boolean = false): String {
+        return if (useCelsius) {
+            val c = ((tempF - 32) * 5.0 / 9.0).roundToInt()
+            "${c}°C"
+        } else {
+            "${tempF}°F"
+        }
     }
 
     fun formatDuration(startTime: LocalTime, endTime: LocalTime, isAllDay: Boolean): String {
@@ -263,20 +424,21 @@ object CalendarDateUtils {
         return occurrences
     }
 
-    fun getWeatherForDate(date: LocalDate): DailyWeather {
+    fun getWeatherForDate(date: LocalDate, useCelsius: Boolean = false): DailyWeather {
         val conditions = WeatherCondition.entries
         val seed = abs(date.toEpochDay().toInt())
         val condition = conditions[seed % conditions.size]
         val baseMorning = 56 + (seed % 9)
         val afternoon = baseMorning + 11
         val evening = baseMorning + 4
+        val tempLabel = formatTemperature(afternoon, useCelsius)
         return DailyWeather(
             date = date,
             morningTempF = baseMorning,
             afternoonTempF = afternoon,
             eveningTempF = evening,
             condition = condition,
-            summary = "${condition.symbol} ${afternoon}°F · ${condition.label}"
+            summary = "${condition.symbol} $tempLabel · ${condition.label}"
         )
     }
 }

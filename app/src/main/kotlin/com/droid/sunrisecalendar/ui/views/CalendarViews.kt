@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
@@ -38,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,11 +59,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
@@ -1024,21 +1031,38 @@ fun SunriseMonthView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SunriseWidgetPreviewView(
     today: LocalDate,
     widgetEvents: List<CalendarEvent>,
-    showWeather: Boolean,
-    showSocialBadges: Boolean,
-    onToggleWeather: () -> Unit,
-    onToggleSocialBadges: () -> Unit,
+    eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
+    monthGridDates: List<LocalDate> = CalendarDateUtils.getMonthGridDates(YearMonth.from(today)),
+    weekDates: List<LocalDate> = CalendarDateUtils.getWeekDates(today),
+    widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
+    appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
+    showWeather: Boolean = widgetCustomization.showWeather,
+    showSocialBadges: Boolean = widgetCustomization.showSocialBadges,
+    onSelectWidgetViewMode: (WidgetViewMode) -> Unit = {},
+    onSelectWidgetTheme: (WidgetThemeStyle) -> Unit = {},
+    onSelectMaxVisibleEvents: (Int) -> Unit = {},
+    onToggleCompactRows: () -> Unit = {},
+    onToggleWeather: () -> Unit = {},
+    onToggleSocialBadges: () -> Unit = {},
+    onSelectAppAccent: (AppThemeAccent) -> Unit = {},
+    onToggleUseCelsius: () -> Unit = {},
+    onToggleStartWeekOnMonday: () -> Unit = {},
     onEventClick: (CalendarEvent) -> Unit,
     onQuickAddClick: () -> Unit,
     onRefreshWidget: () -> Unit
 ) {
-    val weather = CalendarDateUtils.getWeatherForDate(today)
+    val weather = CalendarDateUtils.getWeatherForDate(today, useCelsius = appCustomization.useCelsius)
     val dayOfWeekText = today.format(DateTimeFormatter.ofPattern("EEEE", Locale.US)).uppercase(Locale.US)
     val monthDayText = today.format(DateTimeFormatter.ofPattern("MMMM d", Locale.US))
+    val themeStyle = widgetCustomization.themeStyle
+    val cardBgColor = Color(themeStyle.cardBackgroundHex)
+    val primaryTextColor = Color(themeStyle.primaryTextHex)
+    val secondaryTextColor = Color(themeStyle.secondaryTextHex)
 
     LazyColumn(
         modifier = Modifier
@@ -1050,20 +1074,20 @@ fun SunriseWidgetPreviewView(
         item {
             Column {
                 Text(
-                    text = "Sunrise Home Screen Widget",
+                    text = "Sunrise Home Screen Widget & Customizer",
                     style = MaterialTheme.typography.headlineSmall,
                     color = SunriseTextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Interactive replica of the classic Sunrise Android translucent agenda widget with live Google Calendar, Facebook Events, and Threads feeds.",
+                    text = "Switch your Sunrise widget between Agenda, Daily, Weekly, and Monthly views and customize both widget and app styling.",
                     fontSize = 13.sp,
                     color = SunriseTextSecondary
                 )
             }
         }
 
-        // Simulated Android Home Screen Wallpaper + Sunrise Agenda Widget Card
+        // Simulated Android Home Screen Wallpaper + Multi-View Sunrise Widget Card
         item {
             Box(
                 modifier = Modifier
@@ -1083,175 +1107,175 @@ fun SunriseWidgetPreviewView(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xEB181C22))
+                    colors = CardDefaults.cardColors(containerColor = cardBgColor)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Iconic Sunrise Widget Header Bar
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(SunriseCoral, SunriseAmber)
+                                        colors = listOf(
+                                            Color(themeStyle.headerStartHex),
+                                            Color(themeStyle.headerEndHex)
+                                        )
                                     )
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                // Sunrise Date Tile inside Widget Header
-                                Surface(
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(10.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    // Sunrise Date Tile inside Widget Header
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(10.dp)
                                     ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = today.format(DateTimeFormatter.ofPattern("MMM", Locale.US)).uppercase(Locale.US),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(themeStyle.headerStartHex)
+                                            )
+                                            Text(
+                                                text = today.dayOfMonth.toString(),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = SunriseTextPrimary
+                                            )
+                                        }
+                                    }
+
+                                    Column {
                                         Text(
-                                            text = today.format(DateTimeFormatter.ofPattern("MMM", Locale.US)).uppercase(Locale.US),
-                                            fontSize = 9.sp,
+                                            text = "$dayOfWeekText · ${widgetCustomization.widgetViewMode.shortBadge}",
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = SunriseCoral
+                                            color = Color.White.copy(alpha = 0.9f),
+                                            letterSpacing = 0.8.sp
                                         )
                                         Text(
-                                            text = today.dayOfMonth.toString(),
+                                            text = monthDayText,
                                             fontSize = 16.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = SunriseTextPrimary
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
                                         )
+                                        if (showWeather) {
+                                            Text(
+                                                text = weather.summary,
+                                                fontSize = 11.sp,
+                                                color = Color.White.copy(alpha = 0.92f)
+                                            )
+                                        }
                                     }
                                 }
 
-                                Column {
-                                    Text(
-                                        text = dayOfWeekText,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        letterSpacing = 0.8.sp
+                                IconButton(
+                                    onClick = onQuickAddClick,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "Quick add from widget",
+                                        tint = Color.White
                                     )
-                                    Text(
-                                        text = monthDayText,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    if (showWeather) {
-                                        Text(
-                                            text = "${weather.condition.symbol} ${weather.afternoonTempF}°F · ${weather.condition.label}",
-                                            fontSize = 11.sp,
-                                            color = Color.White.copy(alpha = 0.92f)
-                                        )
-                                    }
                                 }
                             }
 
-                            IconButton(
-                                onClick = onQuickAddClick,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.22f))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Interactive Widget View Mode Switcher Bar inside the Widget Header (Agenda, Day, Week, Month)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Quick add from widget",
-                                    tint = Color.White
-                                )
+                                WidgetViewMode.entries.forEach { mode ->
+                                    val isSelected = widgetCustomization.widgetViewMode == mode
+                                    Surface(
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { onSelectWidgetViewMode(mode) }
+                                            .testTag("widget_mode_tab_${mode.name}")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = mode.shortBadge,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (isSelected) Color(themeStyle.headerStartHex) else Color.White
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        // Widget Event Rows
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                        ) {
-                            widgetEvents.forEach { event ->
-                                val barColor = Color(event.color.hex)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onEventClick(event) }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.5.dp)
-                                            .height(34.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(barColor)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column(modifier = Modifier.width(68.dp)) {
-                                        Text(
-                                            text = if (event.date == today) "TODAY" else event.date.format(
-                                                DateTimeFormatter.ofPattern("EEE d", Locale.US)
-                                            ).uppercase(Locale.US),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseAmber
-                                        )
-                                        Text(
-                                            text = if (event.isAllDay) "All Day" else CalendarDateUtils.formatTime(
-                                                event.startTime
-                                            ),
-                                            fontSize = 11.sp,
-                                            color = Color(0xFFD1D5DB)
-                                        )
-                                    }
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = event.title,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (event.location.isNotBlank()) {
-                                            Text(
-                                                text = event.location,
-                                                fontSize = 11.sp,
-                                                color = Color(0xFF9CA3AF),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    if (showSocialBadges) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Surface(
-                                            color = Color(event.platform.brandColorHex).copy(alpha = 0.25f),
-                                            shape = RoundedCornerShape(6.dp)
-                                        ) {
-                                            Text(
-                                                text = event.platform.badgeLabel,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                        // Active Widget View Body (Agenda, Day, Week, or Month)
+                        when (widgetCustomization.widgetViewMode) {
+                            WidgetViewMode.AGENDA -> WidgetAgendaBody(
+                                today = today,
+                                widgetEvents = widgetEvents,
+                                primaryTextColor = primaryTextColor,
+                                secondaryTextColor = secondaryTextColor,
+                                showSocialBadges = showSocialBadges,
+                                compactRows = widgetCustomization.compactRows,
+                                onEventClick = onEventClick
+                            )
+                            WidgetViewMode.DAY -> WidgetDayTimelineBody(
+                                today = today,
+                                weather = weather,
+                                dayEvents = eventsByDate[today].orEmpty().ifEmpty { widgetEvents.take(3) },
+                                primaryTextColor = primaryTextColor,
+                                secondaryTextColor = secondaryTextColor,
+                                showSocialBadges = showSocialBadges,
+                                useCelsius = appCustomization.useCelsius,
+                                onEventClick = onEventClick
+                            )
+                            WidgetViewMode.WEEK -> WidgetWeekGridBody(
+                                today = today,
+                                weekDates = weekDates,
+                                eventsByDate = eventsByDate,
+                                fallbackEvents = widgetEvents,
+                                primaryTextColor = primaryTextColor,
+                                secondaryTextColor = secondaryTextColor,
+                                showSocialBadges = showSocialBadges,
+                                onEventClick = onEventClick
+                            )
+                            WidgetViewMode.MONTH -> WidgetMonthGridBody(
+                                today = today,
+                                monthGridDates = monthGridDates,
+                                eventsByDate = eventsByDate,
+                                upcomingEvents = widgetEvents.take(2),
+                                primaryTextColor = primaryTextColor,
+                                secondaryTextColor = secondaryTextColor,
+                                onEventClick = onEventClick
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Sunrise Widget Configuration Controls
+        // Card 1: Sunrise Widget Customization Studio
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1270,11 +1294,59 @@ fun SunriseWidgetPreviewView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sunrise Widget Preferences",
+                            text = "Sunrise Widget Preferences & Views",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = SunriseTextPrimary
                         )
+                    }
+
+                    Text(
+                        text = "Widget Active View Mode (Includes Agenda, Day, Week & Month)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WidgetViewMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = widgetCustomization.widgetViewMode == mode,
+                                onClick = { onSelectWidgetViewMode(mode) },
+                                label = { Text(mode.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Widget Theme & Background Style",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WidgetThemeStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = widgetCustomization.themeStyle == style,
+                                onClick = { onSelectWidgetTheme(style) },
+                                label = { Text(style.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Maximum Events Displayed in Widget",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3, 5, 8).forEach { count ->
+                            FilterChip(
+                                selected = widgetCustomization.maxVisibleEvents == count,
+                                onClick = { onSelectMaxVisibleEvents(count) },
+                                label = { Text("$count Events", fontSize = 11.sp) }
+                            )
+                        }
                     }
 
                     Row(
@@ -1309,6 +1381,25 @@ fun SunriseWidgetPreviewView(
                         Switch(checked = showSocialBadges, onCheckedChange = { onToggleSocialBadges() })
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Compact Widget Row Spacing", fontWeight = FontWeight.Medium)
+                            Text(
+                                "Fits more upcoming events into smaller 4×2 home screen widget bounds",
+                                fontSize = 12.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = widgetCustomization.compactRows,
+                            onCheckedChange = { onToggleCompactRows() }
+                        )
+                    }
+
                     Button(
                         onClick = onRefreshWidget,
                         colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
@@ -1319,6 +1410,493 @@ fun SunriseWidgetPreviewView(
                         Text("Sync & Push to Android Home Screen Widget")
                     }
                 }
+            }
+        }
+
+        // Card 2: App-Wide User Customizations
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Palette,
+                            contentDescription = null,
+                            tint = SunriseCoral
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sunrise App User Customizations",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SunriseTextPrimary
+                        )
+                    }
+
+                    Text(
+                        text = "App Brand Accent Color",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppThemeAccent.entries.forEach { accent ->
+                            FilterChip(
+                                selected = appCustomization.themeAccent == accent,
+                                onClick = { onSelectAppAccent(accent) },
+                                label = { Text(accent.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Temperature Unit in Celsius (°C)", fontWeight = FontWeight.Medium)
+                            Text(
+                                "Switch morning, afternoon & evening weather forecasts between °F and °C",
+                                fontSize = 12.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = appCustomization.useCelsius,
+                            onCheckedChange = { onToggleUseCelsius() }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Start Calendar Week on Monday", fontWeight = FontWeight.Medium)
+                            Text(
+                                "Updates Weekly, Monthly, Mini-Month & Widget grids to begin on Monday",
+                                fontSize = 12.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = appCustomization.startWeekOnMonday,
+                            onCheckedChange = { onToggleStartWeekOnMonday() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetAgendaBody(
+    today: LocalDate,
+    widgetEvents: List<CalendarEvent>,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    showSocialBadges: Boolean,
+    compactRows: Boolean,
+    onEventClick: (CalendarEvent) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .testTag("widget_body_AGENDA")
+    ) {
+        widgetEvents.forEach { event ->
+            val barColor = Color(event.color.hex)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEventClick(event) }
+                    .padding(horizontal = 14.dp, vertical = if (compactRows) 4.dp else 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.5.dp)
+                        .height(if (compactRows) 26.dp else 34.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(barColor)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.width(68.dp)) {
+                    Text(
+                        text = if (event.date == today) "TODAY" else event.date.format(
+                            DateTimeFormatter.ofPattern("EEE d", Locale.US)
+                        ).uppercase(Locale.US),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseAmber
+                    )
+                    Text(
+                        text = if (event.isAllDay) "All Day" else CalendarDateUtils.formatTime(
+                            event.startTime
+                        ),
+                        fontSize = 11.sp,
+                        color = secondaryTextColor
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = event.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (event.location.isNotBlank()) {
+                        Text(
+                            text = event.location,
+                            fontSize = 11.sp,
+                            color = secondaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (showSocialBadges) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        color = Color(event.platform.brandColorHex).copy(alpha = 0.25f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = event.platform.badgeLabel,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryTextColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetDayTimelineBody(
+    today: LocalDate,
+    weather: DailyWeather,
+    dayEvents: List<CalendarEvent>,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    showSocialBadges: Boolean,
+    useCelsius: Boolean,
+    onEventClick: (CalendarEvent) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .testTag("widget_body_DAY"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Sunrise Morning / Afternoon / Evening Weather Bar inside Daily Widget
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(primaryTextColor.copy(alpha = 0.08f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "🌅 Morning ${CalendarDateUtils.formatTemperature(weather.morningTempF, useCelsius)}",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = primaryTextColor
+            )
+            Text(
+                text = "${weather.condition.symbol} Noon ${CalendarDateUtils.formatTemperature(weather.afternoonTempF, useCelsius)}",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = SunriseAmber
+            )
+            Text(
+                text = "🌙 Eve ${CalendarDateUtils.formatTemperature(weather.eveningTempF, useCelsius)}",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = primaryTextColor
+            )
+        }
+
+        Text(
+            text = "TODAY'S HOURLY TIMELINE · ${today.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)).uppercase(Locale.US)}",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = SunriseCoral
+        )
+
+        dayEvents.forEach { event ->
+            val accentColor = Color(event.color.hex)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.16f))
+                    .clickable { onEventClick(event) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (event.isAllDay) "ALL DAY" else CalendarDateUtils.formatTime(event.startTime),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor,
+                        modifier = Modifier.width(60.dp)
+                    )
+                    Column {
+                        Text(
+                            text = event.title,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (event.location.isNotBlank()) {
+                            Text(
+                                text = event.location,
+                                fontSize = 10.sp,
+                                color = secondaryTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (showSocialBadges) {
+                    Text(
+                        text = event.platform.badgeLabel,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetWeekGridBody(
+    today: LocalDate,
+    weekDates: List<LocalDate>,
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    fallbackEvents: List<CalendarEvent>,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    showSocialBadges: Boolean,
+    onEventClick: (CalendarEvent) -> Unit
+) {
+    val dayShortFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .testTag("widget_body_WEEK"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 7-Day Week Strip inside Widget
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            weekDates.forEach { date ->
+                val isToday = date == today
+                val dayEvents = eventsByDate[date].orEmpty()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isToday) SunriseCoral.copy(alpha = 0.22f)
+                            else primaryTextColor.copy(alpha = 0.06f)
+                        )
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = date.format(dayShortFormatter).uppercase(Locale.US),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isToday) SunriseCoral else secondaryTextColor
+                    )
+                    Text(
+                        text = date.dayOfMonth.toString(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = primaryTextColor
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        dayEvents.take(3).forEach { ev ->
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(ev.color.hex))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Week Highlights below the 7-day strip
+        val weekEvents = weekDates.flatMap { eventsByDate[it].orEmpty() }.ifEmpty { fallbackEvents }.take(3)
+        weekEvents.forEach { event ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEventClick(event) }
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(event.color.hex))
+                    )
+                    Text(
+                        text = "${event.date.format(dayShortFormatter)} · ${event.title}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (showSocialBadges) {
+                    Text(
+                        text = event.platform.badgeLabel,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseAmber
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetMonthGridBody(
+    today: LocalDate,
+    monthGridDates: List<LocalDate>,
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    upcomingEvents: List<CalendarEvent>,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    onEventClick: (CalendarEvent) -> Unit
+) {
+    val activeMonth = YearMonth.from(today)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp)
+            .testTag("widget_body_MONTH"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Month Calendar Grid inside Widget
+        monthGridDates.chunked(7).take(5).forEach { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                week.forEach { date ->
+                    val isToday = date == today
+                    val inMonth = YearMonth.from(date) == activeMonth
+                    val hasEvents = eventsByDate[date].orEmpty().isNotEmpty()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (isToday) SunriseCoral else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = date.dayOfMonth.toString(),
+                                fontSize = 10.sp,
+                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = when {
+                                    isToday -> Color.White
+                                    inMonth -> primaryTextColor
+                                    else -> secondaryTextColor.copy(alpha = 0.4f)
+                                }
+                            )
+                        }
+                        if (hasEvents) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(SunriseAmber)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mini upcoming footer inside Monthly Widget
+        upcomingEvents.forEach { event ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEventClick(event) }
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "• ${event.title}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = primaryTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = event.platform.badgeLabel,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseAmber
+                )
             }
         }
     }
