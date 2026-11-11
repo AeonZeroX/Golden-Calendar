@@ -3,12 +3,14 @@ package com.droid.sunrisecalendar
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.InMemoryCalendarDataSource
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
+import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.RecurrenceRule
@@ -335,5 +337,91 @@ class SunriseCalendarTest {
         assertTrue(viewModel.uiState.value.selectedDateWeather.summary.contains("°C"))
         viewModel.toggleStartWeekOnMonday()
         assertTrue(viewModel.uiState.value.appCustomization.startWeekOnMonday)
+    }
+
+    @Test
+    fun settingsMenuAndMockGoogleAccountSync_syncsContactsDriveCalendarAndGoogleTasks() = runTest {
+        // 1. Open Settings Menu & change Fonts, Colors, User Name, and Facebook / Google / Threads-Instagram Logins
+        viewModel.setSettingsMenuOpen(true)
+        assertTrue(viewModel.uiState.value.isSettingsMenuOpen)
+
+        AppFontFamily.entries.forEach { font ->
+            viewModel.setAppFontFamily(font)
+            assertEquals(font, viewModel.uiState.value.appCustomization.fontFamily)
+        }
+        AppThemeAccent.entries.forEach { accent ->
+            viewModel.setAppThemeAccent(accent)
+            assertEquals(accent, viewModel.uiState.value.appCustomization.themeAccent)
+        }
+
+        viewModel.loginWithUsernamePassword(
+            username = "jordan.sunrise",
+            displayName = "Jordan Taylor",
+            email = "jordan@sunrise.app",
+            password = "sunrisePassword99"
+        )
+        assertEquals("jordan.sunrise", viewModel.uiState.value.userProfile.username)
+
+        viewModel.loginToPlatform(IntegrationPlatform.FACEBOOK, "fb.com/jordan.sunrise")
+        viewModel.loginToPlatform(IntegrationPlatform.THREADS, "@jordan.instagram.threads")
+        assertEquals(
+            "fb.com/jordan.sunrise",
+            viewModel.uiState.value.platformAccounts.first { it.platform == IntegrationPlatform.FACEBOOK }.accountHandle
+        )
+        assertEquals(
+            "@jordan.instagram.threads",
+            viewModel.uiState.value.platformAccounts.first { it.platform == IntegrationPlatform.THREADS }.accountHandle
+        )
+
+        // 2. Active Google Login with a Mock Google Account & verify Contacts, Drive Data, Calendar, Gmail & Tasks sync
+        val mockGoogleEmail = "mock.google.user@gmail.com"
+        val syncSummary = viewModel.loginAndSyncGoogleAccount(
+            googleEmail = mockGoogleEmail,
+            passwordOrToken = "mock-oauth2-token-2026",
+            scopes = GoogleSyncScope.entries.toSet()
+        )
+
+        assertTrue(syncSummary.isGoogleLoggedIn)
+        assertEquals(mockGoogleEmail, syncSummary.googleAccountEmail)
+        assertEquals(4, syncSummary.syncedContacts.size)
+        assertTrue(syncSummary.syncedContacts.any { it.email == "elena.rostova@gmail.com" })
+        assertEquals(4, syncSummary.syncedDriveFiles.size)
+        assertTrue(syncSummary.syncedDriveFiles.any { it.fileName.contains("Q4_Sunrise_Product_Roadmap.slides") })
+        assertTrue(syncSummary.syncedTasksCount >= 3)
+        assertTrue(syncSummary.syncedEventsCount >= 3)
+
+        // Verify synced Drive attachments and Google Calendar events appear in visibleEvents
+        val visible = viewModel.uiState.value.visibleEvents
+        val strategyEvent = visible.first { it.id == "google-sync-cal-strategy" }
+        assertTrue(strategyEvent.driveAttachments.contains("Q4_Sunrise_Product_Roadmap.slides"))
+        assertTrue(visible.any { it.id == "google-sync-drive-backup" })
+        assertTrue(visible.any { it.id == "google-sync-contact-bday" })
+        assertTrue(visible.any { it.id == "google-sync-gmail-flight" })
+
+        // 3. Verify Google Calendar Tasks sync, creation, and two-way completion toggle
+        val tasksBeforeCreate = viewModel.uiState.value.googleTasks.size
+        assertTrue(tasksBeforeCreate >= 3)
+        val createdTask = viewModel.createGoogleCalendarTask(
+            title = "Validate Mock Google Account Sync Pipeline",
+            notes = "Verify Contacts, Drive, Calendar & Google Tasks end-to-end",
+            dueDate = anchorDate,
+            taskListName = "Google Workspace Tasks"
+        )
+        assertEquals("Google Workspace Tasks", createdTask.googleTaskListName)
+        assertEquals(tasksBeforeCreate + 1, viewModel.uiState.value.googleTasks.size)
+
+        assertFalse(viewModel.uiState.value.googleTasks.first { it.id == createdTask.id }.isCompleted)
+        viewModel.toggleTaskCompleted(createdTask.id)
+        assertTrue(viewModel.uiState.value.googleTasks.first { it.id == createdTask.id }.isCompleted)
+
+        // 4. Toggle Google Sync Scope
+        viewModel.toggleGoogleSyncScope(GoogleSyncScope.GMAIL_RESERVATIONS)
+        assertFalse(GoogleSyncScope.GMAIL_RESERVATIONS in viewModel.uiState.value.googleSyncSummary.enabledScopes)
+
+        // 5. Verify Reset to Fresh Installation wipes custom state back to clean defaults
+        viewModel.resetToFreshInstallation()
+        assertFalse(viewModel.uiState.value.googleSyncSummary.isGoogleLoggedIn)
+        assertEquals("ivy.sunrise", viewModel.uiState.value.userProfile.username)
+        assertEquals(AppFontFamily.DEFAULT_SANS, viewModel.uiState.value.appCustomization.fontFamily)
     }
 }

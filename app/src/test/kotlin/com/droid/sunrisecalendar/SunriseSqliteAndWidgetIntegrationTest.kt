@@ -13,11 +13,13 @@ import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.InMemoryCalendarDataSource
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.OnboardingStep
@@ -143,24 +145,48 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertFalse(loadedWidgetConfig.showWeather)
         assertTrue(loadedWidgetConfig.compactRows)
 
-        // Test AppCustomization persistence
+        // Test AppCustomization persistence (including Font Family & Colors)
         val appConfig = AppCustomizationConfig(
-            themeAccent = AppThemeAccent.OCEAN_HORIZON,
+            themeAccent = AppThemeAccent.EMERALD_FOREST,
+            fontFamily = AppFontFamily.EDITORIAL_SERIF,
             useCelsius = true,
             startWeekOnMonday = true,
             showWeatherBanner = true
         )
         dbSource.saveAppCustomization(appConfig)
         val loadedAppConfig = dbSource.loadAppCustomization()
-        assertEquals(AppThemeAccent.OCEAN_HORIZON, loadedAppConfig.themeAccent)
+        assertEquals(AppThemeAccent.EMERALD_FOREST, loadedAppConfig.themeAccent)
+        assertEquals(AppFontFamily.EDITORIAL_SERIF, loadedAppConfig.fontFamily)
         assertTrue(loadedAppConfig.useCelsius)
         assertTrue(loadedAppConfig.startWeekOnMonday)
+
+        // Test Mock Google Account Sync & Fresh Installation Reset on SQLite
+        val repo = CalendarRepository(dataSource = dbSource, anchorDate = anchorDate)
+        val syncSummary = repo.loginAndSyncGoogleAccount(
+            googleEmail = "mock.google.sqlite@gmail.com",
+            passwordOrToken = "sqlite-oauth-token",
+            scopes = GoogleSyncScope.entries.toSet()
+        )
+        assertTrue(syncSummary.isGoogleLoggedIn)
+        assertEquals("mock.google.sqlite@gmail.com", dbSource.loadGoogleSyncSummary().googleAccountEmail)
+        val createdTask = repo.createGoogleCalendarTask(
+            title = "SQLite Persisted Google Task",
+            notes = "Check SQLite persistence for Google Tasks",
+            dueDate = anchorDate,
+            taskListName = "My Tasks"
+        )
+        assertTrue(dbSource.loadEvents().any { it.id == createdTask.id && it.googleTaskListName == "My Tasks" })
 
         dbSource.setOnboardingCompleted(true)
         assertTrue(dbSource.isOnboardingCompleted())
 
         dbSource.deleteEvent("sqlite-test-event")
         assertFalse(dbSource.loadEvents().any { it.id == "sqlite-test-event" })
+
+        // Verify resetToFreshInstallation restores clean state
+        dbSource.resetToFreshInstallation()
+        assertFalse(dbSource.isOnboardingCompleted())
+        assertFalse(dbSource.loadGoogleSyncSummary().isGoogleLoggedIn)
         dbSource.close()
     }
 
@@ -303,5 +329,17 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("EVENT INSPECTOR").assertExists()
+
+        // 8. Open Settings Menu & verify Fonts, Colors, Mock Google Account Sync & Google Calendar Tasks UI
+        viewModel.setSettingsMenuOpen(true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
+        viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
+        viewModel.setAppThemeAccent(AppThemeAccent.ROSE_BERRY)
+        viewModel.loginAndSyncGoogleAccount("mock.google.user@gmail.com", "mock-token")
+        viewModel.createGoogleCalendarTask("Compose UI Synced Task", "Notes", anchorDate, "My Tasks")
+        composeTestRule.waitForIdle()
+        viewModel.setSettingsMenuOpen(false)
+        composeTestRule.waitForIdle()
     }
 }

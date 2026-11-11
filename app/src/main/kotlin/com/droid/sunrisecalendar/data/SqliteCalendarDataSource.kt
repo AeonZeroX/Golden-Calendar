@@ -5,10 +5,13 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleSyncScope
+import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.PlatformAccount
@@ -36,6 +39,40 @@ class SqliteCalendarDataSource(
         appContext.getSharedPreferences(PREFS_FALLBACK_NAME, Context.MODE_PRIVATE)
     }
 
+    init {
+        ensureFreshInstallationState()
+    }
+
+    private fun resolvePackageInstallTimestamp(): Long =
+        runCatching {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).firstInstallTime
+        }.getOrDefault(0L)
+
+    private fun ensureFreshInstallationState() {
+        val currentInstallTime = resolvePackageInstallTimestamp()
+        val storedInstallTime = prefs.getLong(KEY_INSTALL_TIMESTAMP, -1L)
+        if (storedInstallTime != -1L && currentInstallTime > 0L && storedInstallTime != currentInstallTime) {
+            resetToFreshInstallation()
+        } else if (storedInstallTime == -1L) {
+            prefs.edit().putLong(KEY_INSTALL_TIMESTAMP, currentInstallTime).commit()
+        }
+    }
+
+    override fun resetToFreshInstallation() {
+        val currentInstallTime = resolvePackageInstallTimestamp()
+        prefs.edit().clear().putLong(KEY_INSTALL_TIMESTAMP, currentInstallTime).commit()
+        try {
+            val db = writableDatabase
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
+            onCreate(db)
+        } catch (t: Throwable) {
+            saveEventsToPrefsFallback(SunriseSeedData.initialEvents(anchorDate))
+            savePlatformsToPrefsFallback(SunriseSeedData.defaultPlatformAccounts())
+        }
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -56,7 +93,9 @@ class SqliteCalendarDataSource(
                 meeting_url TEXT NOT NULL,
                 attendees_csv TEXT NOT NULL,
                 reminder_minutes INTEGER NOT NULL,
-                is_completed INTEGER NOT NULL
+                is_completed INTEGER NOT NULL,
+                drive_attachments_csv TEXT NOT NULL DEFAULT '',
+                google_task_list TEXT NOT NULL DEFAULT 'My Tasks'
             )
             """.trimIndent()
         )
@@ -278,12 +317,15 @@ class SqliteCalendarDataSource(
 
     override fun loadAppCustomization(): AppCustomizationConfig {
         val accentRaw = prefs.getString(KEY_APP_ACCENT, AppThemeAccent.SUNRISE_CORAL.name)
+        val fontRaw = prefs.getString(KEY_APP_FONT_FAMILY, AppFontFamily.DEFAULT_SANS.name)
         val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
         val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
+            fontFamily = runCatching { AppFontFamily.valueOf(fontRaw ?: AppFontFamily.DEFAULT_SANS.name) }
+                .getOrDefault(AppFontFamily.DEFAULT_SANS),
             useCelsius = useCelsius,
             startWeekOnMonday = startMonday,
             showWeatherBanner = showBanner
@@ -293,9 +335,58 @@ class SqliteCalendarDataSource(
     override fun saveAppCustomization(config: AppCustomizationConfig) {
         prefs.edit()
             .putString(KEY_APP_ACCENT, config.themeAccent.name)
+            .putString(KEY_APP_FONT_FAMILY, config.fontFamily.name)
             .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
             .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
+            .commit()
+    }
+
+    override fun loadGoogleSyncSummary(): GoogleSyncSummary {
+        val email = prefs.getString(KEY_GOOGLE_SYNC_EMAIL, "ivy.chen@gmail.com") ?: "ivy.chen@gmail.com"
+        val loggedIn = prefs.getBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, false)
+        val lastTimestamp = prefs.getString(KEY_GOOGLE_SYNC_TIMESTAMP, "Ready to sync with Google Account")
+            ?: "Ready to sync with Google Account"
+        val scopesCsv = prefs.getString(KEY_GOOGLE_SYNC_SCOPES_CSV, null)
+        val scopes = if (scopesCsv == null) {
+            GoogleSyncScope.entries.toSet()
+        } else if (scopesCsv.isBlank()) {
+            emptySet()
+        } else {
+            scopesCsv.split("|").mapNotNull { runCatching { GoogleSyncScope.valueOf(it) }.getOrNull() }.toSet()
+        }
+        val tasksCount = prefs.getInt(KEY_GOOGLE_SYNC_TASKS_COUNT, 0)
+        val eventsCount = prefs.getInt(KEY_GOOGLE_SYNC_EVENTS_COUNT, 0)
+        val contacts = if (loggedIn && GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
+            SunriseSeedData.syncedGoogleContacts(email)
+        } else {
+            emptyList()
+        }
+        val driveFiles = if (loggedIn && GoogleSyncScope.GOOGLE_DRIVE in scopes) {
+            SunriseSeedData.syncedGoogleDriveAttachments(email)
+        } else {
+            emptyList()
+        }
+        return GoogleSyncSummary(
+            googleAccountEmail = email,
+            isGoogleLoggedIn = loggedIn,
+            lastSyncedTimestamp = lastTimestamp,
+            enabledScopes = scopes,
+            syncedContacts = contacts,
+            syncedDriveFiles = driveFiles,
+            syncedTasksCount = tasksCount,
+            syncedEventsCount = eventsCount
+        )
+    }
+
+    override fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {
+        prefs.edit()
+            .putString(KEY_GOOGLE_SYNC_EMAIL, summary.googleAccountEmail)
+            .putBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, summary.isGoogleLoggedIn)
+            .putString(KEY_GOOGLE_SYNC_TIMESTAMP, summary.lastSyncedTimestamp)
+            .putString(KEY_GOOGLE_SYNC_SCOPES_CSV, summary.enabledScopes.joinToString("|") { it.name })
+            .putInt(KEY_GOOGLE_SYNC_TASKS_COUNT, summary.syncedTasksCount)
+            .putInt(KEY_GOOGLE_SYNC_EVENTS_COUNT, summary.syncedEventsCount)
             .commit()
     }
 
@@ -312,6 +403,10 @@ class SqliteCalendarDataSource(
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val attendeesRaw = cursor.getString(cursor.getColumnIndexOrThrow("attendees_csv"))
+                val driveIndex = cursor.getColumnIndex("drive_attachments_csv")
+                val driveRaw = if (driveIndex >= 0) cursor.getString(driveIndex) ?: "" else ""
+                val taskListIndex = cursor.getColumnIndex("google_task_list")
+                val taskListName = if (taskListIndex >= 0) cursor.getString(taskListIndex) ?: "My Tasks" else "My Tasks"
                 result.add(
                     CalendarEvent(
                         id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -338,7 +433,9 @@ class SqliteCalendarDataSource(
                         meetingUrl = cursor.getString(cursor.getColumnIndexOrThrow("meeting_url")),
                         attendees = if (attendeesRaw.isBlank()) emptyList() else attendeesRaw.split("|"),
                         reminderMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("reminder_minutes")),
-                        isCompleted = cursor.getInt(cursor.getColumnIndexOrThrow("is_completed")) == 1
+                        isCompleted = cursor.getInt(cursor.getColumnIndexOrThrow("is_completed")) == 1,
+                        driveAttachments = if (driveRaw.isBlank()) emptyList() else driveRaw.split("|"),
+                        googleTaskListName = taskListName.ifBlank { "My Tasks" }
                     )
                 )
             }
@@ -386,6 +483,7 @@ class SqliteCalendarDataSource(
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val attendeesCsv = obj.optString("attendees_csv", "")
+            val driveCsv = obj.optString("drive_attachments_csv", "")
             list.add(
                 CalendarEvent(
                     id = obj.getString("id"),
@@ -404,7 +502,9 @@ class SqliteCalendarDataSource(
                     meetingUrl = obj.optString("meeting_url", ""),
                     attendees = if (attendeesCsv.isBlank()) emptyList() else attendeesCsv.split("|"),
                     reminderMinutes = obj.optInt("reminder_minutes", 15),
-                    isCompleted = obj.optBoolean("is_completed", false)
+                    isCompleted = obj.optBoolean("is_completed", false),
+                    driveAttachments = if (driveCsv.isBlank()) emptyList() else driveCsv.split("|"),
+                    googleTaskListName = obj.optString("google_task_list", "My Tasks").ifBlank { "My Tasks" }
                 )
             )
         }
@@ -432,6 +532,8 @@ class SqliteCalendarDataSource(
                 put("attendees_csv", ev.attendees.joinToString("|"))
                 put("reminder_minutes", ev.reminderMinutes)
                 put("is_completed", ev.isCompleted)
+                put("drive_attachments_csv", ev.driveAttachments.joinToString("|"))
+                put("google_task_list", ev.googleTaskListName)
             }
             arr.put(obj)
         }
@@ -496,6 +598,8 @@ class SqliteCalendarDataSource(
             put("attendees_csv", attendees.joinToString("|"))
             put("reminder_minutes", reminderMinutes)
             put("is_completed", if (isCompleted) 1 else 0)
+            put("drive_attachments_csv", driveAttachments.joinToString("|"))
+            put("google_task_list", googleTaskListName)
         }
 
     private fun PlatformAccount.toContentValues(): ContentValues =
@@ -509,8 +613,9 @@ class SqliteCalendarDataSource(
 
     companion object {
         const val DATABASE_NAME = "sunrise_calendar.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
         const val PREFS_FALLBACK_NAME = "sunrise_calendar_fallback_store"
+        private const val KEY_INSTALL_TIMESTAMP = "package_install_timestamp"
         private const val KEY_EVENTS_JSON = "events_json"
         private const val KEY_PLATFORMS_JSON = "platforms_json"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
@@ -529,9 +634,16 @@ class SqliteCalendarDataSource(
         private const val KEY_WIDGET_MAX_EVENTS = "widget_max_events"
         private const val KEY_WIDGET_COMPACT_ROWS = "widget_compact_rows"
         private const val KEY_APP_ACCENT = "app_accent"
+        private const val KEY_APP_FONT_FAMILY = "app_font_family"
         private const val KEY_APP_USE_CELSIUS = "app_use_celsius"
         private const val KEY_APP_START_MONDAY = "app_start_monday"
         private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"
+        private const val KEY_GOOGLE_SYNC_EMAIL = "google_sync_email"
+        private const val KEY_GOOGLE_SYNC_LOGGED_IN = "google_sync_logged_in"
+        private const val KEY_GOOGLE_SYNC_TIMESTAMP = "google_sync_timestamp"
+        private const val KEY_GOOGLE_SYNC_SCOPES_CSV = "google_sync_scopes_csv"
+        private const val KEY_GOOGLE_SYNC_TASKS_COUNT = "google_sync_tasks_count"
+        private const val KEY_GOOGLE_SYNC_EVENTS_COUNT = "google_sync_events_count"
         private const val TABLE_EVENTS = "calendar_events"
         private const val TABLE_PLATFORMS = "platform_accounts"
     }

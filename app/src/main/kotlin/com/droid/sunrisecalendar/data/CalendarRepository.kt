@@ -4,15 +4,20 @@ import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleSyncScope
+import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,7 +70,12 @@ class CalendarRepository(
 
     fun loginToPlatform(platform: IntegrationPlatform, accountHandle: String) {
         dataSource.updatePlatformLogin(platform, accountHandle, isEnabled = true)
-        refreshState()
+        if (platform == IntegrationPlatform.GOOGLE_CALENDAR || platform == IntegrationPlatform.TASKS) {
+            val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@gmail.com" }
+            loginAndSyncGoogleAccount(googleEmail = cleanEmail)
+        } else {
+            refreshState()
+        }
     }
 
     fun loginWithUsernamePassword(
@@ -109,8 +119,132 @@ class CalendarRepository(
         )
         dataSource.saveUserProfile(updatedProfile)
         dataSource.updatePlatformLogin(provider.linkedPlatform, cleanHandle, isEnabled = true)
+        if (provider == SsoProvider.GOOGLE) {
+            loginAndSyncGoogleAccount(googleEmail = cleanHandle)
+        } else {
+            refreshState()
+        }
+        return dataSource.loadUserProfile()
+    }
+
+    fun loginAndSyncGoogleAccount(
+        googleEmail: String,
+        passwordOrToken: String = "google-oauth-active-token",
+        scopes: Set<GoogleSyncScope> = dataSource.loadGoogleSyncSummary().enabledScopes.ifEmpty {
+            GoogleSyncScope.entries.toSet()
+        }
+    ): GoogleSyncSummary {
+        val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val currentProfile = dataSource.loadUserProfile()
+        val displayFromEmail = cleanEmail.substringBefore("@")
+            .split(".", "_", "-")
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { part -> part.replaceFirstChar { it.uppercase() } }
+            .ifBlank { currentProfile.displayName }
+
+        val updatedProfile = currentProfile.copy(
+            username = cleanEmail.substringBefore("@"),
+            displayName = displayFromEmail,
+            email = cleanEmail,
+            isLoggedIn = passwordOrToken.isNotBlank() || true,
+            authMethod = AuthMethod.GOOGLE_SSO,
+            connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.GOOGLE
+        )
+        dataSource.saveUserProfile(updatedProfile)
+
+        dataSource.updatePlatformLogin(IntegrationPlatform.GOOGLE_CALENDAR, cleanEmail, isEnabled = true)
+        if (GoogleSyncScope.GOOGLE_TASKS in scopes) {
+            dataSource.updatePlatformLogin(IntegrationPlatform.TASKS, "$cleanEmail (Google Tasks)", isEnabled = true)
+        }
+        if (GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
+            dataSource.updatePlatformLogin(IntegrationPlatform.BIRTHDAYS, "Google Contacts ($cleanEmail)", isEnabled = true)
+        }
+
+        val syncedItems = SunriseSeedData.syncedGoogleEcosystemEvents(
+            googleEmail = cleanEmail,
+            anchorDate = anchorDate,
+            scopes = scopes
+        )
+        syncedItems.forEach { dataSource.upsertEvent(it) }
         refreshState()
-        return updatedProfile
+
+        val contacts = if (GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
+            SunriseSeedData.syncedGoogleContacts(cleanEmail)
+        } else {
+            emptyList()
+        }
+        val driveFiles = if (GoogleSyncScope.GOOGLE_DRIVE in scopes) {
+            SunriseSeedData.syncedGoogleDriveAttachments(cleanEmail)
+        } else {
+            emptyList()
+        }
+        val allEvents = _rawEvents.value
+        val googleTasksCount = allEvents.count { it.platform == IntegrationPlatform.TASKS }
+        val googleEventsCount = allEvents.count { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
+
+        val summary = GoogleSyncSummary(
+            googleAccountEmail = cleanEmail,
+            isGoogleLoggedIn = true,
+            lastSyncedTimestamp = "Synced Google Contacts (${contacts.size}), Drive (${driveFiles.size}), Calendar ($googleEventsCount) & Tasks ($googleTasksCount)",
+            enabledScopes = scopes,
+            syncedContacts = contacts,
+            syncedDriveFiles = driveFiles,
+            syncedTasksCount = googleTasksCount,
+            syncedEventsCount = googleEventsCount
+        )
+        dataSource.saveGoogleSyncSummary(summary)
+        return summary
+    }
+
+    fun createGoogleCalendarTask(
+        title: String,
+        notes: String = "",
+        dueDate: LocalDate = anchorDate,
+        taskListName: String = "My Tasks"
+    ): CalendarEvent {
+        val cleanTitle = title.trim().ifBlank { "New Google Calendar Task" }
+        val cleanList = taskListName.trim().ifBlank { "My Tasks" }
+        val googleSummary = dataSource.loadGoogleSyncSummary()
+        val accountHandle = googleSummary.googleAccountEmail.ifBlank { "ivy.chen@gmail.com" }
+        val taskEvent = CalendarEvent(
+            id = "gtask-${UUID.randomUUID()}",
+            title = cleanTitle,
+            description = notes.trim().ifBlank { "Synced with Google Calendar Tasks ($cleanList)" },
+            date = dueDate,
+            startTime = LocalTime.of(12, 0),
+            endTime = LocalTime.of(12, 30),
+            isAllDay = false,
+            location = "Google Tasks · $cleanList",
+            platform = IntegrationPlatform.TASKS,
+            color = EventColor.EMERALD_TEAL,
+            recurrence = RecurrenceRule.NONE,
+            rsvpStatus = RsvpStatus.GOING,
+            socialHandle = accountHandle,
+            attendees = listOf(accountHandle),
+            reminderMinutes = 15,
+            isCompleted = false,
+            googleTaskListName = cleanList
+        )
+        val saved = saveEvent(taskEvent)
+        val updatedCount = _rawEvents.value.count { it.platform == IntegrationPlatform.TASKS }
+        dataSource.saveGoogleSyncSummary(
+            googleSummary.copy(
+                syncedTasksCount = updatedCount,
+                lastSyncedTimestamp = "Added Google Task '$cleanTitle' to $cleanList"
+            )
+        )
+        return saved
+    }
+
+    fun loadGoogleSyncSummary(): GoogleSyncSummary = dataSource.loadGoogleSyncSummary()
+
+    fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {
+        dataSource.saveGoogleSyncSummary(summary)
+    }
+
+    fun resetToFreshInstallation() {
+        dataSource.resetToFreshInstallation()
+        refreshState()
     }
 
     fun loadUserProfile(): SunriseUserProfile = dataSource.loadUserProfile()

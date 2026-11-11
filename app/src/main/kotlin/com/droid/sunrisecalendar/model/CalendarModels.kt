@@ -81,8 +81,59 @@ enum class AppThemeAccent(
     SUNRISE_CORAL("Sunrise Coral (Classic)", 0xFFFF5A36, 0xFFFFB340),
     GOLDEN_AMBER("Morning Gold", 0xFFF59E0B, 0xFFFBBF24),
     OCEAN_HORIZON("Pacific Horizon", 0xFF0284C7, 0xFF38BDF8),
-    THREADS_VIOLET("Creator Violet", 0xFF7C4DFF, 0xFFB388FF)
+    THREADS_VIOLET("Creator Violet", 0xFF7C4DFF, 0xFFB388FF),
+    EMERALD_FOREST("Emerald Forest", 0xFF00897B, 0xFF4DB6AC),
+    ROSE_BERRY("Rose Berry", 0xFFE91E63, 0xFFF06292)
 }
+
+enum class AppFontFamily(
+    val label: String,
+    val sampleDescription: String
+) {
+    DEFAULT_SANS("Sunrise Geometric Sans", "Clean modern geometric sans-serif"),
+    EDITORIAL_SERIF("Editorial Serif", "Warm classic literary serif"),
+    TECH_MONO("Developer Monospace", "Crisp technical monospace"),
+    ROUNDED_MODERN("Modern Humanist Sans", "Balanced high-legibility sans"),
+    CLASSIC_CURSIVE("Warm Script", "Expressive cursive accent script")
+}
+
+enum class GoogleSyncScope(
+    val label: String,
+    val description: String
+) {
+    CALENDAR_EVENTS("Google Calendar Events", "Primary calendar events, Google Meet video rooms & workspace invites"),
+    GOOGLE_TASKS("Google Calendar Tasks", "Two-way checkable Google Tasks lists, due dates & action items"),
+    GOOGLE_CONTACTS("Google Contacts & Birthdays", "Sync Google Contacts, attendee emails, roles & birthday reminders"),
+    GOOGLE_DRIVE("Google Drive Data & Backups", "Meeting slide decks, Google Docs, Sheets & Drive cloud backup"),
+    GMAIL_RESERVATIONS("Gmail Flights & Bookings", "Automatic flight, hotel & dinner reservations from Gmail")
+}
+
+data class GoogleContactItem(
+    val id: String,
+    val name: String,
+    val email: String,
+    val birthdayMonthDay: String,
+    val roleOrGroup: String
+)
+
+data class GoogleDriveAttachment(
+    val id: String,
+    val fileName: String,
+    val mimeLabel: String,
+    val driveUrl: String,
+    val linkedEventTitle: String
+)
+
+data class GoogleSyncSummary(
+    val googleAccountEmail: String = "ivy.chen@gmail.com",
+    val isGoogleLoggedIn: Boolean = false,
+    val lastSyncedTimestamp: String = "Ready to sync with Google Account",
+    val enabledScopes: Set<GoogleSyncScope> = GoogleSyncScope.entries.toSet(),
+    val syncedContacts: List<GoogleContactItem> = emptyList(),
+    val syncedDriveFiles: List<GoogleDriveAttachment> = emptyList(),
+    val syncedTasksCount: Int = 0,
+    val syncedEventsCount: Int = 0
+)
 
 data class WidgetCustomizationConfig(
     val widgetViewMode: WidgetViewMode = WidgetViewMode.AGENDA,
@@ -95,6 +146,7 @@ data class WidgetCustomizationConfig(
 
 data class AppCustomizationConfig(
     val themeAccent: AppThemeAccent = AppThemeAccent.SUNRISE_CORAL,
+    val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
     val useCelsius: Boolean = false,
     val startWeekOnMonday: Boolean = false,
     val showWeatherBanner: Boolean = true
@@ -143,8 +195,8 @@ enum class SsoProvider(
         linkedPlatform = IntegrationPlatform.FACEBOOK
     ),
     THREADS(
-        providerName = "Threads",
-        buttonLabel = "Continue with Threads SSO",
+        providerName = "Threads / Instagram",
+        buttonLabel = "Continue with Threads / Instagram SSO",
         defaultAccountHandle = "@ivy.designs",
         defaultEmail = "ivy.threads@sunrise.app",
         brandColorHex = 0xFF7C4DFF,
@@ -156,7 +208,7 @@ enum class AuthMethod(val label: String) {
     USERNAME_PASSWORD("Username & Password"),
     GOOGLE_SSO("Google Single Sign-On"),
     FACEBOOK_SSO("Facebook Single Sign-On"),
-    THREADS_SSO("Threads Single Sign-On")
+    THREADS_SSO("Threads / Instagram Single Sign-On")
 }
 
 data class SunriseUserProfile(
@@ -219,18 +271,18 @@ enum class IntegrationPlatform(
         defaultAccount = "fb.com/ivy.sunrise"
     ),
     THREADS(
-        displayName = "Threads",
-        subtitle = "Creator AMAs, live audio spaces & community threads",
-        onboardingPrompt = "Connect your Threads @handle to track scheduled Threads Live audio rooms, creator Q&As, and community drops in your timeline.",
-        loginButtonLabel = "Log in with Threads",
-        inputLabel = "Threads @handle",
+        displayName = "Threads & Instagram",
+        subtitle = "Creator AMAs, Instagram Live rooms & community threads",
+        onboardingPrompt = "Connect your Threads / Instagram @handle to track scheduled Threads Live audio rooms, Instagram creator Q&As, and community drops in your timeline.",
+        loginButtonLabel = "Log in with Threads / Instagram",
+        inputLabel = "Threads / Instagram @handle",
         badgeLabel = "Threads",
         brandColorHex = 0xFF7C4DFF,
         defaultAccount = "@ivy.designs"
     ),
     BIRTHDAYS(
         displayName = "Birthdays & Celebrations",
-        subtitle = "Sunrise birthday cards from contacts & social graphs",
+        subtitle = "Sunrise birthday cards from Google Contacts & social graphs",
         onboardingPrompt = "Enable Sunrise Birthday Cards to import friend birthdays from Google Contacts & Facebook with morning celebration reminders.",
         loginButtonLabel = "Connect Birthday Feed",
         inputLabel = "Contacts / Social Group Name",
@@ -239,14 +291,14 @@ enum class IntegrationPlatform(
         defaultAccount = "Synced Contacts & Friends"
     ),
     TASKS(
-        displayName = "Sunrise Tasks",
-        subtitle = "Checkable reminders & daily action items",
-        onboardingPrompt = "Connect Google Tasks & local reminders so you can check off to-dos directly inside your Agenda and Daily views.",
-        loginButtonLabel = "Enable Sunrise Tasks",
-        inputLabel = "Task List Account",
+        displayName = "Google Calendar Tasks",
+        subtitle = "Checkable Google Tasks, due dates & daily action items",
+        onboardingPrompt = "Connect Google Calendar Tasks & local reminders so you can check off to-dos directly inside your Agenda, Daily, and Month views.",
+        loginButtonLabel = "Sign in to Google Tasks",
+        inputLabel = "Google Tasks Account",
         badgeLabel = "Task",
         brandColorHex = 0xFF00BFA5,
-        defaultAccount = "Google Tasks & Local"
+        defaultAccount = "ivy.chen@gmail.com (Google Tasks)"
     )
 }
 
@@ -317,7 +369,9 @@ data class CalendarEvent(
     val meetingUrl: String = "",
     val attendees: List<String> = emptyList(),
     val reminderMinutes: Int = 15,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val driveAttachments: List<String> = emptyList(),
+    val googleTaskListName: String = "My Tasks"
 )
 
 object CalendarDateUtils {

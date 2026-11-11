@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
@@ -93,7 +94,9 @@ import com.droid.sunrisecalendar.ui.onboarding.SunriseSplashScreen
 import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
 import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
 import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
+import com.droid.sunrisecalendar.ui.sheets.SunriseSettingsMenuDialog
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
+import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
@@ -129,6 +132,7 @@ fun SunriseCalendarApp(
         )
 
         CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            SunriseCalendarTheme(appCustomization = state.appCustomization) {
             if (state.isSplashVisible) {
                 SunriseSplashScreen(
                     today = state.today,
@@ -219,6 +223,61 @@ fun SunriseCalendarApp(
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onDismiss = { viewModel.setDisplaySettingsOpen(false) }
                 )
+            }
+
+            // Comprehensive Settings Menu (Fonts, Colors, Username, Facebook/Google/Threads-IG Logins, Google Sync & Tasks)
+            if (state.isSettingsMenuOpen) {
+                SunriseSettingsMenuDialog(
+                    userProfile = state.userProfile,
+                    appCustomization = state.appCustomization,
+                    uiScalePreset = state.uiScalePreset,
+                    platformAccounts = state.platformAccounts,
+                    googleSyncSummary = state.googleSyncSummary,
+                    googleTasks = state.googleTasks,
+                    onSelectFontFamily = { viewModel.setAppFontFamily(it) },
+                    onSelectThemeAccent = { viewModel.setAppThemeAccent(it) },
+                    onSelectUiScale = { viewModel.setUiScalePreset(it) },
+                    onToggleUseCelsius = { viewModel.toggleUseCelsius() },
+                    onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
+                    onUpdateUserProfile = { user, name, email, pass ->
+                        viewModel.loginWithUsernamePassword(user, name, email, pass)
+                    },
+                    onOpenSsoLogin = { provider ->
+                        viewModel.setSettingsMenuOpen(false)
+                        viewModel.openSsoPrompt(provider)
+                    },
+                    onOpenPlatformLogin = { platform ->
+                        viewModel.setSettingsMenuOpen(false)
+                        viewModel.openPlatformLoginPrompt(platform)
+                    },
+                    onLoginAndSyncGoogleAccount = { email, token ->
+                        viewModel.loginAndSyncGoogleAccount(email, token)
+                        onRefreshSystemWidget()
+                    },
+                    onToggleGoogleSyncScope = { scope ->
+                        viewModel.toggleGoogleSyncScope(scope)
+                        onRefreshSystemWidget()
+                    },
+                    onCreateGoogleTask = { title, notes, listName ->
+                        viewModel.createGoogleCalendarTask(
+                            title = title,
+                            notes = notes,
+                            dueDate = state.selectedDate,
+                            taskListName = listName
+                        )
+                        onRefreshSystemWidget()
+                    },
+                    onToggleTaskCompleted = { taskId ->
+                        viewModel.toggleTaskCompleted(taskId)
+                        onRefreshSystemWidget()
+                    },
+                    onResetToFreshInstallation = {
+                        viewModel.resetToFreshInstallation()
+                        onRefreshSystemWidget()
+                    },
+                    onDismiss = { viewModel.setSettingsMenuOpen(false) }
+                )
+            }
             }
         }
     }
@@ -343,6 +402,17 @@ private fun SunriseAdaptiveWorkspace(
                                 imageVector = Icons.Default.Hub,
                                 contentDescription = "Connected Platforms",
                                 tint = SunriseCoral
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { viewModel.setSettingsMenuOpen(true) },
+                            modifier = Modifier.testTag("open_settings_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings Menu",
+                                tint = Color(state.appCustomization.themeAccent.primaryHex)
                             )
                         }
                     }
@@ -892,6 +962,14 @@ private fun SunriseInlineEventInspector(
                     text = inspectingEvent.description,
                     fontSize = 13.sp,
                     color = SunriseTextSecondary
+                )
+            }
+            if (inspectingEvent.driveAttachments.isNotEmpty()) {
+                Text(
+                    text = "📎 Google Drive: ${inspectingEvent.driveAttachments.joinToString(", ")}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF4285F4)
                 )
             }
 

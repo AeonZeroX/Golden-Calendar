@@ -3,6 +3,10 @@ package com.droid.sunrisecalendar.data
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleContactItem
+import com.droid.sunrisecalendar.model.GoogleDriveAttachment
+import com.droid.sunrisecalendar.model.GoogleSyncScope
+import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.PlatformAccount
@@ -33,6 +37,9 @@ interface CalendarDataSource {
     fun saveWidgetCustomization(config: WidgetCustomizationConfig) {}
     fun loadAppCustomization(): AppCustomizationConfig = AppCustomizationConfig()
     fun saveAppCustomization(config: AppCustomizationConfig) {}
+    fun loadGoogleSyncSummary(): GoogleSyncSummary = GoogleSyncSummary()
+    fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {}
+    fun resetToFreshInstallation() {}
 }
 
 object SunriseSeedData {
@@ -303,10 +310,246 @@ object SunriseSeedData {
             reminderMinutes = 30
         )
     )
+
+    fun syncedGoogleContacts(googleEmail: String): List<GoogleContactItem> = listOf(
+        GoogleContactItem(
+            id = "gcontact-1",
+            name = "Elena Rostova",
+            email = "elena.rostova@gmail.com",
+            birthdayMonthDay = "Nov 11",
+            roleOrGroup = "Google Contacts · Product Engineering"
+        ),
+        GoogleContactItem(
+            id = "gcontact-2",
+            name = "Marcus Vance",
+            email = "marcus.vance@gmail.com",
+            birthdayMonthDay = "Nov 18",
+            roleOrGroup = "Google Contacts · Design Systems"
+        ),
+        GoogleContactItem(
+            id = "gcontact-3",
+            name = "Samir Shah",
+            email = "samir.shah@gmail.com",
+            birthdayMonthDay = "Dec 04",
+            roleOrGroup = "Google Contacts · Android Platform"
+        ),
+        GoogleContactItem(
+            id = "gcontact-4",
+            name = "Maya Lin",
+            email = "maya.lin@gmail.com",
+            birthdayMonthDay = "Nov 10",
+            roleOrGroup = "Google Contacts · Starred Friends"
+        )
+    )
+
+    fun syncedGoogleDriveAttachments(googleEmail: String): List<GoogleDriveAttachment> = listOf(
+        GoogleDriveAttachment(
+            id = "gdrive-1",
+            fileName = "Q4_Sunrise_Product_Roadmap.slides",
+            mimeLabel = "Google Slides",
+            driveUrl = "drive.google.com/file/d/sunrise-q4-slides",
+            linkedEventTitle = "Google Workspace Sync: Quarterly Strategy & Meet"
+        ),
+        GoogleDriveAttachment(
+            id = "gdrive-2",
+            fileName = "Google_Sync_Architecture_Spec.pdf",
+            mimeLabel = "PDF Document",
+            driveUrl = "drive.google.com/file/d/sunrise-arch-spec",
+            linkedEventTitle = "Google Workspace Sync: Quarterly Strategy & Meet"
+        ),
+        GoogleDriveAttachment(
+            id = "gdrive-3",
+            fileName = "Sunrise_Calendar_Drive_Backup_${googleEmail.substringBefore("@")}.json",
+            mimeLabel = "Google Drive AppData Backup",
+            driveUrl = "drive.google.com/drive/appdata/sunrise-backup",
+            linkedEventTitle = "Google Drive Sync: Shared Calendar Deck & Cloud Backup"
+        ),
+        GoogleDriveAttachment(
+            id = "gdrive-4",
+            fileName = "Shared_Team_OKRs_2026.sheets",
+            mimeLabel = "Google Sheets",
+            driveUrl = "drive.google.com/spreadsheets/d/team-okrs",
+            linkedEventTitle = "Google Drive Sync: Shared Calendar Deck & Cloud Backup"
+        )
+    )
+
+    fun syncedGoogleEcosystemEvents(
+        googleEmail: String,
+        anchorDate: LocalDate,
+        scopes: Set<GoogleSyncScope>
+    ): List<CalendarEvent> {
+        val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val results = mutableListOf<CalendarEvent>()
+
+        if (GoogleSyncScope.CALENDAR_EVENTS in scopes) {
+            results.add(
+                CalendarEvent(
+                    id = "google-sync-cal-strategy",
+                    title = "Google Workspace Sync: Quarterly Strategy & Meet",
+                    description = "Synced from Google Calendar ($cleanEmail) with Google Contacts attendees and Google Drive slide deck attachments.",
+                    date = anchorDate,
+                    startTime = LocalTime.of(13, 0),
+                    endTime = LocalTime.of(14, 0),
+                    isAllDay = false,
+                    location = "Google Meet · Workspace Room 7A",
+                    platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                    color = EventColor.GOOGLE_BLUE,
+                    recurrence = RecurrenceRule.NONE,
+                    rsvpStatus = RsvpStatus.GOING,
+                    socialHandle = cleanEmail,
+                    meetingUrl = "meet.google.com/gcal-sync-live",
+                    attendees = listOf(cleanEmail, "elena.rostova@gmail.com", "marcus.vance@gmail.com"),
+                    reminderMinutes = 15,
+                    driveAttachments = listOf(
+                        "Q4_Sunrise_Product_Roadmap.slides",
+                        "Google_Sync_Architecture_Spec.pdf"
+                    )
+                )
+            )
+        }
+
+        if (GoogleSyncScope.GOOGLE_DRIVE in scopes) {
+            results.add(
+                CalendarEvent(
+                    id = "google-sync-drive-backup",
+                    title = "Google Drive Sync: Shared Calendar Deck & Cloud Backup",
+                    description = "Synced from Google Drive ($cleanEmail) · Attached OKR spreadsheet and automated Sunrise Calendar cloud state snapshot.",
+                    date = anchorDate,
+                    startTime = LocalTime.of(15, 15),
+                    endTime = LocalTime.of(16, 0),
+                    isAllDay = false,
+                    location = "Google Drive Workspace",
+                    platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                    color = EventColor.GOOGLE_BLUE,
+                    recurrence = RecurrenceRule.NONE,
+                    rsvpStatus = RsvpStatus.GOING,
+                    socialHandle = cleanEmail,
+                    meetingUrl = "drive.google.com/drive/my-drive",
+                    attendees = listOf(cleanEmail, "samir.shah@gmail.com"),
+                    reminderMinutes = 10,
+                    driveAttachments = listOf(
+                        "Sunrise_Calendar_Drive_Backup_${cleanEmail.substringBefore("@")}.json",
+                        "Shared_Team_OKRs_2026.sheets"
+                    )
+                )
+            )
+        }
+
+        if (GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
+            results.add(
+                CalendarEvent(
+                    id = "google-sync-contact-bday",
+                    title = "Elena Rostova's Birthday (Google Contacts) 🎂",
+                    description = "Imported automatically from Google Contacts ($cleanEmail) · elena.rostova@gmail.com.",
+                    date = anchorDate.plusDays(1),
+                    startTime = LocalTime.of(0, 0),
+                    endTime = LocalTime.of(23, 59),
+                    isAllDay = true,
+                    location = "Google Contacts Birthday Sync",
+                    platform = IntegrationPlatform.BIRTHDAYS,
+                    color = EventColor.SUNRISE_CORAL,
+                    recurrence = RecurrenceRule.YEARLY,
+                    rsvpStatus = RsvpStatus.GOING,
+                    socialHandle = "elena.rostova@gmail.com",
+                    attendees = listOf("Elena Rostova"),
+                    reminderMinutes = 60
+                )
+            )
+        }
+
+        if (GoogleSyncScope.GMAIL_RESERVATIONS in scopes) {
+            results.add(
+                CalendarEvent(
+                    id = "google-sync-gmail-flight",
+                    title = "Flight SFO → JFK (Synced from Gmail)",
+                    description = "Auto-imported reservation from Gmail ($cleanEmail) · Confirmation #SUN2026 with boarding pass in Google Wallet.",
+                    date = anchorDate.plusDays(2),
+                    startTime = LocalTime.of(8, 15),
+                    endTime = LocalTime.of(16, 40),
+                    isAllDay = false,
+                    location = "San Francisco Int'l Airport (SFO) · Terminal 2",
+                    platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                    color = EventColor.AMBER_GOLD,
+                    recurrence = RecurrenceRule.NONE,
+                    rsvpStatus = RsvpStatus.GOING,
+                    socialHandle = cleanEmail,
+                    attendees = listOf(cleanEmail),
+                    reminderMinutes = 120
+                )
+            )
+        }
+
+        if (GoogleSyncScope.GOOGLE_TASKS in scopes) {
+            results.addAll(
+                listOf(
+                    CalendarEvent(
+                        id = "google-task-sync-1",
+                        title = "Verify Google Calendar Tasks two-way sync",
+                        description = "Google Calendar Task ($cleanEmail) · Synced from 'Google Workspace Tasks' list.",
+                        date = anchorDate,
+                        startTime = LocalTime.of(10, 15),
+                        endTime = LocalTime.of(10, 45),
+                        isAllDay = false,
+                        location = "Google Calendar Tasks",
+                        platform = IntegrationPlatform.TASKS,
+                        color = EventColor.EMERALD_TEAL,
+                        recurrence = RecurrenceRule.NONE,
+                        rsvpStatus = RsvpStatus.GOING,
+                        socialHandle = cleanEmail,
+                        attendees = listOf(cleanEmail),
+                        reminderMinutes = 15,
+                        isCompleted = false,
+                        googleTaskListName = "Google Workspace Tasks"
+                    ),
+                    CalendarEvent(
+                        id = "google-task-sync-2",
+                        title = "Review Google Drive attachments for Q4 launch",
+                        description = "Google Calendar Task ($cleanEmail) · Check slide deck and PDF spec linked from Google Drive.",
+                        date = anchorDate,
+                        startTime = LocalTime.of(17, 0),
+                        endTime = LocalTime.of(17, 30),
+                        isAllDay = false,
+                        location = "Google Tasks · My Tasks",
+                        platform = IntegrationPlatform.TASKS,
+                        color = EventColor.EMERALD_TEAL,
+                        recurrence = RecurrenceRule.NONE,
+                        rsvpStatus = RsvpStatus.GOING,
+                        socialHandle = cleanEmail,
+                        attendees = listOf(cleanEmail),
+                        reminderMinutes = 30,
+                        isCompleted = false,
+                        driveAttachments = listOf("Q4_Sunrise_Product_Roadmap.slides"),
+                        googleTaskListName = "My Tasks"
+                    ),
+                    CalendarEvent(
+                        id = "google-task-sync-3",
+                        title = "Confirm Google Contacts birthday & RSVP list",
+                        description = "Google Calendar Task ($cleanEmail) · Verify imported Google Contacts emails and birthdays.",
+                        date = anchorDate.plusDays(1),
+                        startTime = LocalTime.of(11, 0),
+                        endTime = LocalTime.of(11, 30),
+                        isAllDay = false,
+                        location = "Google Tasks · My Tasks",
+                        platform = IntegrationPlatform.TASKS,
+                        color = EventColor.EMERALD_TEAL,
+                        recurrence = RecurrenceRule.NONE,
+                        rsvpStatus = RsvpStatus.GOING,
+                        socialHandle = cleanEmail,
+                        attendees = listOf(cleanEmail),
+                        reminderMinutes = 15,
+                        isCompleted = false,
+                        googleTaskListName = "My Tasks"
+                    )
+                )
+            )
+        }
+
+        return results
+    }
 }
 
 class InMemoryCalendarDataSource(
-    anchorDate: LocalDate = LocalDate.now()
+    private val anchorDate: LocalDate = LocalDate.now()
 ) : CalendarDataSource {
     private val events = SunriseSeedData.initialEvents(anchorDate).toMutableList()
     private val accounts = SunriseSeedData.defaultPlatformAccounts().toMutableList()
@@ -316,6 +559,7 @@ class InMemoryCalendarDataSource(
     private var userProfile = SunriseUserProfile()
     private var widgetConfig = WidgetCustomizationConfig()
     private var appConfig = AppCustomizationConfig()
+    private var googleSyncSummary = GoogleSyncSummary()
 
     override fun loadEvents(): List<CalendarEvent> = events.toList()
 
@@ -392,5 +636,25 @@ class InMemoryCalendarDataSource(
 
     override fun saveAppCustomization(config: AppCustomizationConfig) {
         appConfig = config
+    }
+
+    override fun loadGoogleSyncSummary(): GoogleSyncSummary = googleSyncSummary
+
+    override fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {
+        googleSyncSummary = summary
+    }
+
+    override fun resetToFreshInstallation() {
+        events.clear()
+        events.addAll(SunriseSeedData.initialEvents(anchorDate))
+        accounts.clear()
+        accounts.addAll(SunriseSeedData.defaultPlatformAccounts())
+        onboardingDone = false
+        scalePreset = UiScalePreset.STANDARD_100
+        layoutOverride = LayoutOverrideMode.AUTO_DETECT
+        userProfile = SunriseUserProfile()
+        widgetConfig = WidgetCustomizationConfig()
+        appConfig = AppCustomizationConfig()
+        googleSyncSummary = GoogleSyncSummary()
     }
 }

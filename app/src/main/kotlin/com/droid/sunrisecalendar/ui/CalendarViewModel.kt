@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.GoogleSyncScope
+import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.OnboardingStep
@@ -37,6 +40,7 @@ data class CalendarUiState(
     val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
     val eventsForSelectedDate: List<CalendarEvent> = emptyList(),
     val widgetEvents: List<CalendarEvent> = emptyList(),
+    val googleTasks: List<CalendarEvent> = emptyList(),
     val platformAccounts: List<PlatformAccount> = emptyList(),
     val selectedDateWeather: DailyWeather = CalendarDateUtils.getWeatherForDate(LocalDate.now()),
     val monthGridDates: List<LocalDate> = CalendarDateUtils.getMonthGridDates(YearMonth.now()),
@@ -46,18 +50,20 @@ data class CalendarUiState(
     val isEventEditorOpen: Boolean = false,
     val isIntegrationsSheetOpen: Boolean = false,
     val isDisplaySettingsOpen: Boolean = false,
+    val isSettingsMenuOpen: Boolean = false,
     val isSplashVisible: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val isOnboardingVisible: Boolean = true,
     val onboardingStep: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN,
     val userProfile: SunriseUserProfile = SunriseUserProfile(),
+    val googleSyncSummary: GoogleSyncSummary = GoogleSyncSummary(),
     val ssoPromptProvider: SsoProvider? = null,
     val loginPromptPlatform: IntegrationPlatform? = null,
     val uiScalePreset: UiScalePreset = UiScalePreset.STANDARD_100,
     val layoutOverrideMode: LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT,
     val widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
     val appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
-    val lastSyncStatus: String = "Connected · Google, Facebook & Threads active",
+    val lastSyncStatus: String = "Connected · Google, Facebook & Threads/Instagram active",
     val widgetShowWeather: Boolean = true,
     val widgetShowSocialBadges: Boolean = true
 )
@@ -81,6 +87,7 @@ class CalendarViewModel(
             isOnboardingVisible = !initialOnboardingDone,
             onboardingStep = OnboardingStep.ACCOUNT_LOGIN,
             userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
             uiScalePreset = repository.loadUiScalePreset(),
             layoutOverrideMode = repository.loadLayoutOverrideMode(),
             widgetCustomization = initialWidgetConfig,
@@ -269,6 +276,103 @@ class CalendarViewModel(
 
     fun setDisplaySettingsOpen(open: Boolean) {
         _uiState.value = _uiState.value.copy(isDisplaySettingsOpen = open)
+    }
+
+    fun setSettingsMenuOpen(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isSettingsMenuOpen = open)
+    }
+
+    fun setAppFontFamily(fontFamily: AppFontFamily) {
+        val updated = _uiState.value.appCustomization.copy(fontFamily = fontFamily)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Typography changed to ${fontFamily.label}"
+        )
+    }
+
+    fun loginAndSyncGoogleAccount(
+        googleEmail: String,
+        passwordOrToken: String = "google-oauth-active-token",
+        scopes: Set<GoogleSyncScope> = _uiState.value.googleSyncSummary.enabledScopes.ifEmpty {
+            GoogleSyncScope.entries.toSet()
+        }
+    ): GoogleSyncSummary {
+        val summary = repository.loginAndSyncGoogleAccount(
+            googleEmail = googleEmail,
+            passwordOrToken = passwordOrToken,
+            scopes = scopes
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = summary,
+            lastSyncStatus = summary.lastSyncedTimestamp
+        )
+        recomputeState()
+        onWidgetChanged()
+        return _uiState.value.googleSyncSummary
+    }
+
+    fun toggleGoogleSyncScope(scope: GoogleSyncScope) {
+        val currentSummary = _uiState.value.googleSyncSummary
+        val currentScopes = currentSummary.enabledScopes
+        val nextScopes = if (scope in currentScopes) {
+            currentScopes - scope
+        } else {
+            currentScopes + scope
+        }
+        val updatedSummary = currentSummary.copy(enabledScopes = nextScopes)
+        repository.saveGoogleSyncSummary(updatedSummary)
+        _uiState.value = _uiState.value.copy(googleSyncSummary = updatedSummary)
+        if (currentSummary.isGoogleLoggedIn) {
+            loginAndSyncGoogleAccount(
+                googleEmail = currentSummary.googleAccountEmail,
+                scopes = nextScopes
+            )
+        }
+    }
+
+    fun createGoogleCalendarTask(
+        title: String,
+        notes: String = "",
+        dueDate: LocalDate = _uiState.value.selectedDate,
+        taskListName: String = "My Tasks"
+    ): CalendarEvent {
+        val task = repository.createGoogleCalendarTask(
+            title = title,
+            notes = notes,
+            dueDate = dueDate,
+            taskListName = taskListName
+        )
+        _uiState.value = _uiState.value.copy(
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            lastSyncStatus = "Created Google Calendar Task: ${task.title}"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return task
+    }
+
+    fun resetToFreshInstallation() {
+        repository.resetToFreshInstallation()
+        val freshWidgetConfig = repository.loadWidgetCustomization()
+        val freshAppConfig = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            selectedDate = initialDate,
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            uiScalePreset = repository.loadUiScalePreset(),
+            layoutOverrideMode = repository.loadLayoutOverrideMode(),
+            widgetCustomization = freshWidgetConfig,
+            appCustomization = freshAppConfig,
+            widgetShowWeather = freshWidgetConfig.showWeather,
+            widgetShowSocialBadges = freshWidgetConfig.showSocialBadges,
+            hasCompletedOnboarding = repository.isOnboardingCompleted(),
+            isSettingsMenuOpen = false,
+            lastSyncStatus = "App reset to fresh installation state"
+        )
+        recomputeState()
+        onWidgetChanged()
     }
 
     fun setWidgetViewMode(mode: WidgetViewMode) {
@@ -484,6 +588,11 @@ class CalendarViewModel(
 
         val byDate = expanded.groupBy { it.date }
         val forSelected = byDate[selected].orEmpty()
+        val allRawEvents = repository.rawEvents.value
+        val googleTasksList = allRawEvents
+            .filter { it.platform == IntegrationPlatform.TASKS }
+            .sortedWith(compareBy<CalendarEvent> { it.isCompleted }.thenBy { it.date }.thenBy { it.startTime })
+        val currentGoogleSummary = repository.loadGoogleSyncSummary()
 
         _uiState.value = current.copy(
             visibleEvents = expanded,
@@ -492,6 +601,11 @@ class CalendarViewModel(
             widgetEvents = repository.getUpcomingEventsForWidget(
                 fromDate = current.today,
                 limit = widgetConfig.maxVisibleEvents
+            ),
+            googleTasks = googleTasksList,
+            googleSyncSummary = currentGoogleSummary.copy(
+                syncedTasksCount = googleTasksList.size,
+                syncedEventsCount = allRawEvents.count { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
             ),
             platformAccounts = accounts,
             selectedDateWeather = CalendarDateUtils.getWeatherForDate(
