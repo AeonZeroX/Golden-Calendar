@@ -68,6 +68,12 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       isReturnDefaultValues = true
+      all {
+        it.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java) {
+          isIncludeNoLocationClasses = true
+          excludes = listOf("jdk.internal.*")
+        }
+      }
     }
   }
 
@@ -95,7 +101,7 @@ tasks.register<JacocoReport>("jacocoTestReport") {
     "**/Manifest*.*",
     "**/*Test*.*"
   )
-  val kotlinClasses = fileTree("${project.layout.buildDirectory.get()}/tmp/kotlin-classes/debug") {
+  val kotlinClasses = fileTree("${project.layout.buildDirectory.get()}/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes") {
     exclude(fileFilter)
   }
   classDirectories.setFrom(files(kotlinClasses))

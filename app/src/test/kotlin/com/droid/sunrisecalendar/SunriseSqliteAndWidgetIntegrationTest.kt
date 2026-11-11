@@ -135,12 +135,44 @@ class SunriseSqliteAndWidgetIntegrationTest {
             }
         }
 
-        // First launch shows onboarding
+        // First launch shows onboarding & platform login dialog
         composeTestRule.onNodeWithTag("onboarding_screen").assertExists()
+        viewModel.openPlatformLoginPrompt(IntegrationPlatform.THREADS)
+        composeTestRule.waitForIdle()
+        viewModel.loginToPlatform(IntegrationPlatform.THREADS, "@sunrise.live")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("complete_onboarding_button").performClick()
 
         // Main Agenda view rendered
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
+
+        // Exercise EventDetailDialog, EventEditorDialog, ConnectedIntegrationsDialog, DisplayScalingDialog
+        val sampleEvent = viewModel.uiState.value.visibleEvents.first()
+        viewModel.inspectEvent(sampleEvent)
+        composeTestRule.waitForIdle()
+        viewModel.updateRsvpStatus(sampleEvent.id, RsvpStatus.INTERESTED)
+        composeTestRule.waitForIdle()
+        viewModel.openEditEvent(sampleEvent)
+        composeTestRule.waitForIdle()
+        viewModel.closeEventEditor()
+        viewModel.openCreateEvent(anchorDate)
+        composeTestRule.waitForIdle()
+        viewModel.closeEventEditor()
+        viewModel.setIntegrationsSheetOpen(true)
+        composeTestRule.waitForIdle()
+        viewModel.setIntegrationsSheetOpen(false)
+        viewModel.setDisplaySettingsOpen(true)
+        composeTestRule.waitForIdle()
+        viewModel.setDisplaySettingsOpen(false)
+        viewModel.toggleSearchActive()
+        viewModel.updateSearchQuery("Standup")
+        composeTestRule.waitForIdle()
+        viewModel.toggleSearchActive()
+        viewModel.toggleTaskCompleted("task-flight-checkin")
+        viewModel.toggleWidgetWeather()
+        viewModel.toggleWidgetSocialBadges()
+        viewModel.toggleMiniMonthExpanded()
+        viewModel.toggleMiniMonthExpanded()
 
         // Switch through Day, Week, Month, and Widget Preview views
         viewModel.setViewMode(CalendarViewMode.DAY)
