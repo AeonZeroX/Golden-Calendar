@@ -94,6 +94,7 @@ import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
@@ -1409,22 +1410,34 @@ private fun OnboardingCustomizationSetupPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SsoSignOnDialog(
     provider: SsoProvider,
+    activeSession: SocialAuthSessionRecord? = null,
     onDismiss: () -> Unit,
     onConfirmSso: (SsoProvider, String) -> Unit,
     onConfirmPasskeySso: (SsoProvider, String) -> Unit = { p, h -> onConfirmSso(p, h) },
+    onDisconnectSso: (SsoProvider) -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
 ) {
-    var ssoHandle by remember(provider) { mutableStateOf(provider.defaultAccountHandle) }
-    var ssoPassword by remember(provider) { mutableStateOf("••••••••••••") }
+    var ssoHandle by remember(provider, activeSession) {
+        mutableStateOf(activeSession?.accountHandle ?: provider.defaultAccountHandle)
+    }
+    var ssoPassword by remember(provider) { mutableStateOf("sunrise-oauth-2026") }
+    var showPassword by remember { mutableStateOf(false) }
     val brandColor = Color(provider.brandColorHex)
     val apiEndpointName = when (provider) {
         SsoProvider.GOOGLE -> "Google Login API (accounts.google.com/o/oauth2/v2/auth)"
         SsoProvider.MICROSOFT -> "Microsoft Identity Platform (login.microsoftonline.com)"
         SsoProvider.FACEBOOK -> "Facebook Login API (graph.facebook.com/v19.0/oauth)"
-        SsoProvider.THREADS -> "Threads / Instagram OAuth API (api.instagram.com/oauth)"
+        SsoProvider.THREADS -> "Threads / Instagram OAuth API (threads.net/oauth/authorize)"
+    }
+    val quickAccounts = when (provider) {
+        SsoProvider.GOOGLE -> listOf("ivy.chen@gmail.com", "alex.rivera@gmail.com")
+        SsoProvider.MICROSOFT -> listOf("ivy.chen@outlook.com", "alex.rivera@outlook.com")
+        SsoProvider.FACEBOOK -> listOf("fb.com/ivy.sunrise", "fb.com/alex.rivera")
+        SsoProvider.THREADS -> listOf("@ivy.designs", "@sunrise.remix", "@alex.creates")
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1472,8 +1485,42 @@ fun SsoSignOnDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (activeSession != null && activeSession.isConnected) {
+                        Surface(
+                            color = Color(0xFFE6F9F5),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Active Session: ${activeSession.accountHandle}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF00796B)
+                                    )
+                                    Text(
+                                        text = "${activeSession.authModeLabel} · ${activeSession.authenticatedAtLabel}",
+                                        fontSize = 10.sp,
+                                        color = SunriseTextSecondary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { onDisconnectSso(provider) },
+                                    modifier = Modifier.testTag("disconnect_sso_button_${provider.name}")
+                                ) {
+                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = "Authorize Sunrise Remix via $apiEndpointName and automatically sync ${provider.linkedPlatform.displayName}.",
                         fontSize = 12.sp,
@@ -1487,15 +1534,35 @@ fun SsoSignOnDialog(
                         label = { Text("${provider.providerName} Account / Handle") },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = brandColor) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sso_handle_input_${provider.name}")
                     )
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        quickAccounts.forEach { sample ->
+                            FilterChip(
+                                selected = ssoHandle == sample,
+                                onClick = { ssoHandle = sample },
+                                label = { Text(sample, fontSize = 10.sp) }
+                            )
+                        }
+                    }
 
                     OutlinedTextField(
                         value = ssoPassword,
                         onValueChange = { ssoPassword = it },
-                        label = { Text("${provider.providerName} Login API Token / Passkey") },
+                        label = { Text("${provider.providerName} Password / OAuth Token") },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = brandColor) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle password"
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

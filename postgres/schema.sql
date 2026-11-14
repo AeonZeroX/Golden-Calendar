@@ -54,5 +54,33 @@ CREATE TRIGGER trg_sunrise_events_updated_at
     BEFORE UPDATE ON sunrise_events
     FOR EACH ROW EXECUTE FUNCTION sunrise_touch_updated_at();
 
+CREATE TABLE IF NOT EXISTS sunrise_social_auth_sessions (
+    provider               TEXT PRIMARY KEY,
+    owner_account          TEXT        NOT NULL,
+    platform               TEXT        NOT NULL,
+    account_handle         TEXT        NOT NULL,
+    email                  TEXT        NOT NULL,
+    display_name           TEXT        NOT NULL,
+    scopes                 JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    is_connected           BOOLEAN     NOT NULL DEFAULT TRUE,
+    auth_mode_label        TEXT        NOT NULL DEFAULT 'OAuth2 PKCE / Social Session',
+    synced_events_count    INTEGER     NOT NULL DEFAULT 0,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sunrise_google_calendar_sync_journal (
+    sync_id                 TEXT PRIMARY KEY,
+    owner_account           TEXT        NOT NULL,
+    operation               TEXT        NOT NULL,
+    event_id                TEXT        NOT NULL,
+    event_title             TEXT        NOT NULL,
+    google_calendar_account TEXT        NOT NULL,
+    sync_channel            TEXT        NOT NULL,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sunrise_google_sync_owner_time
+    ON sunrise_google_calendar_sync_journal (owner_account, created_at DESC);
+
 -- IMPORTANT (Supabase / PostgREST): enable Row Level Security and add a policy that limits each
 -- authenticated user to rows where owner_account matches their identity before going to production.

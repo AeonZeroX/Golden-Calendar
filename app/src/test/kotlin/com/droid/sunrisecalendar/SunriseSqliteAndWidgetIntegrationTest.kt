@@ -441,5 +441,22 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals("Persisted user note", pgRestored.customUserNotes)
         assertTrue(pgRestored.isModifiedByUser)
         assertEquals(2, pgRestored.seriesInterval)
+
+        // Verify v1.7.0 SQLite v4 Social Auth Sessions, Batch Upsert & Google Sync Journal persistence across reopen
+        repo2.authenticateSocialMediaAccount(SsoProvider.GOOGLE, "v170.google@gmail.com")
+        repo2.authenticateSocialMediaAccount(SsoProvider.FACEBOOK, "fb.com/v170.user")
+        repo2.authenticateSocialMediaAccount(SsoProvider.THREADS, "@v170.threads")
+
+        val dataSource3 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo3 = CalendarRepository(dataSource3, anchorDate = anchorDate)
+        val sessions = repo3.loadSocialAuthSessions()
+        assertEquals(3, sessions.count { it.isConnected })
+        assertTrue(sessions.any { it.provider == SsoProvider.THREADS && it.accountHandle == "@v170.threads" })
+        val journal = repo3.loadGoogleSyncJournal()
+        assertTrue(journal.isNotEmpty())
+        val dbHealth = repo3.loadBackendDatabaseHealth()
+        assertEquals(4, dbHealth.schemaVersion)
+        assertEquals(3, dbHealth.activeSocialSessionsCount)
+        assertTrue(dbHealth.googleSyncJournalEntriesCount >= 1)
     }
 }

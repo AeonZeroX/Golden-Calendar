@@ -1,5 +1,10 @@
 package com.droid.sunrisecalendar.data
 
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
@@ -10,6 +15,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
@@ -381,6 +387,150 @@ object LiveCloudCalendarFetcher {
 
     private fun parseRfc3339(value: String): ZonedDateTime =
         OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())
+
+    fun buildGoogleCalendarEventJson(event: CalendarEvent): String {
+        val zone = runCatching { ZoneId.of(event.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
+        val startZdt = event.date.atTime(event.startTime).atZone(zone)
+        val endZdt = event.date.atTime(event.endTime).atZone(zone)
+        val escapedTitle = event.title.replace("\"", "\\\"")
+        val escapedDesc = event.description.replace("\"", "\\\"")
+        val escapedLoc = event.location.replace("\"", "\\\"")
+        return if (event.isAllDay) {
+            """{"summary":"$escapedTitle","description":"$escapedDesc","location":"$escapedLoc","start":{"date":"${event.date}"},"end":{"date":"${event.date.plusDays(1)}"}}"""
+        } else {
+            """{"summary":"$escapedTitle","description":"$escapedDesc","location":"$escapedLoc","start":{"dateTime":"${startZdt.toOffsetDateTime()}","timeZone":"${zone.id}"},"end":{"dateTime":"${endZdt.toOffsetDateTime()}","timeZone":"${zone.id}"}}"""
+        }
+    }
+
+    fun pushGoogleCalendarEventToCloud(accessToken: String, event: CalendarEvent): Boolean = runCatching {
+        if (accessToken.isBlank()) return false
+        val body = buildGoogleCalendarEventJson(event)
+        val response = HttpJson.request(
+            url = "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+            method = "POST",
+            body = body,
+            bearerToken = accessToken
+        )
+        response.code in 200..299
+    }.getOrDefault(false)
+
+    fun deleteGoogleCalendarEventInCloud(accessToken: String, eventId: String): Boolean = runCatching {
+        if (accessToken.isBlank()) return false
+        val cleanRemoteId = eventId.removePrefix("gcal-live-").replace('-', '_')
+        val response = HttpJson.request(
+            url = "https://www.googleapis.com/calendar/v3/calendars/primary/events/$cleanRemoteId",
+            method = "DELETE",
+            bearerToken = accessToken
+        )
+        response.code in 200..299 || response.code == 404
+    }.getOrDefault(false)
+}
+
+/**
+ * Bridges Sunrise Remix with Android's native `CalendarContract.Events` provider so Google Calendar
+ * accounts registered on the Android device can sync bidirectionally when calendar permissions are granted.
+ */
+object AndroidSystemCalendarSyncBridge {
+
+    fun hasCalendarPermissions(context: Context): Boolean = runCatching {
+        context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+
+    fun queryDeviceGoogleCalendarEvents(
+        context: Context,
+        fromDate: LocalDate,
+        days: Long = 30
+    ): List<CalendarEvent> = runCatching {
+        if (!hasCalendarPermissions(context)) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val startMillis = fromDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMillis = fromDate.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DTEND,
+            CalendarContract.Events.ALL_DAY,
+            CalendarContract.Events.EVENT_LOCATION,
+            CalendarContract.Events.ACCOUNT_NAME
+        )
+        val selection = "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ? AND ${CalendarContract.Events.DELETED} = 0"
+        val selectionArgs = arrayOf(startMillis.toString(), endMillis.toString())
+        val events = mutableListOf<CalendarEvent>()
+        context.contentResolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            "${CalendarContract.Events.DTSTART} ASC"
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val title = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                val desc = cursor.getString(2).orEmpty()
+                val dtStart = cursor.getLong(3)
+                val dtEnd = cursor.getLong(4).takeIf { it > dtStart } ?: (dtStart + 3_600_000L)
+                val allDay = cursor.getInt(5) == 1
+                val location = cursor.getString(6).orEmpty()
+                val accountName = cursor.getString(7).orEmpty().ifBlank { "Android CalendarContract" }
+                val startZdt = Instant.ofEpochMilli(dtStart).atZone(zone)
+                val endZdt = Instant.ofEpochMilli(dtEnd).atZone(zone)
+                events.add(
+                    CalendarEvent(
+                        id = "android-gcal-$id",
+                        title = title,
+                        description = desc,
+                        date = startZdt.toLocalDate(),
+                        startTime = if (allDay) LocalTime.MIDNIGHT else startZdt.toLocalTime().withSecond(0).withNano(0),
+                        endTime = if (allDay) LocalTime.of(23, 59) else endZdt.toLocalTime().withSecond(0).withNano(0),
+                        isAllDay = allDay,
+                        location = location,
+                        platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                        color = EventColor.GOOGLE_BLUE,
+                        socialHandle = accountName,
+                        tags = listOf("#google", "#device-sync")
+                    )
+                )
+            }
+        }
+        events
+    }.getOrDefault(emptyList())
+
+    fun pushEventToDeviceCalendarIfPermitted(context: Context, event: CalendarEvent): Boolean = runCatching {
+        if (context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return false
+        }
+        val calProjection = arrayOf(CalendarContract.Calendars._ID)
+        var calendarId: Long? = null
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            calProjection,
+            "${CalendarContract.Calendars.VISIBLE} = 1",
+            null,
+            null
+        )?.use { c ->
+            if (c.moveToFirst()) {
+                calendarId = c.getLong(0)
+            }
+        }
+        val targetCalId = calendarId ?: return false
+        val zone = runCatching { ZoneId.of(event.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
+        val startMillis = event.date.atTime(event.startTime).atZone(zone).toInstant().toEpochMilli()
+        val endMillis = event.date.atTime(event.endTime).atZone(zone).toInstant().toEpochMilli()
+            .coerceAtLeast(startMillis + 900_000L)
+        val values = ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, targetCalId)
+            put(CalendarContract.Events.TITLE, event.title)
+            put(CalendarContract.Events.DESCRIPTION, event.description)
+            put(CalendarContract.Events.EVENT_LOCATION, event.location)
+            put(CalendarContract.Events.DTSTART, startMillis)
+            put(CalendarContract.Events.DTEND, endMillis)
+            put(CalendarContract.Events.ALL_DAY, if (event.isAllDay) 1 else 0)
+            put(CalendarContract.Events.EVENT_TIMEZONE, zone.id)
+        }
+        context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) != null
+    }.getOrDefault(false)
 }
 
 /** Tiny dependency-free HTTP helper. Blocking — call from a background dispatcher. */

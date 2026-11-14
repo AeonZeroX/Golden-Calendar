@@ -84,8 +84,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.ICalImportSummary
@@ -94,6 +96,7 @@ import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.TimeZoneSyncOption
@@ -155,6 +158,11 @@ fun SunriseSettingsMenuDialog(
     isPostgresSyncInProgress: Boolean = false,
     onConfigurePostgresSync: (String, String) -> Unit = { _, _ -> },
     onSyncPostgresNow: () -> Unit = {},
+    socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
+    googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
+    backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary(),
+    onAuthenticateSocialAccount: (SsoProvider, String) -> Unit = { _, _ -> },
+    onDisconnectSocialAccount: (SsoProvider) -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onTestStartingEventToast: () -> Unit = {},
     onResetToFreshInstallation: () -> Unit,
@@ -956,6 +964,10 @@ fun SunriseSettingsMenuDialog(
                                     val isSsoConnected = provider in userProfile.connectedSsoProviders
                                     val hasPasskey = provider in userProfile.passkeyEnabledProviders
                                     val linkedAccount = platformAccounts.firstOrNull { it.platform == provider.linkedPlatform }
+                                    val activeSession = socialAuthSessions.firstOrNull { it.provider == provider && it.isConnected }
+                                    val currentHandle = activeSession?.accountHandle
+                                        ?: linkedAccount?.accountHandle
+                                        ?: provider.defaultAccountHandle
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = brandColor.copy(alpha = 0.08f),
@@ -980,12 +992,20 @@ fun SunriseSettingsMenuDialog(
                                                         color = SunriseTextPrimary
                                                     )
                                                     Text(
-                                                        text = "Account: ${linkedAccount?.accountHandle ?: provider.defaultAccountHandle} · ${
-                                                            if (isSsoConnected) "SSO Connected ✓" else "Ready to Sign In"
+                                                        text = "Account: $currentHandle · ${
+                                                            activeSession?.authenticatedAtLabel ?: if (isSsoConnected) "SSO Connected ✓" else "Ready to Sign In"
                                                         } · ${if (hasPasskey) "Passkey Active ✓" else "Passkey Ready"}",
                                                         fontSize = 11.sp,
                                                         color = SunriseTextSecondary
                                                     )
+                                                }
+                                                if (isSsoConnected || activeSession != null) {
+                                                    TextButton(
+                                                        onClick = { onDisconnectSocialAccount(provider) },
+                                                        modifier = Modifier.testTag("settings_disconnect_${provider.name.lowercase()}_button")
+                                                    ) {
+                                                        Text("Disconnect", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                    }
                                                 }
                                             }
 
@@ -996,9 +1016,9 @@ fun SunriseSettingsMenuDialog(
                                                 OutlinedButton(
                                                     onClick = {
                                                         when (provider) {
-                                                            SsoProvider.GOOGLE -> onLoginWithGoogleLoginApi(linkedAccount?.accountHandle ?: provider.defaultAccountHandle)
-                                                            SsoProvider.FACEBOOK -> onLoginWithFacebookLoginApi(linkedAccount?.accountHandle ?: provider.defaultAccountHandle)
-                                                            else -> onOpenPlatformLogin(provider.linkedPlatform)
+                                                            SsoProvider.GOOGLE -> onLoginWithGoogleLoginApi(currentHandle)
+                                                            SsoProvider.FACEBOOK -> onLoginWithFacebookLoginApi(currentHandle)
+                                                            else -> onAuthenticateSocialAccount(provider, currentHandle)
                                                         }
                                                     },
                                                     modifier = Modifier
@@ -1023,10 +1043,7 @@ fun SunriseSettingsMenuDialog(
 
                                                 OutlinedButton(
                                                     onClick = {
-                                                        onLaunchRealOAuthLogin(
-                                                            provider,
-                                                            linkedAccount?.accountHandle ?: provider.defaultAccountHandle
-                                                        )
+                                                        onLaunchRealOAuthLogin(provider, currentHandle)
                                                     },
                                                     modifier = Modifier.testTag("settings_real_oauth_${provider.name.lowercase()}_button"),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
@@ -1422,6 +1439,42 @@ fun SunriseSettingsMenuDialog(
                                         }
                                     }
                                 }
+
+                                // Google Calendar Two-Way Sync Journal Preview
+                                if (googleSyncJournal.isNotEmpty()) {
+                                    HorizontalDivider(color = SunriseDivider)
+                                    Text(
+                                        text = "Google Calendar Two-Way Sync Journal (${googleSyncJournal.size} entries)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SunriseTextPrimary
+                                    )
+                                    googleSyncJournal.take(4).forEach { entry ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFFE8F0FE).copy(alpha = 0.55f))
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${entry.operation}: ${entry.eventTitle}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SunriseTextPrimary
+                                                )
+                                                Text(
+                                                    text = "${entry.googleCalendarAccount} · ${entry.syncChannel} · ${entry.timestampLabel}",
+                                                    fontSize = 10.sp,
+                                                    color = SunriseTextSecondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1720,6 +1773,31 @@ fun SunriseSettingsMenuDialog(
                                         Text(
                                             text = "On-device state is saved in SQLite (${postgresSyncStatus.localPersistedEventsCount} items) and synced with PostgreSQL (PostgREST / Supabase).",
                                             fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = Color(0xFFE8F5E9),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_backend_db_health_banner")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "Backend Database v${backendDatabaseHealth.schemaVersion} (WAL: ${if (backendDatabaseHealth.walModeEnabled) "Active" else "Standard"}) · ${backendDatabaseHealth.indexedTablesCount} Indexed Tables",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF1B5E20)
+                                        )
+                                        Text(
+                                            text = "Events: ${backendDatabaseHealth.totalEventsCount} · Tasks: ${backendDatabaseHealth.totalTasksCount} · Series: ${backendDatabaseHealth.totalSeriesCount} · Social Sessions: ${backendDatabaseHealth.activeSocialSessionsCount} · Sync Journal: ${backendDatabaseHealth.googleSyncJournalEntriesCount}",
+                                            fontSize = 10.sp,
                                             color = SunriseTextSecondary
                                         )
                                     }

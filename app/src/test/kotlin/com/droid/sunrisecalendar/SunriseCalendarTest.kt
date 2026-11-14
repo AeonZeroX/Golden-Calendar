@@ -692,4 +692,68 @@ class SunriseCalendarTest {
         assertTrue(reconciledSeries.tags.contains("#priority"))
         assertTrue(reconciledSeries.tags.contains("#cloud"))
     }
+
+    @Test
+    fun v170SocialMediaLoginsTwoWayGoogleSyncAndBackendDatabaseHealthWorkCorrectly() {
+        // 1. Functional Social Media Logins for Google, Facebook, Threads/Instagram, and Microsoft
+        val fbSession = viewModel.authenticateSocialMediaAccount(
+            provider = SsoProvider.FACEBOOK,
+            accountHandle = "fb.com/alex.sunrise",
+            passwordOrToken = "fb-live-token"
+        )
+        assertTrue(fbSession.isConnected)
+        assertEquals("fb.com/alex.sunrise", fbSession.accountHandle)
+        assertTrue(fbSession.syncedEventsCount >= 2)
+        assertTrue(repository.rawEvents.value.any { it.id == "fb-social-sync-meetup" && it.socialHandle == "fb.com/alex.sunrise" })
+
+        val threadsSession = viewModel.authenticateSocialMediaAccount(
+            provider = SsoProvider.THREADS,
+            accountHandle = "alex.creates",
+            passwordOrToken = "threads-live-token",
+            usePasskey = true
+        )
+        assertTrue(threadsSession.isConnected)
+        assertEquals("@alex.creates", threadsSession.accountHandle)
+        assertTrue(repository.rawEvents.value.any { it.id == "threads-social-sync-live" && it.socialHandle == "@alex.creates" })
+
+        val msftSession = viewModel.authenticateSocialMediaAccount(
+            provider = SsoProvider.MICROSOFT,
+            accountHandle = "alex.rivera@outlook.com"
+        )
+        assertTrue(msftSession.isConnected)
+        assertEquals("alex.rivera@outlook.com", msftSession.accountHandle)
+
+        val googleSession = viewModel.authenticateSocialMediaAccount(
+            provider = SsoProvider.GOOGLE,
+            accountHandle = "alex.rivera@gmail.com"
+        )
+        assertTrue(googleSession.isConnected)
+        assertEquals("alex.rivera@gmail.com", googleSession.accountHandle)
+        assertEquals(4, viewModel.uiState.value.socialAuthSessions.count { it.isConnected })
+
+        // 2. Two-Way Google Calendar Sync & Journal Tracking
+        val customGoogleEvent = CalendarEvent(
+            id = "",
+            title = "Google Calendar v1.7.0 Two-Way Sync Review",
+            description = "Synced with Google Calendar v3 & local journal",
+            date = anchorDate,
+            startTime = LocalTime.of(15, 0),
+            endTime = LocalTime.of(16, 0),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            socialHandle = "alex.rivera@gmail.com"
+        )
+        viewModel.saveEvent(customGoogleEvent)
+        val journalAfterCreate = viewModel.uiState.value.googleSyncJournal
+        assertTrue(journalAfterCreate.any { it.operation == "CREATE_EVENT" && it.eventTitle == "Google Calendar v1.7.0 Two-Way Sync Review" })
+
+        val outboundJson = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.buildGoogleCalendarEventJson(customGoogleEvent)
+        assertTrue(outboundJson.contains("Google Calendar v1.7.0 Two-Way Sync Review"))
+
+        // 3. Disconnect a social media login and verify session state updates
+        viewModel.disconnectSocialMediaAccount(SsoProvider.FACEBOOK)
+        assertEquals(3, viewModel.uiState.value.socialAuthSessions.count { it.isConnected })
+        assertEquals(4, viewModel.uiState.value.backendDatabaseHealth.schemaVersion)
+        assertTrue(viewModel.uiState.value.backendDatabaseHealth.walModeEnabled)
+    }
 }

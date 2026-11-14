@@ -7,10 +7,12 @@ import com.droid.sunrisecalendar.data.LiveWeatherService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.ICalImportSummary
@@ -22,6 +24,7 @@ import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.data.OAuthAccountProfile
 import com.droid.sunrisecalendar.data.OAuthTokenResult
@@ -87,7 +90,10 @@ data class CalendarUiState(
     val knownTags: List<String> = CalendarRepository.DEFAULT_TAG_SUGGESTIONS,
     val postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
     val isPostgresSyncInProgress: Boolean = false,
-    val editorEntryType: CreationEntryType = CreationEntryType.EVENT
+    val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
+    val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
+    val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
+    val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
 )
 
 class CalendarViewModel(
@@ -494,6 +500,46 @@ class CalendarViewModel(
             passkeyCredentials = repository.loadPasskeyCredentials(),
             ssoPromptProvider = null,
             lastSyncStatus = "Signed in with Passkey (FIDO2/WebAuthn) for ${provider.providerName}"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun authenticateSocialMediaAccount(
+        provider: SsoProvider,
+        accountHandle: String,
+        passwordOrToken: String = "verified-social-session",
+        usePasskey: Boolean = false
+    ): SocialAuthSessionRecord {
+        val sessionRecord = repository.authenticateSocialMediaAccount(
+            provider = provider,
+            accountHandle = accountHandle,
+            passwordOrToken = passwordOrToken,
+            usePasskey = usePasskey
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            ssoPromptProvider = null,
+            loginPromptPlatform = null,
+            lastSyncStatus = "${sessionRecord.authenticatedAtLabel} (${sessionRecord.accountHandle})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return sessionRecord
+    }
+
+    fun disconnectSocialMediaAccount(provider: SsoProvider) {
+        val updatedProfile = repository.disconnectSocialMediaAccount(provider)
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            ssoPromptProvider = null,
+            loginPromptPlatform = null,
+            lastSyncStatus = "Disconnected ${provider.providerName} session"
         )
         recomputeState()
         onWidgetChanged()
@@ -1047,6 +1093,9 @@ class CalendarViewModel(
             icalImportSummary = repository.loadICalImportSummary(),
             knownTags = repository.allKnownTags(),
             postgresSyncStatus = repository.loadPostgresSyncStatus(),
+            socialAuthSessions = repository.loadSocialAuthSessions(),
+            googleSyncJournal = repository.loadGoogleSyncJournal(),
+            backendDatabaseHealth = repository.loadBackendDatabaseHealth(),
             platformAccounts = accounts,
             selectedDateWeather = LiveWeatherService.fetchLiveWeather(
                 date = selected,

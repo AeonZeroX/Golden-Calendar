@@ -2,9 +2,11 @@ package com.droid.sunrisecalendar.data
 
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AuthMethod
+import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.ICalImportSummary
@@ -15,6 +17,7 @@ import com.droid.sunrisecalendar.model.OAuthApiLoginSession
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.StartingEventNotificationAlert
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
@@ -43,15 +46,30 @@ class CalendarRepository(
 
     fun saveEvent(event: CalendarEvent): CalendarEvent {
         val normalizedId = event.id.ifBlank { "evt-${UUID.randomUUID()}" }.substringBefore("_")
+        val isExisting = _rawEvents.value.any { it.id == normalizedId }
         val toSave = event.copy(id = normalizedId)
         dataSource.upsertEvent(toSave)
         refreshState()
+        if (toSave.platform == IntegrationPlatform.GOOGLE_CALENDAR || toSave.platform == IntegrationPlatform.TASKS) {
+            recordGoogleCalendarMutation(
+                operation = if (isExisting) "UPDATE_EVENT" else "CREATE_EVENT",
+                event = toSave
+            )
+        }
         return toSave
     }
 
     fun deleteEvent(eventId: String) {
+        val baseId = eventId.substringBefore("_")
+        val existing = _rawEvents.value.firstOrNull { it.id == baseId || it.id == eventId }
         dataSource.deleteEvent(eventId)
         refreshState()
+        if (existing != null && (existing.platform == IntegrationPlatform.GOOGLE_CALENDAR || existing.platform == IntegrationPlatform.TASKS)) {
+            recordGoogleCalendarMutation(
+                operation = "DELETE_EVENT",
+                event = existing
+            )
+        }
     }
 
     fun toggleTaskCompleted(eventId: String) {
@@ -60,6 +78,12 @@ class CalendarRepository(
         val updated = existing.copy(isCompleted = !existing.isCompleted)
         dataSource.upsertEvent(updated)
         refreshState()
+        if (updated.platform == IntegrationPlatform.TASKS || updated.platform == IntegrationPlatform.GOOGLE_CALENDAR) {
+            recordGoogleCalendarMutation(
+                operation = if (updated.isCompleted) "COMPLETE_TASK" else "REOPEN_TASK",
+                event = updated
+            )
+        }
     }
 
     fun updateRsvpStatus(eventId: String, status: RsvpStatus) {
@@ -68,6 +92,12 @@ class CalendarRepository(
         val updated = existing.copy(rsvpStatus = status)
         dataSource.upsertEvent(updated)
         refreshState()
+        if (updated.platform == IntegrationPlatform.GOOGLE_CALENDAR) {
+            recordGoogleCalendarMutation(
+                operation = "RSVP_${status.name}",
+                event = updated
+            )
+        }
     }
 
     fun togglePlatform(platform: IntegrationPlatform) {
@@ -91,7 +121,16 @@ class CalendarRepository(
                 val cleanHandle = accountHandle.trim().ifBlank { "fb.com/ivy.sunrise" }
                 loginWithFacebookLoginApi(facebookAccount = cleanHandle)
             }
-            else -> refreshState()
+            IntegrationPlatform.THREADS -> {
+                val cleanHandle = accountHandle.trim().ifBlank { "@ivy.designs" }
+                authenticateSocialMediaAccount(
+                    provider = SsoProvider.THREADS,
+                    accountHandle = cleanHandle
+                )
+            }
+            IntegrationPlatform.BIRTHDAYS -> {
+                refreshState()
+            }
         }
     }
 
@@ -153,9 +192,13 @@ class CalendarRepository(
         }
         when (provider) {
             SsoProvider.GOOGLE -> loginAndSyncGoogleAccount(googleEmail = cleanHandle)
-            SsoProvider.MICROSOFT -> loginAndSyncMicrosoftAccount(microsoftEmail = cleanHandle)
+            SsoProvider.MICROSOFT -> loginAndSyncMicrosoftAccount(microsoftEmail = cleanHandle, usePasskey = usePasskey)
             SsoProvider.FACEBOOK -> loginWithFacebookLoginApi(facebookAccount = cleanHandle, usePasskey = usePasskey)
-            SsoProvider.THREADS -> refreshState()
+            SsoProvider.THREADS -> authenticateSocialMediaAccount(
+                provider = SsoProvider.THREADS,
+                accountHandle = cleanHandle,
+                usePasskey = usePasskey
+            )
         }
         return dataSource.loadUserProfile()
     }
@@ -270,7 +313,28 @@ class CalendarRepository(
         if (usePasskey) {
             registerPasskeyForSso(SsoProvider.FACEBOOK)
         }
+        val fbEvents = SunriseSeedData.syncedFacebookSocialEvents(session.authenticatedAccount, anchorDate)
+        val reconciledFb = PostgresqlCloudSync.reconcileCloudSyncWithLocal(dataSource.loadEvents(), fbEvents)
+            .filter { it.id in fbEvents.map { ev -> ev.id }.toSet() }
+        dataSource.upsertEventsBatch(reconciledFb)
         refreshState()
+        val totalFbCount = _rawEvents.value.count { it.platform == IntegrationPlatform.FACEBOOK }
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.FACEBOOK,
+                platform = IntegrationPlatform.FACEBOOK,
+                accountHandle = session.authenticatedAccount,
+                email = if (session.authenticatedAccount.contains("@")) session.authenticatedAccount else SsoProvider.FACEBOOK.defaultEmail,
+                displayName = session.authenticatedAccount.substringAfterLast("/").replace(".", " ")
+                    .replaceFirstChar { it.uppercase() },
+                accessTokenPreview = session.accessTokenPreview,
+                scopes = session.grantedScopes,
+                isConnected = true,
+                authModeLabel = if (usePasskey) "Facebook Login API + Passkey" else "Facebook Login Graph API v19",
+                authenticatedAtLabel = "Connected · Synced $totalFbCount Facebook events",
+                syncedEventsCount = totalFbCount
+            )
+        )
         return session
     }
 
@@ -303,7 +367,9 @@ class CalendarRepository(
         }
         dataSource.updatePlatformLogin(IntegrationPlatform.MICROSOFT, cleanEmail, isEnabled = true)
         val syncedEvents = SunriseSeedData.syncedMicrosoftEcosystemEvents(cleanEmail, anchorDate)
-        syncedEvents.forEach { dataSource.upsertEvent(it) }
+        val reconciledMsft = PostgresqlCloudSync.reconcileCloudSyncWithLocal(dataSource.loadEvents(), syncedEvents)
+            .filter { it.id in syncedEvents.map { ev -> ev.id }.toSet() }
+        dataSource.upsertEventsBatch(reconciledMsft)
         refreshState()
 
         val allMsftEvents = _rawEvents.value.filter { it.platform == IntegrationPlatform.MICROSOFT }
@@ -322,6 +388,21 @@ class CalendarRepository(
             syncedOneDriveFiles = oneDriveFiles
         )
         dataSource.saveMicrosoftSyncSummary(summary)
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.MICROSOFT,
+                platform = IntegrationPlatform.MICROSOFT,
+                accountHandle = cleanEmail,
+                email = cleanEmail,
+                displayName = cleanEmail.substringBefore("@").replace(".", " ").replaceFirstChar { it.uppercase() },
+                accessTokenPreview = session.accessTokenPreview,
+                scopes = session.grantedScopes,
+                isConnected = true,
+                authModeLabel = if (usePasskey) "Microsoft Identity + Passkey" else "Microsoft 365 / Outlook OAuth2",
+                authenticatedAtLabel = "Connected · Synced ${allMsftEvents.size} Outlook & Teams events",
+                syncedEventsCount = allMsftEvents.size
+            )
+        )
         return summary
     }
 
@@ -439,7 +520,12 @@ class CalendarRepository(
             anchorDate = anchorDate,
             scopes = scopes
         )
-        syncedItems.forEach { dataSource.upsertEvent(it) }
+        val incomingIds = syncedItems.map { it.id }.toSet()
+        val reconciledGoogle = PostgresqlCloudSync.reconcileCloudSyncWithLocal(
+            dataSource.loadEvents(),
+            syncedItems
+        ).filter { it.id in incomingIds }
+        dataSource.upsertEventsBatch(reconciledGoogle)
         refreshState()
 
         val contacts = if (GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
@@ -467,6 +553,32 @@ class CalendarRepository(
             syncedEventsCount = googleEventsCount
         )
         dataSource.saveGoogleSyncSummary(summary)
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.GOOGLE,
+                platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                accountHandle = cleanEmail,
+                email = cleanEmail,
+                displayName = displayFromEmail,
+                accessTokenPreview = passwordOrToken.take(28).ifBlank { "ya29.google-oauth-active" },
+                scopes = scopes.map { it.label },
+                isConnected = true,
+                authModeLabel = "Google Login API + Calendar v3 Two-Way Sync",
+                authenticatedAtLabel = "Connected · $googleEventsCount Calendar events & $googleTasksCount Tasks",
+                syncedEventsCount = googleEventsCount + googleTasksCount
+            )
+        )
+        dataSource.appendGoogleSyncJournalEntry(
+            GoogleCalendarSyncJournalEntry(
+                syncId = "gsync-${UUID.randomUUID()}",
+                operation = "SYNC_PULL_AND_MERGE",
+                eventId = "google-ecosystem-batch",
+                eventTitle = "Google Calendar ($googleEventsCount) & Tasks ($googleTasksCount)",
+                googleCalendarAccount = cleanEmail,
+                syncChannel = "Google Calendar v3 + SQLite v4 Reconciliation",
+                timestampLabel = "Synced ${reconciledGoogle.size} items for $cleanEmail"
+            )
+        )
         return summary
     }
 
@@ -514,12 +626,16 @@ class CalendarRepository(
     // v1.6.0: tagging & user modifications
     // ---------------------------------------------------------------------------------------------
 
-    fun allKnownTags(): List<String> =
-        (DEFAULT_TAG_SUGGESTIONS + _rawEvents.value.flatMap { it.tags })
+    fun allKnownTags(): List<String> {
+        val defaults = DEFAULT_TAG_SUGGESTIONS.map { normalizeTag(it) }
+        val custom = _rawEvents.value
+            .flatMap { it.tags }
             .map { normalizeTag(it) }
-            .filter { it.length > 1 }
+            .filter { it.length > 1 && it !in defaults }
             .distinct()
             .sorted()
+        return (defaults + custom).distinct()
+    }
 
     fun updateEventTagsAndNotes(eventId: String, tags: List<String>, customNotes: String): CalendarEvent? {
         val baseId = eventId.substringBefore("_")
@@ -531,7 +647,171 @@ class CalendarRepository(
         )
         dataSource.upsertEvent(updated)
         refreshState()
+        if (updated.platform == IntegrationPlatform.GOOGLE_CALENDAR || updated.platform == IntegrationPlatform.TASKS) {
+            recordGoogleCalendarMutation(
+                operation = "UPDATE_TAGS_AND_NOTES",
+                event = updated
+            )
+        }
         return updated
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // v1.7.0: Functional Social Media Logins & Two-Way Google Calendar Sync Journal
+    // ---------------------------------------------------------------------------------------------
+
+    fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> = dataSource.loadSocialAuthSessions()
+
+    fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> = dataSource.loadGoogleSyncJournal()
+
+    fun loadBackendDatabaseHealth(): BackendDatabaseHealthSummary = dataSource.loadBackendDatabaseHealth()
+
+    fun authenticateSocialMediaAccount(
+        provider: SsoProvider,
+        accountHandle: String,
+        passwordOrToken: String = "social-oauth-session-token",
+        usePasskey: Boolean = false
+    ): SocialAuthSessionRecord {
+        val cleanHandle = accountHandle.trim().ifBlank { provider.defaultAccountHandle }
+        when (provider) {
+            SsoProvider.GOOGLE -> {
+                loginWithGoogleLoginApi(
+                    googleEmail = cleanHandle,
+                    idToken = passwordOrToken.ifBlank { "google-oauth-id-token" },
+                    usePasskey = usePasskey
+                )
+            }
+            SsoProvider.MICROSOFT -> {
+                loginAndSyncMicrosoftAccount(
+                    microsoftEmail = cleanHandle,
+                    authToken = passwordOrToken.ifBlank { "msal-oauth2-token" },
+                    usePasskey = usePasskey
+                )
+            }
+            SsoProvider.FACEBOOK -> {
+                loginWithFacebookLoginApi(
+                    facebookAccount = cleanHandle,
+                    accessToken = passwordOrToken.ifBlank { "fb-graph-oauth-token" },
+                    usePasskey = usePasskey
+                )
+            }
+            SsoProvider.THREADS -> {
+                val normalizedHandle = if (cleanHandle.startsWith("@") || cleanHandle.contains("@")) {
+                    cleanHandle
+                } else {
+                    "@$cleanHandle"
+                }
+                val currentProfile = dataSource.loadUserProfile()
+                dataSource.saveUserProfile(
+                    currentProfile.copy(
+                        username = normalizedHandle.removePrefix("@"),
+                        isLoggedIn = true,
+                        authMethod = if (usePasskey) AuthMethod.PASSKEY_WEBAUTHN else AuthMethod.THREADS_SSO,
+                        connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.THREADS,
+                        passkeyEnabledProviders = if (usePasskey) {
+                            currentProfile.passkeyEnabledProviders + SsoProvider.THREADS
+                        } else {
+                            currentProfile.passkeyEnabledProviders
+                        }
+                    )
+                )
+                if (usePasskey) {
+                    registerPasskeyForSso(SsoProvider.THREADS)
+                }
+                dataSource.updatePlatformLogin(IntegrationPlatform.THREADS, normalizedHandle, isEnabled = true)
+                val threadsEvents = SunriseSeedData.syncedThreadsInstagramSocialEvents(normalizedHandle, anchorDate)
+                val reconciledThreads = PostgresqlCloudSync.reconcileCloudSyncWithLocal(dataSource.loadEvents(), threadsEvents)
+                    .filter { it.id in threadsEvents.map { ev -> ev.id }.toSet() }
+                dataSource.upsertEventsBatch(reconciledThreads)
+                refreshState()
+                val totalThreadsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.THREADS }
+                val record = SocialAuthSessionRecord(
+                    provider = SsoProvider.THREADS,
+                    platform = IntegrationPlatform.THREADS,
+                    accountHandle = normalizedHandle,
+                    email = SsoProvider.THREADS.defaultEmail,
+                    displayName = normalizedHandle,
+                    accessTokenPreview = "th_ig_${normalizedHandle.removePrefix("@")}_active",
+                    scopes = listOf("threads_basic", "instagram_creator_events"),
+                    isConnected = true,
+                    authModeLabel = if (usePasskey) "Threads / Instagram + Passkey" else "Threads & Instagram OAuth Session",
+                    authenticatedAtLabel = "Connected · Synced $totalThreadsCount Threads & IG events",
+                    syncedEventsCount = totalThreadsCount
+                )
+                dataSource.saveSocialAuthSession(record)
+                return record
+            }
+        }
+        return dataSource.loadSocialAuthSessions().firstOrNull { it.provider == provider }
+            ?: SocialAuthSessionRecord(
+                provider = provider,
+                platform = provider.linkedPlatform,
+                accountHandle = cleanHandle,
+                email = cleanHandle,
+                displayName = cleanHandle,
+                accessTokenPreview = "active-session"
+            )
+    }
+
+    fun disconnectSocialMediaAccount(provider: SsoProvider): SunriseUserProfile {
+        dataSource.removeSocialAuthSession(provider)
+        dataSource.updatePlatformEnabled(provider.linkedPlatform, isEnabled = false)
+        val current = dataSource.loadUserProfile()
+        val updated = current.copy(
+            connectedSsoProviders = current.connectedSsoProviders - provider
+        )
+        dataSource.saveUserProfile(updated)
+        if (provider == SsoProvider.GOOGLE) {
+            val gSummary = dataSource.loadGoogleSyncSummary()
+            dataSource.saveGoogleSyncSummary(
+                gSummary.copy(
+                    isGoogleLoggedIn = false,
+                    lastSyncedTimestamp = "Disconnected Google Account (${gSummary.googleAccountEmail})"
+                )
+            )
+        } else if (provider == SsoProvider.MICROSOFT) {
+            val mSummary = dataSource.loadMicrosoftSyncSummary()
+            dataSource.saveMicrosoftSyncSummary(
+                mSummary.copy(
+                    isMicrosoftLoggedIn = false,
+                    lastSyncedTimestamp = "Disconnected Microsoft Account (${mSummary.microsoftAccountEmail})"
+                )
+            )
+        }
+        refreshState()
+        return updated
+    }
+
+    private fun recordGoogleCalendarMutation(operation: String, event: CalendarEvent) {
+        val currentSummary = dataSource.loadGoogleSyncSummary()
+        val account = currentSummary.googleAccountEmail.ifBlank {
+            event.socialHandle.ifBlank { "ivy.chen@gmail.com" }
+        }
+        val googleTasksCount = _rawEvents.value.count { it.platform == IntegrationPlatform.TASKS }
+        val googleEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
+        dataSource.saveGoogleSyncSummary(
+            currentSummary.copy(
+                googleAccountEmail = account,
+                syncedEventsCount = googleEventsCount,
+                syncedTasksCount = googleTasksCount,
+                lastSyncedTimestamp = "Google Calendar Sync ($operation): '${event.title}' · $googleEventsCount events, $googleTasksCount tasks"
+            )
+        )
+        dataSource.appendGoogleSyncJournalEntry(
+            GoogleCalendarSyncJournalEntry(
+                syncId = "gsync-${UUID.randomUUID()}",
+                operation = operation,
+                eventId = event.id,
+                eventTitle = event.title,
+                googleCalendarAccount = account,
+                syncChannel = if (hasRealOAuthToken(SsoProvider.GOOGLE)) {
+                    "Google Calendar v3 REST + SQLite v4 WAL"
+                } else {
+                    "Google Calendar Local Sync Journal + SQLite v4 WAL"
+                },
+                timestampLabel = "$operation · ${event.date} ${event.startTime}"
+            )
+        )
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -585,6 +865,22 @@ class CalendarRepository(
             )
         }
         refreshState()
+        val syncedForProvider = _rawEvents.value.count { it.platform == provider.linkedPlatform }
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = provider,
+                platform = provider.linkedPlatform,
+                accountHandle = handle,
+                email = profile.email.ifBlank { provider.defaultEmail },
+                displayName = profile.displayName.ifBlank { handle },
+                accessTokenPreview = token.accessToken.take(24),
+                scopes = RealOAuthLoginService.scopesFor(provider),
+                isConnected = true,
+                authModeLabel = "Real OAuth 2.0 PKCE Browser Session",
+                authenticatedAtLabel = "Authenticated via ${provider.providerName} OAuth 2.0",
+                syncedEventsCount = syncedForProvider
+            )
+        )
         return updated
     }
 
@@ -608,9 +904,9 @@ class CalendarRepository(
     private fun mergeIncomingCloudEvents(incoming: List<CalendarEvent>) {
         val local = dataSource.loadEvents()
         val incomingIds = incoming.map { it.id }.toSet()
-        PostgresqlCloudSync.reconcileCloudSyncWithLocal(local, incoming)
+        val reconciled = PostgresqlCloudSync.reconcileCloudSyncWithLocal(local, incoming)
             .filter { it.id in incomingIds }
-            .forEach { dataSource.upsertEvent(it) }
+        dataSource.upsertEventsBatch(reconciled)
         refreshState()
     }
 

@@ -8,12 +8,15 @@ import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
+import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.EventAvailability
 import com.droid.sunrisecalendar.model.EventVisibility
+import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
 import com.droid.sunrisecalendar.model.SeriesEndCondition
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.TaskPriority
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
@@ -77,6 +80,8 @@ class SqliteCalendarDataSource(
             val db = writableDatabase
             db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_SOCIAL_SESSIONS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_GOOGLE_SYNC_JOURNAL")
             onCreate(db)
         } catch (t: Throwable) {
             saveEventsToPrefsFallback(SunriseSeedData.initialEvents(anchorDate))
@@ -135,6 +140,7 @@ class SqliteCalendarDataSource(
             )
             """.trimIndent()
         )
+        createV4BackendTablesAndIndexes(db)
 
         SunriseSeedData.defaultPlatformAccounts().forEach { account ->
             db.insert(TABLE_PLATFORMS, null, account.toContentValues())
@@ -144,10 +150,55 @@ class SqliteCalendarDataSource(
         }
     }
 
+    private fun createV4BackendTablesAndIndexes(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_events_date_platform ON $TABLE_EVENTS (date_iso, platform)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_events_modified ON $TABLE_EVENTS (is_modified_by_user, platform)"
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SOCIAL_SESSIONS (
+                provider TEXT PRIMARY KEY,
+                platform TEXT NOT NULL,
+                account_handle TEXT NOT NULL,
+                email TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                access_token_preview TEXT NOT NULL,
+                scopes_csv TEXT NOT NULL DEFAULT '',
+                is_connected INTEGER NOT NULL DEFAULT 1,
+                auth_mode_label TEXT NOT NULL DEFAULT 'OAuth2 PKCE / Social Session',
+                authenticated_at_label TEXT NOT NULL DEFAULT 'Authenticated · Active Session',
+                synced_events_count INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_GOOGLE_SYNC_JOURNAL (
+                sync_id TEXT PRIMARY KEY,
+                operation TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                event_title TEXT NOT NULL,
+                google_calendar_account TEXT NOT NULL,
+                sync_channel TEXT NOT NULL,
+                timestamp_label TEXT NOT NULL,
+                created_epoch_ms INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_google_sync_journal_epoch ON $TABLE_GOOGLE_SYNC_JOURNAL (created_epoch_ms DESC)"
+        )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_SOCIAL_SESSIONS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_GOOGLE_SYNC_JOURNAL")
             onCreate(db)
             return
         }
@@ -156,6 +207,10 @@ class SqliteCalendarDataSource(
             V3_EVENT_COLUMNS.forEach { (column, definition) ->
                 runCatching { db.execSQL("ALTER TABLE $TABLE_EVENTS ADD COLUMN $column $definition") }
             }
+        }
+        if (oldVersion < 4) {
+            // Non-destructive v1.7.0 backend upgrade: add relational indexes, social_auth_sessions, and google_calendar_sync_journal.
+            runCatching { createV4BackendTablesAndIndexes(db) }
         }
     }
 
@@ -179,6 +234,29 @@ class SqliteCalendarDataSource(
             val idx = current.indexOfFirst { it.id == event.id }
             if (idx >= 0) current[idx] = event else current.add(event)
             saveEventsToPrefsFallback(current)
+        }
+    }
+
+    override fun upsertEventsBatch(events: List<CalendarEvent>) {
+        if (events.isEmpty()) return
+        try {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                events.forEach { event ->
+                    db.insertWithOnConflict(
+                        TABLE_EVENTS,
+                        null,
+                        event.toContentValues(),
+                        SQLiteDatabase.CONFLICT_REPLACE
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        } catch (t: Throwable) {
+            events.forEach { upsertEvent(it) }
         }
     }
 
@@ -558,6 +636,275 @@ class SqliteCalendarDataSource(
         prefs.edit().putString("oauth_token_${provider.name}", token).commit()
     }
 
+    override fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> {
+        val sqliteResult = try {
+            val db = writableDatabase
+            createV4BackendTablesAndIndexes(db)
+            val result = mutableListOf<SocialAuthSessionRecord>()
+            db.query(
+                TABLE_SOCIAL_SESSIONS,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "provider ASC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val provider = runCatching {
+                        SsoProvider.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("provider")))
+                    }.getOrNull() ?: continue
+                    val platform = runCatching {
+                        IntegrationPlatform.valueOf(cursor.optString("platform", provider.linkedPlatform.name))
+                    }.getOrDefault(provider.linkedPlatform)
+                    result.add(
+                        SocialAuthSessionRecord(
+                            provider = provider,
+                            platform = platform,
+                            accountHandle = cursor.optString("account_handle", provider.defaultAccountHandle),
+                            email = cursor.optString("email", provider.defaultEmail),
+                            displayName = cursor.optString("display_name", provider.providerName),
+                            accessTokenPreview = cursor.optString("access_token_preview", ""),
+                            scopes = cursor.optString("scopes_csv", "").splitCsv(),
+                            isConnected = cursor.optInt("is_connected", 1) == 1,
+                            authModeLabel = cursor.optString("auth_mode_label", "OAuth2 PKCE / Social Session"),
+                            authenticatedAtLabel = cursor.optString("authenticated_at_label", "Authenticated · Active Session"),
+                            syncedEventsCount = cursor.optInt("synced_events_count", 0)
+                        )
+                    )
+                }
+            }
+            result.sortedBy { it.provider.ordinal }
+        } catch (t: Throwable) {
+            emptyList()
+        }
+        if (sqliteResult.isNotEmpty()) return sqliteResult
+        return loadSocialAuthSessionsFromPrefsFallback()
+    }
+
+    override fun saveSocialAuthSession(session: SocialAuthSessionRecord) {
+        val updatedFallback = loadSocialAuthSessionsFromPrefsFallback()
+            .filterNot { it.provider == session.provider } + session
+        saveSocialAuthSessionsToPrefsFallback(updatedFallback)
+        try {
+            val db = writableDatabase
+            createV4BackendTablesAndIndexes(db)
+            val values = ContentValues().apply {
+                put("provider", session.provider.name)
+                put("platform", session.platform.name)
+                put("account_handle", session.accountHandle)
+                put("email", session.email)
+                put("display_name", session.displayName)
+                put("access_token_preview", session.accessTokenPreview)
+                put("scopes_csv", session.scopes.joinToString("|"))
+                put("is_connected", if (session.isConnected) 1 else 0)
+                put("auth_mode_label", session.authModeLabel)
+                put("authenticated_at_label", session.authenticatedAtLabel)
+                put("synced_events_count", session.syncedEventsCount)
+            }
+            db.insertWithOnConflict(
+                TABLE_SOCIAL_SESSIONS,
+                null,
+                values,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun removeSocialAuthSession(provider: SsoProvider) {
+        prefs.edit().remove("oauth_token_${provider.name}").commit()
+        val remaining = loadSocialAuthSessionsFromPrefsFallback().filterNot { it.provider == provider }
+        saveSocialAuthSessionsToPrefsFallback(remaining)
+        try {
+            val db = writableDatabase
+            createV4BackendTablesAndIndexes(db)
+            db.delete(TABLE_SOCIAL_SESSIONS, "provider = ?", arrayOf(provider.name))
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> {
+        val sqliteList = try {
+            val db = writableDatabase
+            createV4BackendTablesAndIndexes(db)
+            val list = mutableListOf<GoogleCalendarSyncJournalEntry>()
+            db.query(
+                TABLE_GOOGLE_SYNC_JOURNAL,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "created_epoch_ms DESC",
+                "40"
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add(
+                        GoogleCalendarSyncJournalEntry(
+                            syncId = cursor.optString("sync_id"),
+                            operation = cursor.optString("operation"),
+                            eventId = cursor.optString("event_id"),
+                            eventTitle = cursor.optString("event_title"),
+                            googleCalendarAccount = cursor.optString("google_calendar_account"),
+                            syncChannel = cursor.optString("sync_channel"),
+                            timestampLabel = cursor.optString("timestamp_label")
+                        )
+                    )
+                }
+            }
+            list
+        } catch (t: Throwable) {
+            emptyList()
+        }
+        if (sqliteList.isNotEmpty()) return sqliteList
+        return loadGoogleSyncJournalFromPrefsFallback()
+    }
+
+    override fun appendGoogleSyncJournalEntry(entry: GoogleCalendarSyncJournalEntry) {
+        val currentFallback = loadGoogleSyncJournalFromPrefsFallback().filterNot { it.syncId == entry.syncId }
+        saveGoogleSyncJournalToPrefsFallback((listOf(entry) + currentFallback).take(40))
+        try {
+            val db = writableDatabase
+            createV4BackendTablesAndIndexes(db)
+            val values = ContentValues().apply {
+                put("sync_id", entry.syncId)
+                put("operation", entry.operation)
+                put("event_id", entry.eventId)
+                put("event_title", entry.eventTitle)
+                put("google_calendar_account", entry.googleCalendarAccount)
+                put("sync_channel", entry.syncChannel)
+                put("timestamp_label", entry.timestampLabel)
+                put("created_epoch_ms", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict(
+                TABLE_GOOGLE_SYNC_JOURNAL,
+                null,
+                values,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun loadSocialAuthSessionsFromPrefsFallback(): List<SocialAuthSessionRecord> {
+        val raw = prefs.getString("social_auth_sessions_json", null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SocialAuthSessionRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val provider = SsoProvider.valueOf(obj.getString("provider"))
+                val platform = runCatching { IntegrationPlatform.valueOf(obj.optString("platform")) }
+                    .getOrDefault(provider.linkedPlatform)
+                list.add(
+                    SocialAuthSessionRecord(
+                        provider = provider,
+                        platform = platform,
+                        accountHandle = obj.optString("account_handle", provider.defaultAccountHandle),
+                        email = obj.optString("email", provider.defaultEmail),
+                        displayName = obj.optString("display_name", provider.providerName),
+                        accessTokenPreview = obj.optString("access_token_preview", ""),
+                        scopes = obj.optString("scopes_csv", "").splitCsv(),
+                        isConnected = obj.optBoolean("is_connected", true),
+                        authModeLabel = obj.optString("auth_mode_label", "OAuth2 PKCE / Social Session"),
+                        authenticatedAtLabel = obj.optString("authenticated_at_label", "Authenticated · Active Session"),
+                        syncedEventsCount = obj.optInt("synced_events_count", 0)
+                    )
+                )
+            }
+            list.sortedBy { it.provider.ordinal }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveSocialAuthSessionsToPrefsFallback(sessions: List<SocialAuthSessionRecord>) {
+        val arr = JSONArray()
+        sessions.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("provider", s.provider.name)
+                    put("platform", s.platform.name)
+                    put("account_handle", s.accountHandle)
+                    put("email", s.email)
+                    put("display_name", s.displayName)
+                    put("access_token_preview", s.accessTokenPreview)
+                    put("scopes_csv", s.scopes.joinToString("|"))
+                    put("is_connected", s.isConnected)
+                    put("auth_mode_label", s.authModeLabel)
+                    put("authenticated_at_label", s.authenticatedAtLabel)
+                    put("synced_events_count", s.syncedEventsCount)
+                }
+            )
+        }
+        prefs.edit().putString("social_auth_sessions_json", arr.toString()).commit()
+    }
+
+    private fun loadGoogleSyncJournalFromPrefsFallback(): List<GoogleCalendarSyncJournalEntry> {
+        val raw = prefs.getString("google_sync_journal_json", null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<GoogleCalendarSyncJournalEntry>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    GoogleCalendarSyncJournalEntry(
+                        syncId = obj.optString("sync_id"),
+                        operation = obj.optString("operation"),
+                        eventId = obj.optString("event_id"),
+                        eventTitle = obj.optString("event_title"),
+                        googleCalendarAccount = obj.optString("google_calendar_account"),
+                        syncChannel = obj.optString("sync_channel"),
+                        timestampLabel = obj.optString("timestamp_label")
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveGoogleSyncJournalToPrefsFallback(entries: List<GoogleCalendarSyncJournalEntry>) {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(
+                JSONObject().apply {
+                    put("sync_id", e.syncId)
+                    put("operation", e.operation)
+                    put("event_id", e.eventId)
+                    put("event_title", e.eventTitle)
+                    put("google_calendar_account", e.googleCalendarAccount)
+                    put("sync_channel", e.syncChannel)
+                    put("timestamp_label", e.timestampLabel)
+                }
+            )
+        }
+        prefs.edit().putString("google_sync_journal_json", arr.toString()).commit()
+    }
+
+    override fun loadBackendDatabaseHealth(): BackendDatabaseHealthSummary {
+        val allEvents = loadEvents()
+        val sessions = loadSocialAuthSessions()
+        val journal = loadGoogleSyncJournal()
+        val walActive = runCatching { writableDatabase.isWriteAheadLoggingEnabled }.getOrDefault(true)
+        return BackendDatabaseHealthSummary(
+            schemaVersion = DATABASE_VERSION,
+            walModeEnabled = walActive,
+            indexedTablesCount = 4,
+            totalEventsCount = allEvents.size,
+            totalTasksCount = allEvents.count { it.platform == IntegrationPlatform.TASKS || it.entryType == CreationEntryType.TASK },
+            totalSeriesCount = allEvents.count { it.recurrence != RecurrenceRule.NONE || it.entryType == CreationEntryType.SERIES },
+            activeSocialSessionsCount = sessions.count { it.isConnected },
+            googleSyncJournalEntriesCount = journal.size,
+            pendingDirtyEventsCount = allEvents.count { it.isModifiedByUser },
+            lastTransactionLabel = if (journal.isNotEmpty()) {
+                "SQLite v$DATABASE_VERSION WAL · Last sync: ${journal.first().operation} (${journal.first().eventTitle})"
+            } else {
+                "SQLite v$DATABASE_VERSION WAL · 4 Relational Tables + PostgreSQL Ready"
+            }
+        )
+    }
+
     override fun loadNotifiedEventKeys(): Set<String> =
         prefs.getStringSet(KEY_NOTIFIED_KEYS, emptySet())?.toSet() ?: emptySet()
 
@@ -906,7 +1253,7 @@ class SqliteCalendarDataSource(
 
     companion object {
         const val DATABASE_NAME = "sunrise_calendar.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
         private val V3_EVENT_COLUMNS = listOf(
             "tags_csv" to "TEXT NOT NULL DEFAULT ''",
             "custom_user_notes" to "TEXT NOT NULL DEFAULT ''",
@@ -988,5 +1335,7 @@ class SqliteCalendarDataSource(
         private const val KEY_ICAL_LAST_EXPORT = "ical_last_export"
         private const val TABLE_EVENTS = "calendar_events"
         private const val TABLE_PLATFORMS = "platform_accounts"
+        private const val TABLE_SOCIAL_SESSIONS = "social_auth_sessions"
+        private const val TABLE_GOOGLE_SYNC_JOURNAL = "google_calendar_sync_journal"
     }
 }

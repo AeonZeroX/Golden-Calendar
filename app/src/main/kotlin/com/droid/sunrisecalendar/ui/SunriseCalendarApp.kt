@@ -204,20 +204,21 @@ fun SunriseCalendarApp(
 
             // Single Sign-On (SSO) Prompt Dialog for Google, Microsoft, Facebook & Threads
             state.ssoPromptProvider?.let { ssoProvider ->
+                val activeSession = state.socialAuthSessions.firstOrNull { it.provider == ssoProvider && it.isConnected }
                 SsoSignOnDialog(
                     provider = ssoProvider,
+                    activeSession = activeSession,
                     onDismiss = { viewModel.openSsoPrompt(null) },
                     onConfirmSso = { provider, handle ->
-                        when (provider) {
-                            SsoProvider.GOOGLE -> viewModel.loginWithGoogleLoginApi(handle)
-                            SsoProvider.FACEBOOK -> viewModel.loginWithFacebookLoginApi(handle)
-                            SsoProvider.MICROSOFT -> viewModel.loginAndSyncMicrosoftAccount(handle)
-                            SsoProvider.THREADS -> viewModel.signInWithSso(provider, handle)
-                        }
+                        viewModel.authenticateSocialMediaAccount(provider, handle)
                         onRefreshSystemWidget()
                     },
                     onConfirmPasskeySso = { provider, handle ->
-                        viewModel.signInWithPasskey(provider, handle)
+                        viewModel.authenticateSocialMediaAccount(provider, handle, usePasskey = true)
+                        onRefreshSystemWidget()
+                    },
+                    onDisconnectSso = { provider ->
+                        viewModel.disconnectSocialMediaAccount(provider)
                         onRefreshSystemWidget()
                     },
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
@@ -401,6 +402,17 @@ fun SunriseCalendarApp(
                         viewModel.configurePostgresSync(url, key)
                     },
                     onSyncPostgresNow = onSyncPostgresNow,
+                    socialAuthSessions = state.socialAuthSessions,
+                    googleSyncJournal = state.googleSyncJournal,
+                    backendDatabaseHealth = state.backendDatabaseHealth,
+                    onAuthenticateSocialAccount = { provider, handle ->
+                        viewModel.authenticateSocialMediaAccount(provider, handle)
+                        onRefreshSystemWidget()
+                    },
+                    onDisconnectSocialAccount = { provider ->
+                        viewModel.disconnectSocialMediaAccount(provider)
+                        onRefreshSystemWidget()
+                    },
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin,
                     onTestStartingEventToast = {
                         val targetEvent = state.eventsForSelectedDate.firstOrNull()

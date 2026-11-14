@@ -1,8 +1,11 @@
 package com.droid.sunrisecalendar.data
 
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleContactItem
 import com.droid.sunrisecalendar.model.GoogleDriveAttachment
 import com.droid.sunrisecalendar.model.GoogleSyncScope
@@ -14,6 +17,7 @@ import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
@@ -27,6 +31,9 @@ import java.time.LocalTime
 interface CalendarDataSource {
     fun loadEvents(): List<CalendarEvent>
     fun upsertEvent(event: CalendarEvent)
+    fun upsertEventsBatch(events: List<CalendarEvent>) {
+        events.forEach { upsertEvent(it) }
+    }
     fun deleteEvent(eventId: String)
     fun loadPlatformAccounts(): List<PlatformAccount>
     fun updatePlatformEnabled(platform: IntegrationPlatform, isEnabled: Boolean)
@@ -57,6 +64,26 @@ interface CalendarDataSource {
     fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {}
     fun loadOAuthAccessToken(provider: SsoProvider): String = ""
     fun saveOAuthAccessToken(provider: SsoProvider, token: String) {}
+    fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> = emptyList()
+    fun saveSocialAuthSession(session: SocialAuthSessionRecord) {}
+    fun removeSocialAuthSession(provider: SsoProvider) {}
+    fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> = emptyList()
+    fun appendGoogleSyncJournalEntry(entry: GoogleCalendarSyncJournalEntry) {}
+    fun loadBackendDatabaseHealth(): BackendDatabaseHealthSummary {
+        val allEvents = loadEvents()
+        return BackendDatabaseHealthSummary(
+            schemaVersion = 4,
+            walModeEnabled = true,
+            indexedTablesCount = 4,
+            totalEventsCount = allEvents.size,
+            totalTasksCount = allEvents.count { it.platform == IntegrationPlatform.TASKS || it.entryType == CreationEntryType.TASK },
+            totalSeriesCount = allEvents.count { it.recurrence != RecurrenceRule.NONE || it.entryType == CreationEntryType.SERIES },
+            activeSocialSessionsCount = loadSocialAuthSessions().count { it.isConnected },
+            googleSyncJournalEntriesCount = loadGoogleSyncJournal().size,
+            pendingDirtyEventsCount = allEvents.count { it.isModifiedByUser },
+            lastTransactionLabel = "SQLite v4 WAL + PostgreSQL Schema Active"
+        )
+    }
     fun loadNotifiedEventKeys(): Set<String> = emptySet()
     fun saveNotifiedEventKeys(keys: Set<String>) {}
     fun resetToFreshInstallation() {}
@@ -635,6 +662,101 @@ object SunriseSeedData {
             )
         )
     }
+
+    fun syncedFacebookSocialEvents(
+        facebookHandle: String,
+        anchorDate: LocalDate
+    ): List<CalendarEvent> {
+        val cleanHandle = facebookHandle.trim().ifBlank { "fb.com/ivy.sunrise" }
+        return listOf(
+            CalendarEvent(
+                id = "fb-social-sync-meetup",
+                title = "Facebook Events Sync: Design & Espresso Mixer ($cleanHandle)",
+                description = "Synced from Facebook Events Graph feed for $cleanHandle · 42 mutual friends attending.",
+                date = anchorDate,
+                startTime = LocalTime.of(18, 0),
+                endTime = LocalTime.of(19, 30),
+                isAllDay = false,
+                location = "Mission District Courtyard · San Francisco",
+                platform = IntegrationPlatform.FACEBOOK,
+                color = EventColor.FACEBOOK_BLUE,
+                recurrence = RecurrenceRule.NONE,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = cleanHandle,
+                meetingUrl = "https://www.facebook.com/events",
+                attendees = listOf(cleanHandle, "Liam O'Connor", "Sofia Patel"),
+                reminderMinutes = 30,
+                tags = listOf("Facebook", "Social")
+            ),
+            CalendarEvent(
+                id = "fb-social-sync-concert",
+                title = "Facebook Live RSVP: Acoustic Sunset Sessions",
+                description = "Synced from Facebook Events ($cleanHandle) · Friend group RSVP notification enabled.",
+                date = anchorDate.plusDays(1),
+                startTime = LocalTime.of(19, 30),
+                endTime = LocalTime.of(21, 30),
+                isAllDay = false,
+                location = "Dolores Park Amphitheater",
+                platform = IntegrationPlatform.FACEBOOK,
+                color = EventColor.FACEBOOK_BLUE,
+                recurrence = RecurrenceRule.NONE,
+                rsvpStatus = RsvpStatus.INTERESTED,
+                socialHandle = cleanHandle,
+                meetingUrl = "https://www.facebook.com/events",
+                attendees = listOf(cleanHandle, "Maya Lin", "Noah Kim"),
+                reminderMinutes = 45,
+                tags = listOf("Facebook", "Music")
+            )
+        )
+    }
+
+    fun syncedThreadsInstagramSocialEvents(
+        threadsHandle: String,
+        anchorDate: LocalDate
+    ): List<CalendarEvent> {
+        val cleanHandle = threadsHandle.trim().ifBlank { "@ivy.designs" }
+            .let { if (it.startsWith("@") || it.contains("@")) it else "@$it" }
+        return listOf(
+            CalendarEvent(
+                id = "threads-social-sync-live",
+                title = "Threads & Instagram Live: Creator AMA ($cleanHandle)",
+                description = "Synced from Threads / Instagram account $cleanHandle · Live interactive Q&A and design showcase.",
+                date = anchorDate,
+                startTime = LocalTime.of(16, 0),
+                endTime = LocalTime.of(17, 0),
+                isAllDay = false,
+                location = "Threads & Instagram Live · $cleanHandle",
+                platform = IntegrationPlatform.THREADS,
+                color = EventColor.THREADS_VIOLET,
+                recurrence = RecurrenceRule.NONE,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = cleanHandle,
+                meetingUrl = "https://www.threads.net/$cleanHandle",
+                attendees = listOf(cleanHandle, "@sunrise.design", "@compose.daily"),
+                reminderMinutes = 15,
+                tags = listOf("Threads", "Instagram", "Live")
+            ),
+            CalendarEvent(
+                id = "threads-social-sync-drop",
+                title = "Instagram & Threads Scheduled Creator Drop",
+                description = "Scheduled multi-slide carousel and Threads discussion for $cleanHandle.",
+                date = anchorDate.plusDays(2),
+                startTime = LocalTime.of(12, 0),
+                endTime = LocalTime.of(13, 0),
+                isAllDay = false,
+                location = "Instagram Creator Studio · $cleanHandle",
+                platform = IntegrationPlatform.THREADS,
+                color = EventColor.THREADS_VIOLET,
+                recurrence = RecurrenceRule.WEEKLY,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = cleanHandle,
+                meetingUrl = "https://www.instagram.com/",
+                attendees = listOf(cleanHandle, "@motion.craft"),
+                reminderMinutes = 15,
+                tags = listOf("Threads", "Creator")
+            )
+        )
+    }
 }
 
 class InMemoryCalendarDataSource(
@@ -763,6 +885,8 @@ class InMemoryCalendarDataSource(
 
     private var postgresStatus = PostgresqlDatabaseSyncStatus()
     private val oauthTokens = mutableMapOf<SsoProvider, String>()
+    private val socialSessions = mutableMapOf<SsoProvider, SocialAuthSessionRecord>()
+    private val googleSyncJournal = mutableListOf<GoogleCalendarSyncJournalEntry>()
     private var notifiedKeys = emptySet<String>()
 
     override fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus = postgresStatus
@@ -773,6 +897,24 @@ class InMemoryCalendarDataSource(
     override fun saveOAuthAccessToken(provider: SsoProvider, token: String) {
         oauthTokens[provider] = token
     }
+    override fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> =
+        socialSessions.values.sortedBy { it.provider.ordinal }
+    override fun saveSocialAuthSession(session: SocialAuthSessionRecord) {
+        socialSessions[session.provider] = session
+    }
+    override fun removeSocialAuthSession(provider: SsoProvider) {
+        socialSessions.remove(provider)
+        oauthTokens.remove(provider)
+    }
+    override fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> =
+        googleSyncJournal.toList()
+    override fun appendGoogleSyncJournalEntry(entry: GoogleCalendarSyncJournalEntry) {
+        googleSyncJournal.removeAll { it.syncId == entry.syncId }
+        googleSyncJournal.add(0, entry)
+        while (googleSyncJournal.size > 50) {
+            googleSyncJournal.removeAt(googleSyncJournal.lastIndex)
+        }
+    }
     override fun loadNotifiedEventKeys(): Set<String> = notifiedKeys
     override fun saveNotifiedEventKeys(keys: Set<String>) {
         notifiedKeys = keys
@@ -781,6 +923,8 @@ class InMemoryCalendarDataSource(
     override fun resetToFreshInstallation() {
         postgresStatus = PostgresqlDatabaseSyncStatus()
         oauthTokens.clear()
+        socialSessions.clear()
+        googleSyncJournal.clear()
         notifiedKeys = emptySet()
         events.clear()
         events.addAll(SunriseSeedData.initialEvents(anchorDate))

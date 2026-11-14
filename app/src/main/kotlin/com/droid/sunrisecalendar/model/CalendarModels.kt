@@ -279,6 +279,43 @@ data class PostgresqlDatabaseSyncStatus(
     val lastSyncLabel: String = "PostgreSQL sync not configured · data is saved on-device (SQLite)"
 )
 
+data class SocialAuthSessionRecord(
+    val provider: SsoProvider,
+    val platform: IntegrationPlatform = provider.linkedPlatform,
+    val accountHandle: String,
+    val email: String,
+    val displayName: String,
+    val accessTokenPreview: String,
+    val scopes: List<String> = emptyList(),
+    val isConnected: Boolean = true,
+    val authModeLabel: String = "OAuth2 PKCE / Social Session",
+    val authenticatedAtLabel: String = "Authenticated · Active Session",
+    val syncedEventsCount: Int = 0
+)
+
+data class GoogleCalendarSyncJournalEntry(
+    val syncId: String,
+    val operation: String,
+    val eventId: String,
+    val eventTitle: String,
+    val googleCalendarAccount: String,
+    val syncChannel: String = "Google Calendar v3 + Android CalendarContract",
+    val timestampLabel: String = "Synced just now"
+)
+
+data class BackendDatabaseHealthSummary(
+    val schemaVersion: Int = 4,
+    val walModeEnabled: Boolean = true,
+    val indexedTablesCount: Int = 4,
+    val totalEventsCount: Int = 0,
+    val totalTasksCount: Int = 0,
+    val totalSeriesCount: Int = 0,
+    val activeSocialSessionsCount: Int = 0,
+    val googleSyncJournalEntriesCount: Int = 0,
+    val pendingDirtyEventsCount: Int = 0,
+    val lastTransactionLabel: String = "SQLite v4 WAL + PostgreSQL Schema Active"
+)
+
 data class ICalImportSummary(
     val lastImportedFileName: String = "None",
     val importedEventsCount: Int = 0,
