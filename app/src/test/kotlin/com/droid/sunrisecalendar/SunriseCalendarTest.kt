@@ -4,6 +4,9 @@ import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.ICalParserAndExporter
 import com.droid.sunrisecalendar.data.InMemoryCalendarDataSource
 import com.droid.sunrisecalendar.data.LiveWeatherService
+import com.droid.sunrisecalendar.data.OAuthClientRegistration
+import com.droid.sunrisecalendar.data.PostgresqlCloudSync
+import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
 import com.droid.sunrisecalendar.model.AppFontFamily
@@ -12,12 +15,16 @@ import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
+import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.EventAvailability
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.EventVisibility
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SeriesEndCondition
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.TimeZoneSyncOption
 import com.droid.sunrisecalendar.model.UiScalePreset
@@ -27,6 +34,7 @@ import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import java.io.File
 import java.nio.file.Files
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -569,5 +577,119 @@ class SunriseCalendarTest {
         assertEquals("Physical File .ics Imported Keynote", importedFromPhysical.first().title)
         assertTrue(viewModel.uiState.value.visibleEvents.any { it.title == "Physical File .ics Imported Keynote" })
         tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `real oauth pkce, tagging, google style series creation, starting alerts and postgresql sync reconciliation work`() {
+        val anchorDate = LocalDate.of(2026, 11, 12)
+        val repository = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate)
+        val viewModel = CalendarViewModel(repository, initialDate = anchorDate)
+
+        // 1. Real OAuth PKCE & real login page URLs for Google, Microsoft, Facebook & Threads
+        val googleReq = RealOAuthLoginService.buildAuthorizationRequest(
+            OAuthClientRegistration(
+                provider = SsoProvider.GOOGLE,
+                clientId = "real-google-client-id",
+                redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI
+            ),
+            loginHint = "alice@gmail.com"
+        )
+        assertTrue(googleReq.usesRealOAuth)
+        assertTrue(googleReq.authorizationUrl.startsWith("https://accounts.google.com/o/oauth2/v2/auth"))
+        assertTrue(googleReq.authorizationUrl.contains("code_challenge_method=S256"))
+        assertTrue(googleReq.authorizationUrl.contains("login_hint=alice%40gmail.com"))
+
+        val parsedCode = RealOAuthLoginService.parseAuthorizationRedirect(
+            "com.droid.sunrisecalendar:/oauth2redirect?code=auth_code_123&state=${googleReq.state}",
+            expectedState = googleReq.state
+        )
+        assertTrue(parsedCode.isSuccess)
+        assertEquals("auth_code_123", parsedCode.getOrThrow())
+
+        val csrfRejected = RealOAuthLoginService.parseAuthorizationRedirect(
+            "com.droid.sunrisecalendar:/oauth2redirect?code=auth_code_123&state=wrong-state",
+            expectedState = googleReq.state
+        )
+        assertTrue(csrfRejected.isFailure)
+
+        val fbFallbackReq = RealOAuthLoginService.buildAuthorizationRequest(
+            OAuthClientRegistration(
+                provider = SsoProvider.FACEBOOK,
+                clientId = "",
+                redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI
+            )
+        )
+        assertFalse(fbFallbackReq.usesRealOAuth)
+        assertEquals("https://www.facebook.com/login.php", fbFallbackReq.authorizationUrl)
+
+        // 2. Google Calendar-style Recurring Series Creation with specific days & max occurrences
+        val seriesEvent = CalendarEvent(
+            id = "",
+            title = "Team Design Critique Series",
+            description = "Recurring design review",
+            date = anchorDate,
+            startTime = LocalTime.of(10, 0),
+            endTime = LocalTime.of(11, 0),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            recurrence = RecurrenceRule.WEEKLY,
+            entryType = CreationEntryType.SERIES,
+            seriesInterval = 1,
+            seriesDaysOfWeek = listOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY),
+            seriesEndCondition = SeriesEndCondition.AFTER_OCCURRENCES,
+            seriesMaxOccurrences = 4,
+            tags = listOf("Design", "#Sync"),
+            customUserNotes = "Bring Figma links",
+            visibility = EventVisibility.PUBLIC,
+            availability = EventAvailability.BUSY,
+            reminderMinutes = 15
+        )
+        viewModel.saveEvent(seriesEvent)
+        val savedSeries = repository.rawEvents.value.first { it.title == "Team Design Critique Series" }
+        assertEquals(listOf("#design", "#sync"), savedSeries.tags)
+        assertEquals(CreationEntryType.SERIES, savedSeries.entryType)
+
+        val expandedOccurrences = CalendarDateUtils.expandEventOccurrences(
+            savedSeries,
+            rangeStart = anchorDate,
+            rangeEnd = anchorDate.plusWeeks(4)
+        )
+        assertEquals(4, expandedOccurrences.size)
+        assertTrue(expandedOccurrences.all { it.date.dayOfWeek == DayOfWeek.MONDAY || it.date.dayOfWeek == DayOfWeek.THURSDAY })
+
+        // 3. Tagging, user modifications & tag search
+        viewModel.updateEventTagsAndNotes(savedSeries.id, listOf("#design", "#priority"), "Updated private note")
+        val updatedSeries = repository.rawEvents.value.first { it.id == savedSeries.id }
+        assertTrue(updatedSeries.isModifiedByUser)
+        assertEquals("Updated private note", updatedSeries.customUserNotes)
+        assertTrue(updatedSeries.tags.contains("#priority"))
+
+        viewModel.searchByTag("#priority")
+        assertTrue(viewModel.uiState.value.isSearchActive)
+        assertTrue(viewModel.uiState.value.visibleEvents.any { it.id.startsWith(savedSeries.id) })
+        viewModel.toggleSearchActive()
+
+        // 4. Starting-Event Notification Engine & deduplication
+        val dueAlerts = repository.consumeDueStartingAlerts(anchorDate, LocalTime.of(9, 50))
+        assertTrue(dueAlerts.any { it.eventId == savedSeries.id && it.minutesUntilStart == 10L })
+        val duplicateAlerts = repository.consumeDueStartingAlerts(anchorDate, LocalTime.of(9, 51))
+        assertFalse(duplicateAlerts.any { it.eventId == savedSeries.id })
+
+        // 5. PostgreSQL Cloud Sync user-edit conflict preservation
+        val incomingCloudOverwrite = updatedSeries.copy(
+            title = "Cloud Overwrite Attempt",
+            customUserNotes = "",
+            isModifiedByUser = false,
+            tags = listOf("#cloud")
+        )
+        val reconciled = PostgresqlCloudSync.reconcileCloudSyncWithLocal(
+            existingLocalEvents = listOf(updatedSeries),
+            incomingCloudEvents = listOf(incomingCloudOverwrite)
+        )
+        val reconciledSeries = reconciled.first { it.id == updatedSeries.id }
+        assertEquals("Team Design Critique Series", reconciledSeries.title)
+        assertEquals("Updated private note", reconciledSeries.customUserNotes)
+        assertTrue(reconciledSeries.tags.contains("#priority"))
+        assertTrue(reconciledSeries.tags.contains("#cloud"))
     }
 }

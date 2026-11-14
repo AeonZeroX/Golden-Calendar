@@ -21,6 +21,10 @@ import com.droid.sunrisecalendar.model.OAuthApiLoginSession
 import com.droid.sunrisecalendar.model.OnboardingStep
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.data.OAuthAccountProfile
+import com.droid.sunrisecalendar.data.OAuthTokenResult
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
@@ -79,7 +83,11 @@ data class CalendarUiState(
     val appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
     val lastSyncStatus: String = "Connected · Google, Microsoft, Facebook & Threads/Instagram active",
     val widgetShowWeather: Boolean = true,
-    val widgetShowSocialBadges: Boolean = true
+    val widgetShowSocialBadges: Boolean = true,
+    val knownTags: List<String> = CalendarRepository.DEFAULT_TAG_SUGGESTIONS,
+    val postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
+    val isPostgresSyncInProgress: Boolean = false,
+    val editorEntryType: CreationEntryType = CreationEntryType.EVENT
 )
 
 class CalendarViewModel(
@@ -804,18 +812,25 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
-    fun openCreateEvent(defaultDate: LocalDate = _uiState.value.selectedDate) {
+    fun openCreateEvent(
+        defaultDate: LocalDate = _uiState.value.selectedDate,
+        entryType: CreationEntryType = CreationEntryType.EVENT
+    ) {
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
             selectedDate = defaultDate,
             isEventEditorOpen = true,
-            inspectingEvent = null
+            inspectingEvent = null,
+            editorEntryType = entryType
         )
     }
 
     fun openEditEvent(event: CalendarEvent) {
+        // Editing an occurrence of a series edits the whole series (base event), like "All events" in Google Calendar.
+        val baseEvent = repository.rawEvents.value.firstOrNull { it.id == event.id.substringBefore("_") } ?: event
         _uiState.value = _uiState.value.copy(
-            editingEvent = event,
+            editingEvent = baseEvent,
+            editorEntryType = baseEvent.entryType,
             isEventEditorOpen = true,
             inspectingEvent = null
         )
@@ -837,14 +852,95 @@ class CalendarViewModel(
     }
 
     fun saveEvent(event: CalendarEvent) {
-        repository.saveEvent(event)
+        val isEdit = event.id.isNotBlank()
+        val normalized = event.copy(
+            tags = event.tags.map { CalendarRepository.normalizeTag(it) }.filter { it.length > 1 }.distinct(),
+            isModifiedByUser = event.isModifiedByUser || isEdit
+        )
+        val saved = repository.saveEvent(normalized)
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
             isEventEditorOpen = false,
-            inspectingEvent = null
+            inspectingEvent = null,
+            lastSyncStatus = "${if (isEdit) "Updated" else "Created"} ${saved.entryType.label.lowercase()} \"${saved.title}\""
         )
         recomputeState()
         onWidgetChanged()
+    }
+
+    fun updateEventTagsAndNotes(eventId: String, tags: List<String>, customNotes: String) {
+        val updated = repository.updateEventTagsAndNotes(eventId, tags, customNotes)
+        val inspecting = _uiState.value.inspectingEvent
+        _uiState.value = _uiState.value.copy(
+            inspectingEvent = if (updated != null && inspecting != null) {
+                inspecting.copy(tags = updated.tags, customUserNotes = updated.customUserNotes, isModifiedByUser = true)
+            } else {
+                inspecting
+            },
+            lastSyncStatus = "Saved tags & notes${updated?.let { " for \"${it.title}\"" }.orEmpty()}"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun searchByTag(tag: String) {
+        _uiState.value = _uiState.value.copy(
+            isSearchActive = true,
+            searchQuery = CalendarRepository.normalizeTag(tag),
+            inspectingEvent = null
+        )
+        recomputeState()
+    }
+
+    /** Completes a real provider login after the OAuth redirect + token exchange succeeded. */
+    fun completeRealOAuthLogin(provider: SsoProvider, profile: OAuthAccountProfile, token: OAuthTokenResult) {
+        val updatedProfile = repository.completeRealOAuthLogin(provider, profile, token)
+        val handle = profile.email.ifBlank { profile.displayName }
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            ssoPromptProvider = null,
+            loginPromptPlatform = null,
+            activeOAuthSession = OAuthApiLoginSession(
+                providerName = provider.providerName,
+                apiEndpoint = provider.oauthAuthorizeUrl,
+                clientId = "",
+                accessTokenPreview = token.accessToken.take(6) + "…",
+                grantedScopes = com.droid.sunrisecalendar.data.RealOAuthLoginService.scopesFor(provider),
+                authenticatedAccount = handle,
+                realLoginPageUrl = provider.realLoginPageUrl,
+                passwordVerified = true
+            ),
+            lastSyncStatus = "Signed in to ${provider.providerName} as $handle (verified by ${provider.providerName})"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun reportStatus(message: String) {
+        _uiState.value = _uiState.value.copy(lastSyncStatus = message, ssoPromptProvider = null, loginPromptPlatform = null)
+    }
+
+    /** Re-reads repository state after background work (cloud / PostgreSQL sync). */
+    fun refreshFromRepository(statusMessage: String? = null) {
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            lastSyncStatus = statusMessage ?: _uiState.value.lastSyncStatus
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun configurePostgresSync(restBaseUrl: String, apiKey: String) {
+        val status = repository.configurePostgresSync(restBaseUrl, apiKey)
+        _uiState.value = _uiState.value.copy(postgresSyncStatus = status, lastSyncStatus = status.lastSyncLabel)
+    }
+
+    fun setPostgresSyncInProgress(inProgress: Boolean) {
+        _uiState.value = _uiState.value.copy(isPostgresSyncInProgress = inProgress)
     }
 
     fun deleteEvent(eventId: String) {
@@ -906,7 +1002,9 @@ class CalendarViewModel(
                 if (query.isEmpty()) {
                     true
                 } else {
-                    event.title.contains(query, ignoreCase = true) ||
+                    event.tags.any { it.contains(query, ignoreCase = true) } ||
+                        event.customUserNotes.contains(query, ignoreCase = true) ||
+                        event.title.contains(query, ignoreCase = true) ||
                         event.description.contains(query, ignoreCase = true) ||
                         event.location.contains(query, ignoreCase = true) ||
                         event.socialHandle.contains(query, ignoreCase = true) ||
@@ -947,6 +1045,8 @@ class CalendarViewModel(
             twoFactorAuthState = repository.loadTwoFactorAuthState(),
             passkeyCredentials = repository.loadPasskeyCredentials(),
             icalImportSummary = repository.loadICalImportSummary(),
+            knownTags = repository.allKnownTags(),
+            postgresSyncStatus = repository.loadPostgresSyncStatus(),
             platformAccounts = accounts,
             selectedDateWeather = LiveWeatherService.fetchLiveWeather(
                 date = selected,

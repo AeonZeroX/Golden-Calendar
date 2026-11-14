@@ -9,6 +9,12 @@ import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.EventAvailability
+import com.droid.sunrisecalendar.model.EventVisibility
+import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SeriesEndCondition
+import com.droid.sunrisecalendar.model.TaskPriority
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
@@ -27,6 +33,7 @@ import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
 import com.droid.sunrisecalendar.model.WidgetViewMode
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import org.json.JSONArray
@@ -99,7 +106,21 @@ class SqliteCalendarDataSource(
                 reminder_minutes INTEGER NOT NULL,
                 is_completed INTEGER NOT NULL,
                 drive_attachments_csv TEXT NOT NULL DEFAULT '',
-                google_task_list TEXT NOT NULL DEFAULT 'My Tasks'
+                google_task_list TEXT NOT NULL DEFAULT 'My Tasks',
+                tags_csv TEXT NOT NULL DEFAULT '',
+                custom_user_notes TEXT NOT NULL DEFAULT '',
+                is_modified_by_user INTEGER NOT NULL DEFAULT 0,
+                entry_type TEXT NOT NULL DEFAULT 'EVENT',
+                series_interval INTEGER NOT NULL DEFAULT 1,
+                series_days_csv TEXT NOT NULL DEFAULT '',
+                series_end_condition TEXT NOT NULL DEFAULT 'NEVER',
+                series_end_date_iso TEXT NOT NULL DEFAULT '',
+                series_max_occurrences INTEGER NOT NULL DEFAULT 12,
+                visibility TEXT NOT NULL DEFAULT 'DEFAULT',
+                availability TEXT NOT NULL DEFAULT 'BUSY',
+                task_priority TEXT NOT NULL DEFAULT 'NORMAL',
+                ical_uid TEXT NOT NULL DEFAULT '',
+                time_zone_id TEXT NOT NULL DEFAULT 'America/Los_Angeles'
             )
             """.trimIndent()
         )
@@ -124,9 +145,18 @@ class SqliteCalendarDataSource(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
+            onCreate(db)
+            return
+        }
+        if (oldVersion < 3) {
+            // Non-destructive migration: keep every existing event and add the v1.6.0 columns.
+            V3_EVENT_COLUMNS.forEach { (column, definition) ->
+                runCatching { db.execSQL("ALTER TABLE $TABLE_EVENTS ADD COLUMN $column $definition") }
+            }
+        }
     }
 
     override fun loadEvents(): List<CalendarEvent> =
@@ -495,6 +525,46 @@ class SqliteCalendarDataSource(
             .commit()
     }
 
+    override fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus {
+        val url = prefs.getString(KEY_PG_REST_URL, "") ?: ""
+        val key = prefs.getString(KEY_PG_API_KEY, "") ?: ""
+        return PostgresqlDatabaseSyncStatus(
+            restBaseUrl = url,
+            apiKey = key,
+            isConfigured = url.isNotBlank(),
+            lastSyncSucceeded = prefs.getBoolean(KEY_PG_LAST_OK, false),
+            pushedRecordsCount = prefs.getInt(KEY_PG_PUSHED, 0),
+            pulledRecordsCount = prefs.getInt(KEY_PG_PULLED, 0),
+            lastSyncLabel = prefs.getString(KEY_PG_LABEL, null)
+                ?: if (url.isBlank()) "PostgreSQL sync not configured · data is saved on-device (SQLite)" else "PostgreSQL sync configured · waiting for first sync"
+        )
+    }
+
+    override fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {
+        prefs.edit()
+            .putString(KEY_PG_REST_URL, status.restBaseUrl)
+            .putString(KEY_PG_API_KEY, status.apiKey)
+            .putBoolean(KEY_PG_LAST_OK, status.lastSyncSucceeded)
+            .putInt(KEY_PG_PUSHED, status.pushedRecordsCount)
+            .putInt(KEY_PG_PULLED, status.pulledRecordsCount)
+            .putString(KEY_PG_LABEL, status.lastSyncLabel)
+            .commit()
+    }
+
+    override fun loadOAuthAccessToken(provider: SsoProvider): String =
+        prefs.getString("oauth_token_${provider.name}", "") ?: ""
+
+    override fun saveOAuthAccessToken(provider: SsoProvider, token: String) {
+        prefs.edit().putString("oauth_token_${provider.name}", token).commit()
+    }
+
+    override fun loadNotifiedEventKeys(): Set<String> =
+        prefs.getStringSet(KEY_NOTIFIED_KEYS, emptySet())?.toSet() ?: emptySet()
+
+    override fun saveNotifiedEventKeys(keys: Set<String>) {
+        prefs.edit().putStringSet(KEY_NOTIFIED_KEYS, keys.toList().takeLast(300).toSet()).commit()
+    }
+
     override fun loadGoogleSyncSummary(): GoogleSyncSummary {
         val email = prefs.getString(KEY_GOOGLE_SYNC_EMAIL, "ivy.chen@gmail.com") ?: "ivy.chen@gmail.com"
         val loggedIn = prefs.getBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, false)
@@ -588,13 +658,44 @@ class SqliteCalendarDataSource(
                         reminderMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("reminder_minutes")),
                         isCompleted = cursor.getInt(cursor.getColumnIndexOrThrow("is_completed")) == 1,
                         driveAttachments = if (driveRaw.isBlank()) emptyList() else driveRaw.split("|"),
-                        googleTaskListName = taskListName.ifBlank { "My Tasks" }
+                        googleTaskListName = taskListName.ifBlank { "My Tasks" },
+                        tags = cursor.optString("tags_csv").splitCsv(),
+                        customUserNotes = cursor.optString("custom_user_notes"),
+                        isModifiedByUser = cursor.optInt("is_modified_by_user") == 1,
+                        entryType = enumOr(cursor.optString("entry_type"), CreationEntryType.EVENT),
+                        seriesInterval = cursor.optInt("series_interval", 1).coerceAtLeast(1),
+                        seriesDaysOfWeek = cursor.optString("series_days_csv").splitCsv()
+                            .mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() },
+                        seriesEndCondition = enumOr(cursor.optString("series_end_condition"), SeriesEndCondition.NEVER),
+                        seriesEndDateIso = cursor.optString("series_end_date_iso"),
+                        seriesMaxOccurrences = cursor.optInt("series_max_occurrences", 12),
+                        visibility = enumOr(cursor.optString("visibility"), EventVisibility.DEFAULT),
+                        availability = enumOr(cursor.optString("availability"), EventAvailability.BUSY),
+                        taskPriority = enumOr(cursor.optString("task_priority"), TaskPriority.NORMAL),
+                        icalUid = cursor.optString("ical_uid"),
+                        timeZoneId = cursor.optString("time_zone_id").ifBlank { "America/Los_Angeles" }
                     )
                 )
             }
         }
         return result
     }
+
+    private fun android.database.Cursor.optString(column: String, default: String = ""): String {
+        val idx = getColumnIndex(column)
+        return if (idx >= 0) getString(idx) ?: default else default
+    }
+
+    private fun android.database.Cursor.optInt(column: String, default: Int = 0): Int {
+        val idx = getColumnIndex(column)
+        return if (idx >= 0) getInt(idx) else default
+    }
+
+    private fun String.splitCsv(): List<String> =
+        if (isBlank()) emptyList() else split("|").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private inline fun <reified T : Enum<T>> enumOr(raw: String, default: T): T =
+        runCatching { enumValueOf<T>(raw) }.getOrDefault(default)
 
     private fun loadPlatformsFromSqlite(): List<PlatformAccount> {
         val result = mutableListOf<PlatformAccount>()
@@ -657,7 +758,20 @@ class SqliteCalendarDataSource(
                     reminderMinutes = obj.optInt("reminder_minutes", 15),
                     isCompleted = obj.optBoolean("is_completed", false),
                     driveAttachments = if (driveCsv.isBlank()) emptyList() else driveCsv.split("|"),
-                    googleTaskListName = obj.optString("google_task_list", "My Tasks").ifBlank { "My Tasks" }
+                    googleTaskListName = obj.optString("google_task_list", "My Tasks").ifBlank { "My Tasks" },
+                    tags = obj.optString("tags_csv", "").splitCsv(),
+                    customUserNotes = obj.optString("custom_user_notes", ""),
+                    isModifiedByUser = obj.optBoolean("is_modified_by_user", false),
+                    entryType = enumOr(obj.optString("entry_type", ""), CreationEntryType.EVENT),
+                    seriesInterval = obj.optInt("series_interval", 1).coerceAtLeast(1),
+                    seriesDaysOfWeek = obj.optString("series_days_csv", "").splitCsv()
+                        .mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() },
+                    seriesEndCondition = enumOr(obj.optString("series_end_condition", ""), SeriesEndCondition.NEVER),
+                    seriesEndDateIso = obj.optString("series_end_date_iso", ""),
+                    seriesMaxOccurrences = obj.optInt("series_max_occurrences", 12),
+                    visibility = enumOr(obj.optString("visibility", ""), EventVisibility.DEFAULT),
+                    availability = enumOr(obj.optString("availability", ""), EventAvailability.BUSY),
+                    taskPriority = enumOr(obj.optString("task_priority", ""), TaskPriority.NORMAL)
                 )
             )
         }
@@ -687,6 +801,18 @@ class SqliteCalendarDataSource(
                 put("is_completed", ev.isCompleted)
                 put("drive_attachments_csv", ev.driveAttachments.joinToString("|"))
                 put("google_task_list", ev.googleTaskListName)
+                put("tags_csv", ev.tags.joinToString("|"))
+                put("custom_user_notes", ev.customUserNotes)
+                put("is_modified_by_user", ev.isModifiedByUser)
+                put("entry_type", ev.entryType.name)
+                put("series_interval", ev.seriesInterval)
+                put("series_days_csv", ev.seriesDaysOfWeek.joinToString("|") { it.name })
+                put("series_end_condition", ev.seriesEndCondition.name)
+                put("series_end_date_iso", ev.seriesEndDateIso)
+                put("series_max_occurrences", ev.seriesMaxOccurrences)
+                put("visibility", ev.visibility.name)
+                put("availability", ev.availability.name)
+                put("task_priority", ev.taskPriority.name)
             }
             arr.put(obj)
         }
@@ -753,6 +879,20 @@ class SqliteCalendarDataSource(
             put("is_completed", if (isCompleted) 1 else 0)
             put("drive_attachments_csv", driveAttachments.joinToString("|"))
             put("google_task_list", googleTaskListName)
+            put("tags_csv", tags.joinToString("|"))
+            put("custom_user_notes", customUserNotes)
+            put("is_modified_by_user", if (isModifiedByUser) 1 else 0)
+            put("entry_type", entryType.name)
+            put("series_interval", seriesInterval)
+            put("series_days_csv", seriesDaysOfWeek.joinToString("|") { it.name })
+            put("series_end_condition", seriesEndCondition.name)
+            put("series_end_date_iso", seriesEndDateIso)
+            put("series_max_occurrences", seriesMaxOccurrences)
+            put("visibility", visibility.name)
+            put("availability", availability.name)
+            put("task_priority", taskPriority.name)
+            put("ical_uid", icalUid)
+            put("time_zone_id", timeZoneId)
         }
 
     private fun PlatformAccount.toContentValues(): ContentValues =
@@ -766,7 +906,30 @@ class SqliteCalendarDataSource(
 
     companion object {
         const val DATABASE_NAME = "sunrise_calendar.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
+        private val V3_EVENT_COLUMNS = listOf(
+            "tags_csv" to "TEXT NOT NULL DEFAULT ''",
+            "custom_user_notes" to "TEXT NOT NULL DEFAULT ''",
+            "is_modified_by_user" to "INTEGER NOT NULL DEFAULT 0",
+            "entry_type" to "TEXT NOT NULL DEFAULT 'EVENT'",
+            "series_interval" to "INTEGER NOT NULL DEFAULT 1",
+            "series_days_csv" to "TEXT NOT NULL DEFAULT ''",
+            "series_end_condition" to "TEXT NOT NULL DEFAULT 'NEVER'",
+            "series_end_date_iso" to "TEXT NOT NULL DEFAULT ''",
+            "series_max_occurrences" to "INTEGER NOT NULL DEFAULT 12",
+            "visibility" to "TEXT NOT NULL DEFAULT 'DEFAULT'",
+            "availability" to "TEXT NOT NULL DEFAULT 'BUSY'",
+            "task_priority" to "TEXT NOT NULL DEFAULT 'NORMAL'",
+            "ical_uid" to "TEXT NOT NULL DEFAULT ''",
+            "time_zone_id" to "TEXT NOT NULL DEFAULT 'America/Los_Angeles'"
+        )
+        private const val KEY_PG_REST_URL = "pg_rest_url"
+        private const val KEY_PG_API_KEY = "pg_api_key"
+        private const val KEY_PG_LAST_OK = "pg_last_ok"
+        private const val KEY_PG_PUSHED = "pg_pushed"
+        private const val KEY_PG_PULLED = "pg_pulled"
+        private const val KEY_PG_LABEL = "pg_label"
+        private const val KEY_NOTIFIED_KEYS = "notified_event_keys"
         const val PREFS_FALLBACK_NAME = "sunrise_calendar_fallback_store"
         private const val KEY_INSTALL_TIMESTAMP = "package_install_timestamp"
         private const val KEY_EVENTS_JSON = "events_json"

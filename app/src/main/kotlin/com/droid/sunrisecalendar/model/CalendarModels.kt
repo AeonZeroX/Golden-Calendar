@@ -215,10 +215,69 @@ data class OAuthApiLoginSession(
     val accessTokenPreview: String,
     val grantedScopes: List<String>,
     val authenticatedAccount: String,
-    val usedPasskey: Boolean = false
+    val usedPasskey: Boolean = false,
+    val realLoginPageUrl: String = apiEndpoint,
+    val passwordVerified: Boolean = false,
+    val credentialHashPreview: String = ""
 ) {
     val accountIdentifier: String get() = authenticatedAccount
+    val authenticatedUsername: String get() = authenticatedAccount
 }
+
+enum class CreationEntryType(val label: String, val subtitle: String) {
+    EVENT("Event", "Full Google Calendar-style event with guests, conferencing, tags & reminders"),
+    TASK("Task", "Checkable Google Calendar Task with task list, due time, priority & tags"),
+    SERIES("Recurring Series", "Multi-occurrence series with custom repeat interval, days of week & series end")
+}
+
+enum class SeriesEndCondition(val label: String) {
+    NEVER("Never ends"),
+    ON_DATE("Ends on specific date"),
+    AFTER_OCCURRENCES("Ends after N occurrences")
+}
+
+enum class EventVisibility(val label: String) {
+    DEFAULT("Default Visibility"),
+    PUBLIC("Public"),
+    PRIVATE("Private")
+}
+
+enum class EventAvailability(val label: String) {
+    BUSY("Busy"),
+    FREE("Free / Available")
+}
+
+enum class TaskPriority(val label: String) {
+    HIGH("High Priority"),
+    NORMAL("Normal"),
+    LOW("Low Priority")
+}
+
+data class StartingEventNotificationAlert(
+    val eventId: String,
+    val eventTitle: String,
+    val platform: IntegrationPlatform,
+    val startTimeLabel: String,
+    val minutesUntilStart: Long,
+    val toastMessage: String,
+    val tags: List<String> = emptyList()
+)
+
+/**
+ * Configuration + status for syncing on-device state to a PostgreSQL server
+ * (via a PostgREST-compatible HTTP API such as Supabase or a self-hosted PostgREST).
+ * On the device itself, state is persisted in SQLite, the storage engine Android ships with.
+ */
+data class PostgresqlDatabaseSyncStatus(
+    val restBaseUrl: String = "",
+    val apiKey: String = "",
+    val isConfigured: Boolean = false,
+    val lastSyncSucceeded: Boolean = false,
+    val pushedRecordsCount: Int = 0,
+    val pulledRecordsCount: Int = 0,
+    val localPersistedEventsCount: Int = 0,
+    val lastSyncLabel: String = "PostgreSQL sync not configured · data is saved on-device (SQLite)"
+)
 
 data class ICalImportSummary(
     val lastImportedFileName: String = "None",
@@ -279,7 +338,9 @@ enum class SsoProvider(
     val defaultAccountHandle: String,
     val defaultEmail: String,
     val brandColorHex: Long,
-    val linkedPlatform: IntegrationPlatform
+    val linkedPlatform: IntegrationPlatform,
+    val realLoginPageUrl: String,
+    val oauthAuthorizeUrl: String
 ) {
     GOOGLE(
         providerName = "Google",
@@ -287,7 +348,9 @@ enum class SsoProvider(
         defaultAccountHandle = "ivy.chen@gmail.com",
         defaultEmail = "ivy.chen@gmail.com",
         brandColorHex = 0xFF4285F4,
-        linkedPlatform = IntegrationPlatform.GOOGLE_CALENDAR
+        linkedPlatform = IntegrationPlatform.GOOGLE_CALENDAR,
+        realLoginPageUrl = "https://accounts.google.com/ServiceLogin?service=cl&continue=https://calendar.google.com",
+        oauthAuthorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth"
     ),
     MICROSOFT(
         providerName = "Microsoft",
@@ -295,7 +358,9 @@ enum class SsoProvider(
         defaultAccountHandle = "ivy.chen@outlook.com",
         defaultEmail = "ivy.chen@outlook.com",
         brandColorHex = 0xFF0078D4,
-        linkedPlatform = IntegrationPlatform.MICROSOFT
+        linkedPlatform = IntegrationPlatform.MICROSOFT,
+        realLoginPageUrl = "https://login.live.com/login.srf",
+        oauthAuthorizeUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
     ),
     FACEBOOK(
         providerName = "Facebook",
@@ -303,7 +368,9 @@ enum class SsoProvider(
         defaultAccountHandle = "fb.com/ivy.sunrise",
         defaultEmail = "ivy.facebook@sunrise.app",
         brandColorHex = 0xFF1877F2,
-        linkedPlatform = IntegrationPlatform.FACEBOOK
+        linkedPlatform = IntegrationPlatform.FACEBOOK,
+        realLoginPageUrl = "https://www.facebook.com/login.php",
+        oauthAuthorizeUrl = "https://www.facebook.com/v19.0/dialog/oauth"
     ),
     THREADS(
         providerName = "Threads / Instagram",
@@ -311,7 +378,9 @@ enum class SsoProvider(
         defaultAccountHandle = "@ivy.designs",
         defaultEmail = "ivy.threads@sunrise.app",
         brandColorHex = 0xFF7C4DFF,
-        linkedPlatform = IntegrationPlatform.THREADS
+        linkedPlatform = IntegrationPlatform.THREADS,
+        realLoginPageUrl = "https://www.threads.net/login",
+        oauthAuthorizeUrl = "https://www.instagram.com/accounts/login/"
     )
 }
 
@@ -365,7 +434,8 @@ enum class IntegrationPlatform(
     val inputLabel: String,
     val badgeLabel: String,
     val brandColorHex: Long,
-    val defaultAccount: String
+    val defaultAccount: String,
+    val realLoginPageUrl: String
 ) {
     GOOGLE_CALENDAR(
         displayName = "Google Calendar",
@@ -375,7 +445,8 @@ enum class IntegrationPlatform(
         inputLabel = "Google Email Address",
         badgeLabel = "GCal",
         brandColorHex = 0xFF4285F4,
-        defaultAccount = "ivy.chen@gmail.com"
+        defaultAccount = "ivy.chen@gmail.com",
+        realLoginPageUrl = "https://accounts.google.com/ServiceLogin?service=cl&continue=https://calendar.google.com"
     ),
     MICROSOFT(
         displayName = "Microsoft Outlook & 365",
@@ -385,7 +456,8 @@ enum class IntegrationPlatform(
         inputLabel = "Microsoft / Outlook Email",
         badgeLabel = "Outlook",
         brandColorHex = 0xFF0078D4,
-        defaultAccount = "ivy.chen@outlook.com"
+        defaultAccount = "ivy.chen@outlook.com",
+        realLoginPageUrl = "https://login.live.com/login.srf"
     ),
     FACEBOOK(
         displayName = "Facebook Events",
@@ -395,7 +467,8 @@ enum class IntegrationPlatform(
         inputLabel = "Facebook Profile or Email",
         badgeLabel = "Facebook",
         brandColorHex = 0xFF1877F2,
-        defaultAccount = "fb.com/ivy.sunrise"
+        defaultAccount = "fb.com/ivy.sunrise",
+        realLoginPageUrl = "https://www.facebook.com/login.php"
     ),
     THREADS(
         displayName = "Threads & Instagram",
@@ -405,7 +478,8 @@ enum class IntegrationPlatform(
         inputLabel = "Threads / Instagram @handle",
         badgeLabel = "Threads",
         brandColorHex = 0xFF7C4DFF,
-        defaultAccount = "@ivy.designs"
+        defaultAccount = "@ivy.designs",
+        realLoginPageUrl = "https://www.threads.net/login"
     ),
     BIRTHDAYS(
         displayName = "Birthdays & Celebrations",
@@ -415,7 +489,8 @@ enum class IntegrationPlatform(
         inputLabel = "Contacts / Social Group Name",
         badgeLabel = "Birthday",
         brandColorHex = 0xFFFF5A36,
-        defaultAccount = "Synced Contacts & Friends"
+        defaultAccount = "Synced Contacts & Friends",
+        realLoginPageUrl = "https://contacts.google.com/"
     ),
     TASKS(
         displayName = "Google Calendar Tasks",
@@ -425,7 +500,8 @@ enum class IntegrationPlatform(
         inputLabel = "Google Tasks Account",
         badgeLabel = "Task",
         brandColorHex = 0xFF00BFA5,
-        defaultAccount = "ivy.chen@gmail.com (Google Tasks)"
+        defaultAccount = "ivy.chen@gmail.com (Google Tasks)",
+        realLoginPageUrl = "https://tasks.google.com/"
     )
 }
 
@@ -445,6 +521,8 @@ enum class RecurrenceRule(val label: String) {
     NONE("Does not repeat"),
     DAILY("Every day"),
     WEEKLY("Every week"),
+    BIWEEKLY("Every 2 weeks"),
+    WEEKDAYS("Every weekday (Mon–Fri)"),
     MONTHLY("Every month"),
     YEARLY("Every year")
 }
@@ -511,7 +589,23 @@ data class CalendarEvent(
     val driveAttachments: List<String> = emptyList(),
     val googleTaskListName: String = "My Tasks",
     val icalUid: String = "",
-    val timeZoneId: String = "America/Los_Angeles"
+    val timeZoneId: String = "America/Los_Angeles",
+    val tags: List<String> = emptyList(),
+    val customUserNotes: String = "",
+    val isModifiedByUser: Boolean = false,
+    val entryType: CreationEntryType = when {
+        platform == IntegrationPlatform.TASKS -> CreationEntryType.TASK
+        recurrence != RecurrenceRule.NONE -> CreationEntryType.SERIES
+        else -> CreationEntryType.EVENT
+    },
+    val seriesInterval: Int = 1,
+    val seriesDaysOfWeek: List<DayOfWeek> = emptyList(),
+    val seriesEndCondition: SeriesEndCondition = SeriesEndCondition.NEVER,
+    val seriesEndDateIso: String = "",
+    val seriesMaxOccurrences: Int = 12,
+    val visibility: EventVisibility = EventVisibility.DEFAULT,
+    val availability: EventAvailability = EventAvailability.BUSY,
+    val taskPriority: TaskPriority = TaskPriority.NORMAL
 )
 
 object CalendarDateUtils {
@@ -598,19 +692,69 @@ object CalendarDateUtils {
             }
         }
 
+        val interval = event.seriesInterval.coerceAtLeast(1).toLong()
+        val seriesEndDate = if (event.seriesEndCondition == SeriesEndCondition.ON_DATE && event.seriesEndDateIso.isNotBlank()) {
+            runCatching { LocalDate.parse(event.seriesEndDateIso.trim()) }.getOrNull()
+        } else {
+            null
+        }
+        val maxOccurrences = if (event.seriesEndCondition == SeriesEndCondition.AFTER_OCCURRENCES) {
+            event.seriesMaxOccurrences.coerceIn(1, 400)
+        } else {
+            400
+        }
+
         val occurrences = mutableListOf<CalendarEvent>()
+        var generatedTotal = 0
+
+        if (
+            (event.recurrence == RecurrenceRule.WEEKLY || event.recurrence == RecurrenceRule.BIWEEKLY) &&
+            event.seriesDaysOfWeek.isNotEmpty()
+        ) {
+            val stepWeeks = if (event.recurrence == RecurrenceRule.BIWEEKLY) 2L * interval else 1L * interval
+            var weekStart = event.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            var safetyWeeks = 0
+            val sortedDays = event.seriesDaysOfWeek.distinct().sortedBy { it.value }
+            while (!weekStart.isAfter(rangeEnd) && safetyWeeks < 200 && generatedTotal < maxOccurrences) {
+                for (dow in sortedDays) {
+                    val candidate = weekStart.with(TemporalAdjusters.nextOrSame(dow))
+                    if (candidate.isBefore(event.date)) continue
+                    if (seriesEndDate != null && candidate.isAfter(seriesEndDate)) return occurrences
+                    if (generatedTotal >= maxOccurrences) return occurrences
+                    generatedTotal++
+                    if (!candidate.isBefore(rangeStart) && !candidate.isAfter(rangeEnd)) {
+                        val instanceId = if (candidate == event.date) event.id else "${event.id}_${candidate}"
+                        occurrences.add(event.copy(id = instanceId, date = candidate))
+                    }
+                }
+                weekStart = weekStart.plusWeeks(stepWeeks)
+                safetyWeeks++
+            }
+            return occurrences
+        }
+
         var cursor = event.date
         var safetyCounter = 0
-        while (!cursor.isAfter(rangeEnd) && safetyCounter < 400) {
-            if (!cursor.isBefore(rangeStart)) {
-                val instanceId = if (cursor == event.date) event.id else "${event.id}_${cursor}"
-                occurrences.add(event.copy(id = instanceId, date = cursor))
+        while (!cursor.isAfter(rangeEnd) && safetyCounter < 400 && generatedTotal < maxOccurrences) {
+            if (seriesEndDate != null && cursor.isAfter(seriesEndDate)) break
+            val shouldInclude = when (event.recurrence) {
+                RecurrenceRule.WEEKDAYS -> cursor.dayOfWeek != DayOfWeek.SATURDAY && cursor.dayOfWeek != DayOfWeek.SUNDAY
+                else -> true
+            }
+            if (shouldInclude) {
+                generatedTotal++
+                if (!cursor.isBefore(rangeStart)) {
+                    val instanceId = if (cursor == event.date) event.id else "${event.id}_${cursor}"
+                    occurrences.add(event.copy(id = instanceId, date = cursor))
+                }
             }
             cursor = when (event.recurrence) {
-                RecurrenceRule.DAILY -> cursor.plusDays(1)
-                RecurrenceRule.WEEKLY -> cursor.plusWeeks(1)
-                RecurrenceRule.MONTHLY -> cursor.plusMonths(1)
-                RecurrenceRule.YEARLY -> cursor.plusYears(1)
+                RecurrenceRule.DAILY -> cursor.plusDays(interval)
+                RecurrenceRule.WEEKDAYS -> cursor.plusDays(1)
+                RecurrenceRule.WEEKLY -> cursor.plusWeeks(interval)
+                RecurrenceRule.BIWEEKLY -> cursor.plusWeeks(2L * interval)
+                RecurrenceRule.MONTHLY -> cursor.plusMonths(interval)
+                RecurrenceRule.YEARLY -> cursor.plusYears(interval)
                 RecurrenceRule.NONE -> rangeEnd.plusDays(1)
             }
             safetyCounter++

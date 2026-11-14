@@ -93,6 +93,7 @@ import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.TimeZoneSyncOption
@@ -150,12 +151,21 @@ fun SunriseSettingsMenuDialog(
     onImportRawIcsContent: (String, String) -> Unit = { _, _ -> },
     onImportPhysicalIcsFile: (File) -> Unit = {},
     onExportPhysicalIcsFile: (File) -> Unit = {},
+    postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
+    isPostgresSyncInProgress: Boolean = false,
+    onConfigurePostgresSync: (String, String) -> Unit = { _, _ -> },
+    onSyncPostgresNow: () -> Unit = {},
+    onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onTestStartingEventToast: () -> Unit = {},
     onResetToFreshInstallation: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val accentPrimary = Color(appCustomization.themeAccent.primaryHex)
     val accentSecondary = Color(appCustomization.themeAccent.secondaryHex)
+
+    var pgUrlInput by remember(postgresSyncStatus.restBaseUrl) { mutableStateOf(postgresSyncStatus.restBaseUrl) }
+    var pgKeyInput by remember(postgresSyncStatus.apiKey) { mutableStateOf(postgresSyncStatus.apiKey) }
 
     var usernameInput by remember(userProfile.username) { mutableStateOf(userProfile.username) }
     var displayNameInput by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
@@ -1011,6 +1021,31 @@ fun SunriseSettingsMenuDialog(
                                                     )
                                                 }
 
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onLaunchRealOAuthLogin(
+                                                            provider,
+                                                            linkedAccount?.accountHandle ?: provider.defaultAccountHandle
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("settings_real_oauth_${provider.name.lowercase()}_button"),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Public,
+                                                        contentDescription = null,
+                                                        tint = brandColor,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "Live Page",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = brandColor
+                                                    )
+                                                }
+
                                                 Button(
                                                     onClick = { onOpenSsoLogin(provider) },
                                                     colors = ButtonDefaults.buttonColors(containerColor = brandColor),
@@ -1657,7 +1692,123 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 11: FRESH INSTALLATION DATA GUARANTEE
+                    // SECTION 11: INTERNAL SQLITE + POSTGRESQL CLOUD SYNC & STARTING-EVENT TOAST ALERTS
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudSync,
+                                        contentDescription = null,
+                                        tint = accentPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "11. PostgreSQL Cloud Sync & Event Starting Toasts",
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = "On-device state is saved in SQLite (${postgresSyncStatus.localPersistedEventsCount} items) and synced with PostgreSQL (PostgREST / Supabase).",
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = if (postgresSyncStatus.lastSyncSucceeded) Color(0xFFE0F2F1) else Color(0xFFF5F1EB),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = postgresSyncStatus.lastSyncLabel,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SunriseTextPrimary,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = pgUrlInput,
+                                    onValueChange = { pgUrlInput = it },
+                                    label = { Text("PostgreSQL REST Base URL (e.g. https://xyz.supabase.co/rest/v1)") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_postgres_url_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = pgKeyInput,
+                                    onValueChange = { pgKeyInput = it },
+                                    label = { Text("PostgreSQL API Key / Bearer Token") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_postgres_key_input")
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onConfigurePostgresSync(pgUrlInput, pgKeyInput) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_save_postgres_config_button")
+                                    ) {
+                                        Text("Save PostgreSQL URL", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onConfigurePostgresSync(pgUrlInput, pgKeyInput)
+                                            onSyncPostgresNow()
+                                        },
+                                        enabled = !isPostgresSyncInProgress,
+                                        colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_sync_postgres_now_button")
+                                    ) {
+                                        Text(
+                                            text = if (isPostgresSyncInProgress) "Syncing..." else "Sync PostgreSQL Now",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = SunriseDivider)
+
+                                OutlinedButton(
+                                    onClick = onTestStartingEventToast,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_test_starting_toast_button")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Trigger Android Starting-Event Toast & Notification", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 12: FRESH INSTALLATION DATA GUARANTEE
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
@@ -1677,7 +1828,7 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "11. Fresh Installation Data State",
+                                            text = "12. Fresh Installation Data State",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary

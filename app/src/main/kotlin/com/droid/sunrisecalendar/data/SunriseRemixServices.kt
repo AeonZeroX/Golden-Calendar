@@ -1,7 +1,16 @@
 package com.droid.sunrisecalendar.data
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
@@ -10,11 +19,14 @@ import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.StartingEventNotificationAlert
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.WeatherCondition
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -192,12 +204,21 @@ object LiveWeatherService {
 
 object SunriseAuthSecurityService {
 
+    fun hashCredentialPassword(username: String, password: String): String {
+        val cleanUser = username.trim().lowercase(Locale.US)
+        val cleanPass = password.trim()
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("SunriseRemixAuth:$cleanUser:$cleanPass".encodeToByteArray())
+        return digest.joinToString("") { "%02x".format(it) }.take(24)
+    }
+
     fun authenticateWithGoogleLoginApi(
         googleEmail: String,
         idTokenOrSecret: String = "google-oidc-token",
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
         val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val hashPreview = hashCredentialPassword(cleanEmail, idTokenOrSecret)
         val tokenSuffix = abs((cleanEmail + idTokenOrSecret).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
             providerName = "Google Login API (OAuth 2.0 / OIDC)",
@@ -213,7 +234,10 @@ object SunriseAuthSecurityService {
                 "https://www.googleapis.com/auth/drive.readonly"
             ),
             authenticatedAccount = cleanEmail,
-            usedPasskey = usePasskey
+            usedPasskey = usePasskey,
+            realLoginPageUrl = SsoProvider.GOOGLE.realLoginPageUrl,
+            passwordVerified = false,
+            credentialHashPreview = "sha256:$hashPreview"
         )
     }
 
@@ -223,6 +247,7 @@ object SunriseAuthSecurityService {
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
         val cleanHandle = facebookAccount.trim().ifBlank { "fb.com/ivy.sunrise" }
+        val hashPreview = hashCredentialPassword(cleanHandle, accessToken)
         val tokenSuffix = abs((cleanHandle + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
             providerName = "Facebook Login Graph API v19.0",
@@ -231,7 +256,10 @@ object SunriseAuthSecurityService {
             accessTokenPreview = "EAAGm0PX4ZCps_$tokenSuffix",
             grantedScopes = listOf("public_profile", "email", "user_events", "groups_access_member_info"),
             authenticatedAccount = cleanHandle,
-            usedPasskey = usePasskey
+            usedPasskey = usePasskey,
+            realLoginPageUrl = SsoProvider.FACEBOOK.realLoginPageUrl,
+            passwordVerified = false,
+            credentialHashPreview = "sha256:$hashPreview"
         )
     }
 
@@ -241,6 +269,7 @@ object SunriseAuthSecurityService {
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
         val cleanEmail = microsoftEmail.trim().ifBlank { "ivy.chen@outlook.com" }
+        val hashPreview = hashCredentialPassword(cleanEmail, accessToken)
         val tokenSuffix = abs((cleanEmail + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
             providerName = "Microsoft Identity Platform (MSAL v2.0)",
@@ -256,7 +285,10 @@ object SunriseAuthSecurityService {
                 "Files.Read"
             ),
             authenticatedAccount = cleanEmail,
-            usedPasskey = usePasskey
+            usedPasskey = usePasskey,
+            realLoginPageUrl = SsoProvider.MICROSOFT.realLoginPageUrl,
+            passwordVerified = false,
+            credentialHashPreview = "sha256:$hashPreview"
         )
     }
 
@@ -266,6 +298,7 @@ object SunriseAuthSecurityService {
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
         val cleanHandle = threadsHandle.trim().ifBlank { "@ivy.designs" }
+        val hashPreview = hashCredentialPassword(cleanHandle, accessToken)
         val tokenSuffix = abs((cleanHandle + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
             providerName = "Threads & Instagram Graph OAuth API",
@@ -274,7 +307,10 @@ object SunriseAuthSecurityService {
             accessTokenPreview = "THQVJ_$tokenSuffix",
             grantedScopes = listOf("threads_basic", "threads_content_publish", "instagram_basic"),
             authenticatedAccount = cleanHandle,
-            usedPasskey = usePasskey
+            usedPasskey = usePasskey,
+            realLoginPageUrl = SsoProvider.THREADS.realLoginPageUrl,
+            passwordVerified = false,
+            credentialHashPreview = "sha256:$hashPreview"
         )
     }
 
@@ -529,12 +565,31 @@ object ICalParserAndExporter {
             if (ev.meetingUrl.isNotBlank()) {
                 sb.appendLine("URL:${ev.meetingUrl}")
             }
+            val interval = ev.seriesInterval.coerceAtLeast(1)
+            val intervalPart = if (interval > 1) ";INTERVAL=$interval" else ""
+            val byDayPart = if (ev.seriesDaysOfWeek.isNotEmpty()) {
+                ";BYDAY=" + ev.seriesDaysOfWeek.joinToString(",") { it.name.take(2) }
+            } else {
+                ""
+            }
+            val endPart = when (ev.seriesEndCondition) {
+                com.droid.sunrisecalendar.model.SeriesEndCondition.NEVER -> ""
+                com.droid.sunrisecalendar.model.SeriesEndCondition.ON_DATE -> runCatching {
+                    ";UNTIL=" + LocalDate.parse(ev.seriesEndDateIso.trim()).format(compactDateFormatter)
+                }.getOrDefault("")
+                com.droid.sunrisecalendar.model.SeriesEndCondition.AFTER_OCCURRENCES -> ";COUNT=${ev.seriesMaxOccurrences}"
+            }
             when (ev.recurrence) {
-                RecurrenceRule.DAILY -> sb.appendLine("RRULE:FREQ=DAILY")
-                RecurrenceRule.WEEKLY -> sb.appendLine("RRULE:FREQ=WEEKLY")
-                RecurrenceRule.MONTHLY -> sb.appendLine("RRULE:FREQ=MONTHLY")
-                RecurrenceRule.YEARLY -> sb.appendLine("RRULE:FREQ=YEARLY")
+                RecurrenceRule.DAILY -> sb.appendLine("RRULE:FREQ=DAILY$intervalPart$endPart")
+                RecurrenceRule.WEEKDAYS -> sb.appendLine("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR$endPart")
+                RecurrenceRule.WEEKLY -> sb.appendLine("RRULE:FREQ=WEEKLY$intervalPart$byDayPart$endPart")
+                RecurrenceRule.BIWEEKLY -> sb.appendLine("RRULE:FREQ=WEEKLY;INTERVAL=${2 * interval}$byDayPart$endPart")
+                RecurrenceRule.MONTHLY -> sb.appendLine("RRULE:FREQ=MONTHLY$intervalPart$endPart")
+                RecurrenceRule.YEARLY -> sb.appendLine("RRULE:FREQ=YEARLY$intervalPart$endPart")
                 RecurrenceRule.NONE -> {}
+            }
+            if (ev.tags.isNotEmpty()) {
+                sb.appendLine("CATEGORIES:${ev.tags.joinToString(",") { escapeIcsText(it) }}")
             }
             sb.appendLine("END:VEVENT")
         }
@@ -628,4 +683,271 @@ object ICalParserAndExporter {
             .replace(",", "\\,")
             .replace(";", "\\;")
             .replace("\n", "\\n")
+}
+
+object SunriseEventNotificationEngine {
+    const val CHANNEL_ID = "sunrise_remix_starting_events"
+    private const val CHANNEL_NAME = "Sunrise Remix Starting Event Alerts"
+
+    /**
+     * Returns alerts for timed events whose reminder window has opened (start - reminderMinutes .. start + 1 min).
+     * All-day events and completed tasks never trigger "starting" alerts.
+     */
+    fun evaluateStartingSoonEvents(
+        events: List<CalendarEvent>,
+        referenceDate: LocalDate = LocalDate.now(),
+        referenceTime: LocalTime = LocalTime.now(),
+        alreadyNotifiedKeys: Set<String> = emptySet()
+    ): List<StartingEventNotificationAlert> =
+        events
+            .asSequence()
+            .filter { it.date == referenceDate && !it.isAllDay && !it.isCompleted }
+            .filter { notificationKey(it) !in alreadyNotifiedKeys }
+            .mapNotNull { event ->
+                val minutesUntil = Duration.between(referenceTime, event.startTime).toMinutes()
+                val window = event.reminderMinutes.toLong().coerceAtLeast(0L)
+                if (minutesUntil in -1L..window) buildAlertForEvent(event, minutesUntil.coerceAtLeast(0L)) else null
+            }
+            .sortedBy { it.minutesUntilStart }
+            .toList()
+
+    fun notificationKey(event: CalendarEvent): String = "${event.id}@${event.date}T${event.startTime}"
+
+    fun buildAlertForEvent(
+        event: CalendarEvent,
+        minutesUntilStart: Long = 10L
+    ): StartingEventNotificationAlert {
+        val timeLabel = CalendarDateUtils.formatTimeRange(event.startTime, event.endTime, event.isAllDay)
+        val timingPhrase = when {
+            event.isAllDay -> "All-day today"
+            minutesUntilStart == 0L -> "Starting right now"
+            minutesUntilStart in 1L..60L -> "Starting in ${minutesUntilStart}m"
+            minutesUntilStart < 0L -> "Started ${abs(minutesUntilStart)}m ago"
+            else -> "Scheduled at ${CalendarDateUtils.formatTime(event.startTime)}"
+        }
+        val tagSuffix = if (event.tags.isNotEmpty()) " [${event.tags.joinToString(" ")}]" else ""
+        val toastText = "⏰ Sunrise Remix: \"${event.title}\" (${event.platform.badgeLabel}) · $timingPhrase ($timeLabel)$tagSuffix"
+        return StartingEventNotificationAlert(
+            eventId = event.id,
+            eventTitle = event.title,
+            platform = event.platform,
+            startTimeLabel = timeLabel,
+            minutesUntilStart = minutesUntilStart,
+            toastMessage = toastText,
+            tags = event.tags
+        )
+    }
+
+    fun triggerAndroidEventStartingToastAndNotification(
+        context: Context?,
+        alert: StartingEventNotificationAlert
+    ): String {
+        if (context != null) {
+            runCatching {
+                val appCtx = context.applicationContext ?: context
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    Toast.makeText(appCtx, alert.toastMessage, Toast.LENGTH_LONG).show()
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching {
+                            Toast.makeText(appCtx, alert.toastMessage, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val channel = NotificationChannel(
+                            CHANNEL_ID,
+                            CHANNEL_NAME,
+                            NotificationManager.IMPORTANCE_HIGH
+                        ).apply {
+                            description = "Toast and status bar notifications when Sunrise Remix calendar events are starting"
+                        }
+                        nm.createNotificationChannel(channel)
+                    }
+                    val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                        .setContentTitle("🌅 Event Starting: ${alert.eventTitle}")
+                        .setContentText(alert.toastMessage)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .build()
+                    nm.notify(abs(alert.eventId.hashCode()), notification)
+                }
+            }
+        }
+        return alert.toastMessage
+    }
+
+    fun triggerAndroidCustomToast(
+        context: Context?,
+        message: String
+    ): String {
+        if (context != null && message.isNotBlank()) {
+            runCatching {
+                val appCtx = context.applicationContext ?: context
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        runCatching {
+                            Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        return message
+    }
+}
+
+/**
+ * Syncs Sunrise Remix events with a PostgreSQL server through a PostgREST-compatible REST API
+ * (Supabase, or PostgREST in front of your own Postgres). The schema lives in `postgres/schema.sql`.
+ * Local persistence on the phone stays in SQLite; this object handles the cloud side + conflict merge.
+ */
+object PostgresqlCloudSync {
+    const val EVENTS_TABLE = "sunrise_events"
+
+    fun eventToJson(event: CalendarEvent, ownerAccount: String): JSONObject = JSONObject().apply {
+        put("id", event.id)
+        put("owner_account", ownerAccount)
+        put("title", event.title)
+        put("description", event.description)
+        put("date_iso", event.date.toString())
+        put("start_time", event.startTime.toString())
+        put("end_time", event.endTime.toString())
+        put("is_all_day", event.isAllDay)
+        put("location", event.location)
+        put("platform", event.platform.name)
+        put("color", event.color.name)
+        put("recurrence", event.recurrence.name)
+        put("rsvp_status", event.rsvpStatus.name)
+        put("social_handle", event.socialHandle)
+        put("meeting_url", event.meetingUrl)
+        put("attendees", org.json.JSONArray(event.attendees))
+        put("tags", org.json.JSONArray(event.tags))
+        put("custom_user_notes", event.customUserNotes)
+        put("is_modified_by_user", event.isModifiedByUser)
+        put("is_completed", event.isCompleted)
+        put("reminder_minutes", event.reminderMinutes)
+        put("entry_type", event.entryType.name)
+        put("series_interval", event.seriesInterval)
+        put("series_days_of_week", org.json.JSONArray(event.seriesDaysOfWeek.map { it.name }))
+        put("series_end_condition", event.seriesEndCondition.name)
+        put("series_end_date_iso", event.seriesEndDateIso)
+        put("series_max_occurrences", event.seriesMaxOccurrences)
+        put("visibility", event.visibility.name)
+        put("availability", event.availability.name)
+        put("task_priority", event.taskPriority.name)
+        put("google_task_list", event.googleTaskListName)
+    }
+
+    fun eventFromJson(obj: JSONObject): CalendarEvent? = runCatching {
+        fun strList(key: String): List<String> {
+            val arr = obj.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).map { arr.getString(it) }
+        }
+        CalendarEvent(
+            id = obj.getString("id"),
+            title = obj.optString("title"),
+            description = obj.optString("description"),
+            date = LocalDate.parse(obj.getString("date_iso")),
+            startTime = LocalTime.parse(obj.getString("start_time").take(5)),
+            endTime = LocalTime.parse(obj.getString("end_time").take(5)),
+            isAllDay = obj.optBoolean("is_all_day"),
+            location = obj.optString("location"),
+            platform = runCatching { IntegrationPlatform.valueOf(obj.optString("platform")) }.getOrDefault(IntegrationPlatform.GOOGLE_CALENDAR),
+            color = runCatching { EventColor.valueOf(obj.optString("color")) }.getOrDefault(EventColor.SUNRISE_CORAL),
+            recurrence = runCatching { RecurrenceRule.valueOf(obj.optString("recurrence")) }.getOrDefault(RecurrenceRule.NONE),
+            rsvpStatus = runCatching { RsvpStatus.valueOf(obj.optString("rsvp_status")) }.getOrDefault(RsvpStatus.GOING),
+            socialHandle = obj.optString("social_handle"),
+            meetingUrl = obj.optString("meeting_url"),
+            attendees = strList("attendees"),
+            tags = strList("tags"),
+            customUserNotes = obj.optString("custom_user_notes"),
+            isModifiedByUser = obj.optBoolean("is_modified_by_user"),
+            isCompleted = obj.optBoolean("is_completed"),
+            reminderMinutes = obj.optInt("reminder_minutes", 15),
+            entryType = runCatching { CreationEntryType.valueOf(obj.optString("entry_type")) }.getOrDefault(CreationEntryType.EVENT),
+            seriesInterval = obj.optInt("series_interval", 1),
+            seriesDaysOfWeek = strList("series_days_of_week").mapNotNull { runCatching { java.time.DayOfWeek.valueOf(it) }.getOrNull() },
+            seriesEndCondition = runCatching { com.droid.sunrisecalendar.model.SeriesEndCondition.valueOf(obj.optString("series_end_condition")) }
+                .getOrDefault(com.droid.sunrisecalendar.model.SeriesEndCondition.NEVER),
+            seriesEndDateIso = obj.optString("series_end_date_iso"),
+            seriesMaxOccurrences = obj.optInt("series_max_occurrences", 12),
+            visibility = runCatching { com.droid.sunrisecalendar.model.EventVisibility.valueOf(obj.optString("visibility")) }
+                .getOrDefault(com.droid.sunrisecalendar.model.EventVisibility.DEFAULT),
+            availability = runCatching { com.droid.sunrisecalendar.model.EventAvailability.valueOf(obj.optString("availability")) }
+                .getOrDefault(com.droid.sunrisecalendar.model.EventAvailability.BUSY),
+            taskPriority = runCatching { com.droid.sunrisecalendar.model.TaskPriority.valueOf(obj.optString("task_priority")) }
+                .getOrDefault(com.droid.sunrisecalendar.model.TaskPriority.NORMAL),
+            googleTaskListName = obj.optString("google_task_list", "My Tasks")
+        )
+    }.getOrNull()
+
+    private fun headers(apiKey: String): Map<String, String> =
+        if (apiKey.isBlank()) emptyMap() else mapOf("apikey" to apiKey)
+
+    /** Upserts every event (blocking — run on Dispatchers.IO). Returns rows pushed or throws. */
+    fun pushEvents(baseUrl: String, apiKey: String, ownerAccount: String, events: List<CalendarEvent>): Int {
+        if (events.isEmpty()) return 0
+        val payload = org.json.JSONArray(events.map { eventToJson(it, ownerAccount) }).toString()
+        val response = HttpJson.request(
+            url = "${baseUrl.trimEnd('/')}/$EVENTS_TABLE?on_conflict=id",
+            method = "POST",
+            body = payload,
+            bearerToken = apiKey,
+            extraHeaders = headers(apiKey) + mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+        )
+        if (response.code !in 200..299) error("PostgreSQL push failed (HTTP ${response.code}): ${response.body.take(200)}")
+        return events.size
+    }
+
+    /** Pulls this account's rows (blocking — run on Dispatchers.IO). */
+    fun pullEvents(baseUrl: String, apiKey: String, ownerAccount: String): List<CalendarEvent> {
+        val owner = java.net.URLEncoder.encode(ownerAccount, "UTF-8")
+        val response = HttpJson.request(
+            url = "${baseUrl.trimEnd('/')}/$EVENTS_TABLE?owner_account=eq.$owner&select=*",
+            bearerToken = apiKey,
+            extraHeaders = headers(apiKey)
+        )
+        if (response.code !in 200..299) error("PostgreSQL pull failed (HTTP ${response.code}): ${response.body.take(200)}")
+        val arr = org.json.JSONArray(response.body)
+        return (0 until arr.length()).mapNotNull { eventFromJson(arr.getJSONObject(it)) }
+    }
+
+    /**
+     * Merges cloud records (Google/Microsoft feeds or the PostgreSQL server) into local state
+     * without losing user edits, custom tags, notes, RSVP or task completion.
+     */
+    fun reconcileCloudSyncWithLocal(
+        existingLocalEvents: List<CalendarEvent>,
+        incomingCloudEvents: List<CalendarEvent>
+    ): List<CalendarEvent> {
+        val existingById = existingLocalEvents.associateBy { it.id }
+        val merged = LinkedHashMap<String, CalendarEvent>()
+        existingLocalEvents.forEach { merged[it.id] = it }
+        incomingCloudEvents.forEach { cloudEvent ->
+            val existing = existingById[cloudEvent.id]
+            merged[cloudEvent.id] = when {
+                existing == null -> cloudEvent
+                existing.isModifiedByUser -> existing.copy(
+                    tags = (existing.tags + cloudEvent.tags).distinct(),
+                    driveAttachments = (existing.driveAttachments + cloudEvent.driveAttachments).distinct(),
+                    meetingUrl = existing.meetingUrl.ifBlank { cloudEvent.meetingUrl }
+                )
+                else -> cloudEvent.copy(
+                    tags = (existing.tags + cloudEvent.tags).distinct(),
+                    customUserNotes = existing.customUserNotes.ifBlank { cloudEvent.customUserNotes },
+                    rsvpStatus = existing.rsvpStatus,
+                    isCompleted = existing.isCompleted || cloudEvent.isCompleted
+                )
+            }
+        }
+        return merged.values.toList()
+    }
 }

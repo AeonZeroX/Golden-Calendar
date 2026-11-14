@@ -38,6 +38,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -374,5 +375,71 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         viewModel.setSettingsMenuOpen(false)
         composeTestRule.waitForIdle()
+
+        // 10. Verify Quick-Create (+ Event / + Task / + Series) & Tag Filter Chips + SQLite v3 Persistence
+        composeTestRule.onNodeWithTag("quick_create_EVENT").assertExists()
+        composeTestRule.onNodeWithTag("quick_create_TASK").assertExists()
+        composeTestRule.onNodeWithTag("quick_create_SERIES").assertExists()
+        composeTestRule.onNodeWithTag("tag_filter_chip_#work").assertExists()
+
+        viewModel.openCreateEvent(anchorDate, com.droid.sunrisecalendar.model.CreationEntryType.SERIES)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("event_editor_dialog").assertExists()
+        viewModel.closeEventEditor()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun sqliteV3PersistsTagsUserEditsSeriesAndPostgresConfigAcrossReopen() {
+        val anchorDate = LocalDate.of(2026, 11, 12)
+        val dataSource1 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo1 = CalendarRepository(dataSource1, anchorDate = anchorDate)
+
+        val customSeries = CalendarEvent(
+            id = "",
+            title = "SQLite v3 Series Event",
+            description = "Persisted with tags and series",
+            date = anchorDate,
+            startTime = LocalTime.of(14, 0),
+            endTime = LocalTime.of(15, 0),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            recurrence = RecurrenceRule.WEEKLY,
+            tags = listOf("#work", "#launch"),
+            customUserNotes = "Persisted user note",
+            isModifiedByUser = true,
+            entryType = com.droid.sunrisecalendar.model.CreationEntryType.SERIES,
+            seriesInterval = 2,
+            seriesMaxOccurrences = 6
+        )
+        val saved = repo1.saveEvent(customSeries)
+        repo1.configurePostgresSync("https://sunrise.supabase.co/rest/v1", "test-api-key")
+        val alerts = repo1.consumeDueStartingAlerts(anchorDate, LocalTime.of(13, 50))
+        assertTrue(alerts.any { it.eventId == saved.id })
+        val toastText = com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
+            .triggerAndroidEventStartingToastAndNotification(context, alerts.first { it.eventId == saved.id })
+        assertTrue(toastText.contains("SQLite v3 Series Event"))
+
+        // Reopen SQLite from scratch
+        val dataSource2 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo2 = CalendarRepository(dataSource2, anchorDate = anchorDate)
+        val reloaded = repo2.rawEvents.value.firstOrNull { it.id == saved.id }
+        assertNotNull(reloaded)
+        assertEquals(listOf("#work", "#launch"), reloaded!!.tags)
+        assertEquals("Persisted user note", reloaded.customUserNotes)
+        assertTrue(reloaded.isModifiedByUser)
+        assertEquals(2, reloaded.seriesInterval)
+        assertEquals(6, reloaded.seriesMaxOccurrences)
+        assertTrue(repo2.loadPostgresSyncStatus().isConfigured)
+        assertEquals("https://sunrise.supabase.co/rest/v1", repo2.loadPostgresSyncStatus().restBaseUrl)
+
+        // Verify PostgreSQL JSON serialization & deserialization round-trip (uses real org.json under Robolectric)
+        val pgJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(reloaded, "ivy.chen@gmail.com")
+        val pgRestored = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventFromJson(pgJson)
+        assertNotNull(pgRestored)
+        assertEquals(reloaded.tags, pgRestored!!.tags)
+        assertEquals("Persisted user note", pgRestored.customUserNotes)
+        assertTrue(pgRestored.isModifiedByUser)
+        assertEquals(2, pgRestored.seriesInterval)
     }
 }

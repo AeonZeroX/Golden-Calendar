@@ -311,6 +311,23 @@ fun SunriseEventCard(
                 )
             }
 
+            if (event.tags.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    event.tags.take(4).forEach { tag ->
+                        Surface(color = accentColor.copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)) {
+                            Text(
+                                text = tag,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (event.location.isNotBlank() || event.meetingUrl.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(

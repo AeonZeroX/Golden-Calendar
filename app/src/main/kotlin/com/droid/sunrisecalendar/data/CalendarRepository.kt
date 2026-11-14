@@ -14,6 +14,8 @@ import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.OAuthApiLoginSession
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.StartingEventNotificationAlert
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
@@ -508,6 +510,192 @@ class CalendarRepository(
         return saved
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // v1.6.0: tagging & user modifications
+    // ---------------------------------------------------------------------------------------------
+
+    fun allKnownTags(): List<String> =
+        (DEFAULT_TAG_SUGGESTIONS + _rawEvents.value.flatMap { it.tags })
+            .map { normalizeTag(it) }
+            .filter { it.length > 1 }
+            .distinct()
+            .sorted()
+
+    fun updateEventTagsAndNotes(eventId: String, tags: List<String>, customNotes: String): CalendarEvent? {
+        val baseId = eventId.substringBefore("_")
+        val existing = _rawEvents.value.firstOrNull { it.id == baseId || it.id == eventId } ?: return null
+        val updated = existing.copy(
+            tags = tags.map { normalizeTag(it) }.filter { it.length > 1 }.distinct(),
+            customUserNotes = customNotes.trim(),
+            isModifiedByUser = true
+        )
+        dataSource.upsertEvent(updated)
+        refreshState()
+        return updated
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // v1.6.0: real OAuth logins
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * Called after the provider's real login page redirected back and the code was exchanged for
+     * a real access token. Does NOT seed demo data — real events are pulled by [syncLiveCloudCalendars].
+     */
+    fun completeRealOAuthLogin(
+        provider: SsoProvider,
+        profile: OAuthAccountProfile,
+        token: OAuthTokenResult
+    ): SunriseUserProfile {
+        dataSource.saveOAuthAccessToken(provider, token.accessToken)
+        val handle = profile.email.ifBlank { profile.displayName }.ifBlank { provider.defaultAccountHandle }
+        val current = dataSource.loadUserProfile()
+        val updated = current.copy(
+            username = if (current.isLoggedIn) current.username else handle.substringBefore("@").removePrefix("@").ifBlank { current.username },
+            displayName = if (current.isLoggedIn) current.displayName else profile.displayName.removePrefix("@").ifBlank { current.displayName },
+            email = if (current.isLoggedIn || profile.email.isBlank()) current.email else profile.email,
+            isLoggedIn = true,
+            authMethod = when (provider) {
+                SsoProvider.GOOGLE -> AuthMethod.GOOGLE_SSO
+                SsoProvider.MICROSOFT -> AuthMethod.MICROSOFT_SSO
+                SsoProvider.FACEBOOK -> AuthMethod.FACEBOOK_SSO
+                SsoProvider.THREADS -> AuthMethod.THREADS_SSO
+            },
+            connectedSsoProviders = current.connectedSsoProviders + provider
+        )
+        dataSource.saveUserProfile(updated)
+        dataSource.updatePlatformLogin(provider.linkedPlatform, handle, isEnabled = true)
+        if (provider == SsoProvider.GOOGLE) {
+            dataSource.updatePlatformLogin(IntegrationPlatform.TASKS, "$handle (Google Tasks)", isEnabled = true)
+            dataSource.saveGoogleSyncSummary(
+                dataSource.loadGoogleSyncSummary().copy(
+                    googleAccountEmail = handle,
+                    isGoogleLoggedIn = true,
+                    lastSyncedTimestamp = "Signed in with Google (real OAuth) as $handle"
+                )
+            )
+        }
+        if (provider == SsoProvider.MICROSOFT) {
+            dataSource.saveMicrosoftSyncSummary(
+                dataSource.loadMicrosoftSyncSummary().copy(
+                    microsoftAccountEmail = handle,
+                    isMicrosoftLoggedIn = true,
+                    lastSyncedTimestamp = "Signed in with Microsoft (real OAuth) as $handle"
+                )
+            )
+        }
+        refreshState()
+        return updated
+    }
+
+    fun hasRealOAuthToken(provider: SsoProvider): Boolean = dataSource.loadOAuthAccessToken(provider).isNotBlank()
+
+    /** Blocking network sync of Google Calendar, Google Tasks & Outlook using stored real tokens. */
+    fun syncLiveCloudCalendars(from: LocalDate = anchorDate.minusDays(7)): Int {
+        val incoming = mutableListOf<CalendarEvent>()
+        dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE).takeIf { it.isNotBlank() }?.let { token ->
+            incoming += LiveCloudCalendarFetcher.fetchGoogleCalendarEvents(token, from, days = 60)
+            incoming += LiveCloudCalendarFetcher.fetchGoogleTasks(token, anchorDate)
+        }
+        dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).takeIf { it.isNotBlank() }?.let { token ->
+            incoming += LiveCloudCalendarFetcher.fetchMicrosoftCalendarEvents(token, from, days = 60)
+        }
+        if (incoming.isEmpty()) return 0
+        mergeIncomingCloudEvents(incoming)
+        return incoming.size
+    }
+
+    private fun mergeIncomingCloudEvents(incoming: List<CalendarEvent>) {
+        val local = dataSource.loadEvents()
+        val incomingIds = incoming.map { it.id }.toSet()
+        PostgresqlCloudSync.reconcileCloudSyncWithLocal(local, incoming)
+            .filter { it.id in incomingIds }
+            .forEach { dataSource.upsertEvent(it) }
+        refreshState()
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // v1.6.0: PostgreSQL cloud sync (on-device persistence stays in SQLite)
+    // ---------------------------------------------------------------------------------------------
+
+    fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus =
+        dataSource.loadPostgresSyncStatus().copy(localPersistedEventsCount = _rawEvents.value.size)
+
+    fun configurePostgresSync(restBaseUrl: String, apiKey: String): PostgresqlDatabaseSyncStatus {
+        val url = restBaseUrl.trim()
+        val status = dataSource.loadPostgresSyncStatus().copy(
+            restBaseUrl = url,
+            apiKey = apiKey.trim(),
+            isConfigured = url.isNotBlank(),
+            lastSyncSucceeded = false,
+            lastSyncLabel = if (url.isBlank()) "PostgreSQL sync not configured · data is saved on-device (SQLite)" else "PostgreSQL sync configured · waiting for first sync"
+        )
+        dataSource.savePostgresSyncStatus(status)
+        return loadPostgresSyncStatus()
+    }
+
+    /** Blocking: pull server rows, merge without losing local edits, then push the merged state. */
+    fun syncWithPostgresql(ownerAccount: String = dataSource.loadUserProfile().email): PostgresqlDatabaseSyncStatus {
+        val config = dataSource.loadPostgresSyncStatus()
+        if (!config.isConfigured) return loadPostgresSyncStatus()
+        val owner = ownerAccount.ifBlank { dataSource.loadUserProfile().username }
+        val result = runCatching {
+            val remote = PostgresqlCloudSync.pullEvents(config.restBaseUrl, config.apiKey, owner)
+            val local = dataSource.loadEvents()
+            val localIds = local.map { it.id }.toSet()
+            // Remote-only rows are new on this device; shared rows merge preserving local user edits.
+            val merged = PostgresqlCloudSync.reconcileCloudSyncWithLocal(local, remote.filter { it.id !in localIds })
+            merged.filter { it.id !in localIds }.forEach { dataSource.upsertEvent(it) }
+            refreshState()
+            val pushed = PostgresqlCloudSync.pushEvents(config.restBaseUrl, config.apiKey, owner, dataSource.loadEvents())
+            remote.size to pushed
+        }
+        val now = java.time.LocalTime.now().withSecond(0).withNano(0)
+        val status = result.fold(
+            onSuccess = { (pulled, pushed) ->
+                config.copy(
+                    lastSyncSucceeded = true,
+                    pulledRecordsCount = pulled,
+                    pushedRecordsCount = pushed,
+                    lastSyncLabel = "PostgreSQL synced at $now · pulled $pulled, pushed $pushed rows"
+                )
+            },
+            onFailure = { error ->
+                config.copy(lastSyncSucceeded = false, lastSyncLabel = "PostgreSQL sync failed at $now: ${error.message?.take(140)}")
+            }
+        )
+        dataSource.savePostgresSyncStatus(status)
+        return loadPostgresSyncStatus()
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // v1.6.0: starting-event notifications
+    // ---------------------------------------------------------------------------------------------
+
+    /** Occurrences on [date] (recurrences expanded) for enabled platforms. */
+    fun occurrencesOn(date: LocalDate): List<CalendarEvent> {
+        val enabled = _platformAccounts.value.filter { it.isEnabled }.map { it.platform }.toSet()
+        return _rawEvents.value
+            .filter { it.platform in enabled }
+            .flatMap { CalendarDateUtils.expandEventOccurrences(it, date, date) }
+    }
+
+    /** Returns alerts that are due now and records them so each occurrence only notifies once. */
+    fun consumeDueStartingAlerts(
+        date: LocalDate = LocalDate.now(),
+        time: LocalTime = LocalTime.now()
+    ): List<StartingEventNotificationAlert> {
+        val notified = dataSource.loadNotifiedEventKeys()
+        val todays = occurrencesOn(date)
+        val alerts = SunriseEventNotificationEngine.evaluateStartingSoonEvents(todays, date, time, notified)
+        if (alerts.isNotEmpty()) {
+            val alertIds = alerts.map { it.eventId }.toSet()
+            val newKeys = todays.filter { it.id in alertIds }.map { SunriseEventNotificationEngine.notificationKey(it) }
+            dataSource.saveNotifiedEventKeys(notified + newKeys)
+        }
+        return alerts
+    }
+
     fun loadGoogleSyncSummary(): GoogleSyncSummary = dataSource.loadGoogleSyncSummary()
 
     fun saveGoogleSyncSummary(summary: GoogleSyncSummary) {
@@ -584,6 +772,15 @@ class CalendarRepository(
         val countsByPlatform = events.groupingBy { it.platform }.eachCount()
         _platformAccounts.value = dataSource.loadPlatformAccounts().map { account ->
             account.copy(syncedEventCount = countsByPlatform[account.platform] ?: 0)
+        }
+    }
+
+    companion object {
+        val DEFAULT_TAG_SUGGESTIONS = listOf("#work", "#personal", "#family", "#health", "#travel", "#social", "#focus", "#urgent")
+
+        fun normalizeTag(raw: String): String {
+            val clean = raw.trim().lowercase(java.util.Locale.US).replace(Regex("[^a-z0-9#_-]"), "")
+            return if (clean.startsWith("#")) clean else "#$clean"
         }
     }
 }

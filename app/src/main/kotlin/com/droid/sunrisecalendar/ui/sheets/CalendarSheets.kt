@@ -28,11 +28,13 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,12 +51,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.EventAvailability
+import com.droid.sunrisecalendar.model.EventVisibility
+import com.droid.sunrisecalendar.model.SeriesEndCondition
+import com.droid.sunrisecalendar.model.TaskPriority
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
@@ -65,6 +73,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import com.droid.sunrisecalendar.ui.views.PlatformBadgePill
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -77,9 +86,15 @@ fun EventDetailDialog(
     onDismiss: () -> Unit,
     onEdit: (CalendarEvent) -> Unit,
     onDelete: (String) -> Unit,
-    onUpdateRsvp: (String, RsvpStatus) -> Unit
+    onUpdateRsvp: (String, RsvpStatus) -> Unit,
+    onSaveTagsAndNotes: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    onTagClick: (String) -> Unit = {},
+    knownTags: List<String> = emptyList()
 ) {
     val accentColor = Color(event.color.hex)
+    var editableTags by remember(event.id, event.tags) { mutableStateOf(event.tags) }
+    var editableNotes by remember(event.id, event.customUserNotes) { mutableStateOf(event.customUserNotes) }
+    var newTagText by remember(event.id) { mutableStateOf("") }
     val dateFormatter = DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy", Locale.US)
 
     Dialog(onDismissRequest = onDismiss) {
@@ -278,6 +293,67 @@ fun EventDetailDialog(
 
                     HorizontalDivider(color = SunriseDivider)
 
+                    // Tags & personal notes (user modifications, preserved across cloud syncs)
+                    Text(
+                        text = "Tags & My Notes" + if (event.isModifiedByUser) " · edited by you" else "",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        editableTags.forEach { tag ->
+                            InputChip(
+                                selected = true,
+                                onClick = { onTagClick(tag) },
+                                label = { Text(tag, fontSize = 11.sp) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove $tag",
+                                        modifier = Modifier.size(14.dp).clickable { editableTags = editableTags - tag }
+                                    )
+                                }
+                            )
+                        }
+                        knownTags.filter { it !in editableTags }.take(6).forEach { tag ->
+                            AssistChip(onClick = { editableTags = editableTags + tag }, label = { Text("+ $tag", fontSize = 11.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = newTagText,
+                            onValueChange = { newTagText = it },
+                            label = { Text("New tag") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("detail_tag_input")
+                        )
+                        TextButton(onClick = {
+                            val t = newTagText.trim().lowercase(Locale.US)
+                            if (t.isNotEmpty()) editableTags = (editableTags + if (t.startsWith("#")) t else "#$t").distinct()
+                            newTagText = ""
+                        }) { Text("Add") }
+                    }
+                    OutlinedTextField(
+                        value = editableNotes,
+                        onValueChange = { editableNotes = it },
+                        label = { Text("My notes") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (editableTags != event.tags || editableNotes != event.customUserNotes || newTagText.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                val pending = newTagText.trim().lowercase(Locale.US)
+                                val finalTags = if (pending.isEmpty()) editableTags else (editableTags + if (pending.startsWith("#")) pending else "#$pending").distinct()
+                                onSaveTagsAndNotes(event.id, finalTags, editableNotes)
+                                newTagText = ""
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                            modifier = Modifier.testTag("detail_save_tags_button")
+                        ) { Text("Save tags & notes") }
+                    }
+
+                    HorizontalDivider(color = SunriseDivider)
+
                     // RSVP Status Selector (Google Calendar + Facebook Events style)
                     Text(
                         text = "RSVP & Attendance Status",
@@ -331,44 +407,73 @@ fun EventEditorDialog(
     initialDate: LocalDate,
     editingEvent: CalendarEvent?,
     onDismiss: () -> Unit,
-    onSave: (CalendarEvent) -> Unit
+    onSave: (CalendarEvent) -> Unit,
+    initialEntryType: CreationEntryType = CreationEntryType.EVENT,
+    knownTags: List<String> = emptyList()
 ) {
+    var entryType by remember { mutableStateOf(editingEvent?.entryType ?: initialEntryType) }
     var title by remember { mutableStateOf(editingEvent?.title ?: "") }
     var description by remember { mutableStateOf(editingEvent?.description ?: "") }
     var dateIso by remember { mutableStateOf((editingEvent?.date ?: initialDate).toString()) }
-    var startHour by remember { mutableStateOf((editingEvent?.startTime?.hour ?: 10).toString()) }
-    var durationMinutes by remember { mutableStateOf("60") }
+    var startText by remember { mutableStateOf((editingEvent?.startTime ?: LocalTime.of(10, 0)).toString()) }
+    var endText by remember { mutableStateOf((editingEvent?.endTime ?: LocalTime.of(11, 0)).toString()) }
     var isAllDay by remember { mutableStateOf(editingEvent?.isAllDay ?: false) }
     var location by remember { mutableStateOf(editingEvent?.location ?: "") }
-    var socialHandle by remember { mutableStateOf(editingEvent?.socialHandle ?: "@ivy.designs") }
+    var guestsText by remember { mutableStateOf(editingEvent?.attendees?.joinToString(", ") ?: "") }
     var meetingUrl by remember { mutableStateOf(editingEvent?.meetingUrl ?: "") }
+    var socialHandle by remember { mutableStateOf(editingEvent?.socialHandle ?: "") }
+    var reminderMinutes by remember { mutableStateOf(editingEvent?.reminderMinutes ?: 10) }
     var selectedPlatform by remember {
-        mutableStateOf(editingEvent?.platform ?: IntegrationPlatform.GOOGLE_CALENDAR)
+        mutableStateOf(editingEvent?.platform ?: if (initialEntryType == CreationEntryType.TASK) IntegrationPlatform.TASKS else IntegrationPlatform.GOOGLE_CALENDAR)
     }
     var selectedColor by remember {
-        mutableStateOf(editingEvent?.color ?: EventColor.SUNRISE_CORAL)
+        mutableStateOf(editingEvent?.color ?: if (initialEntryType == CreationEntryType.TASK) EventColor.EMERALD_TEAL else EventColor.SUNRISE_CORAL)
     }
     var selectedRecurrence by remember {
-        mutableStateOf(editingEvent?.recurrence ?: RecurrenceRule.NONE)
+        mutableStateOf(editingEvent?.recurrence ?: if (initialEntryType == CreationEntryType.SERIES) RecurrenceRule.WEEKLY else RecurrenceRule.NONE)
     }
-    var selectedRsvp by remember {
-        mutableStateOf(editingEvent?.rsvpStatus ?: RsvpStatus.GOING)
+    var seriesInterval by remember { mutableStateOf((editingEvent?.seriesInterval ?: 1).toString()) }
+    var seriesDays by remember { mutableStateOf(editingEvent?.seriesDaysOfWeek?.toSet() ?: emptySet()) }
+    var seriesEnd by remember { mutableStateOf(editingEvent?.seriesEndCondition ?: SeriesEndCondition.NEVER) }
+    var seriesEndDate by remember { mutableStateOf(editingEvent?.seriesEndDateIso ?: initialDate.plusMonths(3).toString()) }
+    var seriesCount by remember { mutableStateOf((editingEvent?.seriesMaxOccurrences ?: 10).toString()) }
+    var visibility by remember { mutableStateOf(editingEvent?.visibility ?: EventVisibility.DEFAULT) }
+    var availability by remember { mutableStateOf(editingEvent?.availability ?: EventAvailability.BUSY) }
+    var taskList by remember { mutableStateOf(editingEvent?.googleTaskListName ?: "My Tasks") }
+    var taskPriority by remember { mutableStateOf(editingEvent?.taskPriority ?: TaskPriority.NORMAL) }
+    var tags by remember { mutableStateOf(editingEvent?.tags ?: emptyList()) }
+    var tagInput by remember { mutableStateOf("") }
+    var customNotes by remember { mutableStateOf(editingEvent?.customUserNotes ?: "") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    fun parseTime(text: String): LocalTime? = runCatching {
+        val t = text.trim()
+        if (t.contains(":")) LocalTime.parse(t.padStart(5, '0').take(5)) else LocalTime.of(t.toInt().coerceIn(0, 23), 0)
+    }.getOrNull()
+
+    fun addTag(raw: String) {
+        val cleaned = raw.split(",", " ").map { it.trim() }.filter { it.isNotEmpty() }
+            .map { if (it.startsWith("#")) it.lowercase(Locale.US) else "#${it.lowercase(Locale.US)}" }
+        tags = (tags + cleaned).distinct()
+        tagInput = ""
     }
 
     val scrollState = rememberScrollState()
+    val isTask = entryType == CreationEntryType.TASK
+    val isSeries = entryType == CreationEntryType.SERIES
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = Color.White,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().testTag("event_editor_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
                     .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -376,7 +481,7 @@ fun EventEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (editingEvent == null) "New Sunrise Event" else "Edit Event",
+                        text = if (editingEvent == null) "New ${entryType.label}" else "Edit ${entryType.label}",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = SunriseTextPrimary
@@ -386,196 +491,389 @@ fun EventEditorDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Event Title") },
-                    placeholder = { Text("e.g., Threads Creator Sync or Coffee with Maya") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    text = "Connected Platform Source",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SunriseTextSecondary
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IntegrationPlatform.entries.forEach { platform ->
+                // Event / Task / Recurring Series switcher (Google Calendar style)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CreationEntryType.entries.forEach { type ->
                         FilterChip(
-                            selected = selectedPlatform == platform,
+                            selected = entryType == type,
                             onClick = {
-                                selectedPlatform = platform
-                                selectedColor = when (platform) {
-                                    IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
-                                    IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
-                                    IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
-                                    IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
-                                    IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
-                                    IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
+                                entryType = type
+                                when (type) {
+                                    CreationEntryType.TASK -> {
+                                        selectedPlatform = IntegrationPlatform.TASKS
+                                        selectedColor = EventColor.EMERALD_TEAL
+                                    }
+                                    CreationEntryType.SERIES -> {
+                                        if (selectedRecurrence == RecurrenceRule.NONE) selectedRecurrence = RecurrenceRule.WEEKLY
+                                        if (selectedPlatform == IntegrationPlatform.TASKS) selectedPlatform = IntegrationPlatform.GOOGLE_CALENDAR
+                                    }
+                                    CreationEntryType.EVENT -> {
+                                        if (selectedPlatform == IntegrationPlatform.TASKS) selectedPlatform = IntegrationPlatform.GOOGLE_CALENDAR
+                                    }
                                 }
                             },
-                            label = { Text(platform.badgeLabel, fontSize = 11.sp) }
+                            label = { Text(type.label, fontSize = 12.sp) },
+                            modifier = Modifier.testTag("entry_type_${type.name}")
                         )
                     }
                 }
+                Text(entryType.subtitle, fontSize = 11.sp, color = SunriseTextSecondary)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = dateIso,
-                        onValueChange = { dateIso = it },
-                        label = { Text("Date (YYYY-MM-DD)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.3f)
-                    )
-                    OutlinedTextField(
-                        value = startHour,
-                        onValueChange = { startHour = it },
-                        label = { Text("Hour (0-23)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(0.85f)
-                    )
-                    OutlinedTextField(
-                        value = durationMinutes,
-                        onValueChange = { durationMinutes = it },
-                        label = { Text("Min") },
-                        singleLine = true,
-                        modifier = Modifier.weight(0.75f)
-                    )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it; validationError = null },
+                    label = { Text(if (isTask) "Task title" else "Add title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("editor_title_input")
+                )
+
+                if (!isTask) {
+                    EditorSectionLabel("Calendar")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IntegrationPlatform.entries.filter { it != IntegrationPlatform.TASKS }.forEach { platform ->
+                            FilterChip(
+                                selected = selectedPlatform == platform,
+                                onClick = {
+                                    selectedPlatform = platform
+                                    selectedColor = when (platform) {
+                                        IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
+                                        IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
+                                        IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
+                                        IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
+                                        IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
+                                        IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
+                                    }
+                                },
+                                label = { Text(platform.badgeLabel, fontSize = 11.sp) }
+                            )
+                        }
+                    }
                 }
 
+                // Date & time
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("All-Day Event", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(if (isTask) "All day (no due time)" else "All day", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Switch(checked = isAllDay, onCheckedChange = { isAllDay = it })
                 }
-
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text("Location or Room") },
-                    placeholder = { Text("e.g., Ferry Building or Threads Audio Room") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = socialHandle,
-                        onValueChange = { socialHandle = it },
-                        label = { Text("Social / Account") },
+                        value = dateIso,
+                        onValueChange = { dateIso = it; validationError = null },
+                        label = { Text(if (isTask) "Due date" else "Date (YYYY-MM-DD)") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.4f).testTag("editor_date_input")
+                    )
+                    if (!isAllDay) {
+                        OutlinedTextField(
+                            value = startText,
+                            onValueChange = { startText = it; validationError = null },
+                            label = { Text(if (isTask) "Due" else "Start") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("editor_start_input")
+                        )
+                        if (!isTask) {
+                            OutlinedTextField(
+                                value = endText,
+                                onValueChange = { endText = it; validationError = null },
+                                label = { Text("End") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("editor_end_input")
+                            )
+                        }
+                    }
+                }
+
+                // Recurrence / series
+                EditorSectionLabel(if (isSeries) "Series repeat rule" else "Repeat")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RecurrenceRule.entries.filter { !isSeries || it != RecurrenceRule.NONE }.forEach { rule ->
+                        FilterChip(
+                            selected = selectedRecurrence == rule,
+                            onClick = {
+                                selectedRecurrence = rule
+                                if (rule != RecurrenceRule.NONE && entryType == CreationEntryType.EVENT) entryType = CreationEntryType.SERIES
+                            },
+                            label = { Text(rule.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                if (selectedRecurrence != RecurrenceRule.NONE) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = seriesInterval,
+                            onValueChange = { seriesInterval = it.filter { c -> c.isDigit() }.take(2) },
+                            label = { Text("Every N") },
+                            singleLine = true,
+                            modifier = Modifier.width(96.dp)
+                        )
+                        Text("interval for the series (1 = every period)", fontSize = 11.sp, color = SunriseTextSecondary)
+                    }
+                    if (selectedRecurrence == RecurrenceRule.WEEKLY || selectedRecurrence == RecurrenceRule.BIWEEKLY) {
+                        Text("Repeat on", fontSize = 11.sp, color = SunriseTextSecondary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DayOfWeek.entries.forEach { dow ->
+                                FilterChip(
+                                    selected = dow in seriesDays,
+                                    onClick = { seriesDays = if (dow in seriesDays) seriesDays - dow else seriesDays + dow },
+                                    label = { Text(dow.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US), fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                    Text("Series ends", fontSize = 11.sp, color = SunriseTextSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SeriesEndCondition.entries.forEach { cond ->
+                            FilterChip(
+                                selected = seriesEnd == cond,
+                                onClick = { seriesEnd = cond },
+                                label = { Text(cond.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    when (seriesEnd) {
+                        SeriesEndCondition.ON_DATE -> OutlinedTextField(
+                            value = seriesEndDate,
+                            onValueChange = { seriesEndDate = it },
+                            label = { Text("End date (YYYY-MM-DD)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SeriesEndCondition.AFTER_OCCURRENCES -> OutlinedTextField(
+                            value = seriesCount,
+                            onValueChange = { seriesCount = it.filter { c -> c.isDigit() }.take(3) },
+                            label = { Text("Number of occurrences") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SeriesEndCondition.NEVER -> {}
+                    }
+                }
+
+                if (isTask) {
+                    OutlinedTextField(
+                        value = taskList,
+                        onValueChange = { taskList = it },
+                        label = { Text("Task list") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    EditorSectionLabel("Priority")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TaskPriority.entries.forEach { p ->
+                            FilterChip(selected = taskPriority == p, onClick = { taskPriority = p }, label = { Text(p.label, fontSize = 11.sp) })
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = guestsText,
+                        onValueChange = { guestsText = it },
+                        label = { Text("Guests (comma-separated emails or names)") },
+                        modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = meetingUrl,
-                        onValueChange = { meetingUrl = it },
-                        label = { Text("Meet / Thread URL") },
+                        value = location,
+                        onValueChange = { location = it },
+                        label = { Text("Location or room") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = meetingUrl,
+                            onValueChange = { meetingUrl = it },
+                            label = { Text("Video conferencing link") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = socialHandle,
+                            onValueChange = { socialHandle = it },
+                            label = { Text("Organizer / account") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    EditorSectionLabel("Show as")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EventAvailability.entries.forEach { a ->
+                            FilterChip(selected = availability == a, onClick = { availability = a }, label = { Text(a.label, fontSize = 11.sp) })
+                        }
+                    }
+                    EditorSectionLabel("Visibility")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EventVisibility.entries.forEach { v ->
+                            FilterChip(selected = visibility == v, onClick = { visibility = v }, label = { Text(v.label, fontSize = 11.sp) })
+                        }
+                    }
+                }
+
+                EditorSectionLabel("Notification (toast + status bar alert)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0, 5, 10, 15, 30, 60, 1440).forEach { mins ->
+                        FilterChip(
+                            selected = reminderMinutes == mins,
+                            onClick = { reminderMinutes = mins },
+                            label = {
+                                Text(
+                                    when (mins) { 0 -> "At start"; 60 -> "1 hour"; 1440 -> "1 day"; else -> "$mins min" } + " before",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
+                }
+
+                // Tags
+                EditorSectionLabel("Tags")
+                if (tags.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tags.forEach { tag ->
+                            InputChip(
+                                selected = true,
+                                onClick = { tags = tags - tag },
+                                label = { Text(tag, fontSize = 11.sp) },
+                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $tag", modifier = Modifier.size(14.dp)) }
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = tagInput,
+                        onValueChange = { tagInput = it },
+                        label = { Text("Add tag (e.g. #work)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("editor_tag_input")
+                    )
+                    TextButton(onClick = { if (tagInput.isNotBlank()) addTag(tagInput) }, modifier = Modifier.testTag("editor_add_tag_button")) {
+                        Text("Add")
+                    }
+                }
+                val suggestions = knownTags.filter { it !in tags }.take(10)
+                if (suggestions.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        suggestions.forEach { tag ->
+                            AssistChip(onClick = { addTag(tag) }, label = { Text(tag, fontSize = 11.sp) })
+                        }
+                    }
                 }
 
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Notes & Description") },
+                    label = { Text("Description") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customNotes,
+                    onValueChange = { customNotes = it },
+                    label = { Text("My private notes (kept across cloud syncs)") },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(
-                    text = "Sunrise Color Accent",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SunriseTextSecondary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EventColor.entries.forEach { colorOption ->
-                        val isSelected = selectedColor == colorOption
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color(colorOption.hex))
-                                .border(
-                                    width = if (isSelected) 3.dp else 0.dp,
-                                    color = if (isSelected) SunriseTextPrimary else Color.Transparent,
-                                    shape = CircleShape
-                                )
-                                .clickable { selectedColor = colorOption }
-                        )
+                if (!isTask) {
+                    EditorSectionLabel("Color")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EventColor.entries.forEach { colorOption ->
+                            val isSelected = selectedColor == colorOption
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(colorOption.hex))
+                                    .border(
+                                        width = if (isSelected) 3.dp else 0.dp,
+                                        color = if (isSelected) SunriseTextPrimary else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedColor = colorOption }
+                            )
+                        }
                     }
                 }
 
-                Text(
-                    text = "Repeat Rule",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SunriseTextSecondary
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RecurrenceRule.entries.forEach { rule ->
-                        FilterChip(
-                            selected = selectedRecurrence == rule,
-                            onClick = { selectedRecurrence = rule },
-                            label = { Text(rule.label, fontSize = 11.sp) }
-                        )
-                    }
+                validationError?.let {
+                    Text(it, fontSize = 12.sp, color = Color(0xFFD32F2F), modifier = Modifier.testTag("editor_validation_error"))
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel")
-                    }
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            val parsedDate = runCatching { LocalDate.parse(dateIso.trim()) }
-                                .getOrDefault(initialDate)
-                            val hourInt = (startHour.toIntOrNull() ?: 10).coerceIn(0, 23)
-                            val durMin = (durationMinutes.toIntOrNull() ?: 60).coerceIn(15, 720)
-                            val start = LocalTime.of(hourInt, 0)
-                            val end = start.plusMinutes(durMin.toLong()).let {
-                                if (it.isBefore(start)) LocalTime.of(23, 59) else it
+                            if (tagInput.isNotBlank()) addTag(tagInput)
+                            val parsedDate = runCatching { LocalDate.parse(dateIso.trim()) }.getOrNull()
+                            val start = if (isAllDay) LocalTime.MIDNIGHT else parseTime(startText)
+                            val end = when {
+                                isAllDay -> LocalTime.of(23, 59)
+                                isTask -> start?.plusMinutes(30)?.let { if (it.isBefore(start)) LocalTime.of(23, 59) else it }
+                                else -> parseTime(endText)
                             }
-
+                            validationError = when {
+                                title.isBlank() -> "Please add a title"
+                                parsedDate == null -> "Date must be YYYY-MM-DD"
+                                start == null || end == null -> "Times must be HH:MM (24-hour)"
+                                !isAllDay && !isTask && !end.isAfter(start) -> "End time must be after start time"
+                                else -> null
+                            }
+                            if (validationError != null) return@Button
+                            val recurrence = selectedRecurrence
                             onSave(
-                                CalendarEvent(
-                                    id = editingEvent?.id ?: "",
-                                    title = title.ifBlank { "Untitled Sunrise Event" },
-                                    description = description,
-                                    date = parsedDate,
-                                    startTime = start,
-                                    endTime = end,
+                                (editingEvent ?: CalendarEvent(
+                                    id = "", title = "", description = "", date = parsedDate!!,
+                                    startTime = start!!, endTime = end!!
+                                )).copy(
+                                    id = editingEvent?.id?.substringBefore("_") ?: "",
+                                    title = title.trim(),
+                                    description = description.trim(),
+                                    date = parsedDate!!,
+                                    startTime = start!!,
+                                    endTime = end!!,
                                     isAllDay = isAllDay,
-                                    location = location,
-                                    platform = selectedPlatform,
-                                    color = selectedColor,
-                                    recurrence = selectedRecurrence,
-                                    rsvpStatus = selectedRsvp,
-                                    socialHandle = socialHandle,
-                                    meetingUrl = meetingUrl,
-                                    attendees = editingEvent?.attendees ?: listOf("Ivy Chen"),
-                                    reminderMinutes = editingEvent?.reminderMinutes ?: 15,
-                                    isCompleted = editingEvent?.isCompleted ?: false
+                                    location = if (isTask) "Google Tasks · ${taskList.trim().ifBlank { "My Tasks" }}" else location.trim(),
+                                    platform = if (isTask) IntegrationPlatform.TASKS else selectedPlatform,
+                                    color = if (isTask) EventColor.EMERALD_TEAL else selectedColor,
+                                    recurrence = recurrence,
+                                    socialHandle = socialHandle.trim(),
+                                    meetingUrl = meetingUrl.trim(),
+                                    attendees = guestsText.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                                    reminderMinutes = reminderMinutes,
+                                    googleTaskListName = taskList.trim().ifBlank { "My Tasks" },
+                                    tags = tags,
+                                    customUserNotes = customNotes.trim(),
+                                    entryType = if (!isTask && recurrence != RecurrenceRule.NONE) CreationEntryType.SERIES else entryType,
+                                    seriesInterval = seriesInterval.toIntOrNull()?.coerceIn(1, 99) ?: 1,
+                                    seriesDaysOfWeek = seriesDays.sortedBy { it.value },
+                                    seriesEndCondition = seriesEnd,
+                                    seriesEndDateIso = if (seriesEnd == SeriesEndCondition.ON_DATE) seriesEndDate.trim() else "",
+                                    seriesMaxOccurrences = seriesCount.toIntOrNull()?.coerceIn(1, 400) ?: 10,
+                                    visibility = visibility,
+                                    availability = availability,
+                                    taskPriority = taskPriority
                                 )
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral)
+                        colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                        modifier = Modifier.testTag("editor_save_button")
                     ) {
-                        Text("Save Event")
+                        Text("Save ${entryType.label}")
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EditorSectionLabel(text: String) {
+    Text(text = text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SunriseTextSecondary)
 }
 
 @Composable

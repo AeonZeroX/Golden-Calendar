@@ -13,6 +13,8 @@ import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
+import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SunriseUserProfile
@@ -51,6 +53,12 @@ interface CalendarDataSource {
     fun savePasskeyCredentials(credentials: List<PasskeyCredential>) {}
     fun loadICalImportSummary(): ICalImportSummary = ICalImportSummary()
     fun saveICalImportSummary(summary: ICalImportSummary) {}
+    fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus()
+    fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {}
+    fun loadOAuthAccessToken(provider: SsoProvider): String = ""
+    fun saveOAuthAccessToken(provider: SsoProvider, token: String) {}
+    fun loadNotifiedEventKeys(): Set<String> = emptySet()
+    fun saveNotifiedEventKeys(keys: Set<String>) {}
     fun resetToFreshInstallation() {}
 }
 
@@ -753,7 +761,27 @@ class InMemoryCalendarDataSource(
         icalImportSummary = summary
     }
 
+    private var postgresStatus = PostgresqlDatabaseSyncStatus()
+    private val oauthTokens = mutableMapOf<SsoProvider, String>()
+    private var notifiedKeys = emptySet<String>()
+
+    override fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus = postgresStatus
+    override fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {
+        postgresStatus = status
+    }
+    override fun loadOAuthAccessToken(provider: SsoProvider): String = oauthTokens[provider].orEmpty()
+    override fun saveOAuthAccessToken(provider: SsoProvider, token: String) {
+        oauthTokens[provider] = token
+    }
+    override fun loadNotifiedEventKeys(): Set<String> = notifiedKeys
+    override fun saveNotifiedEventKeys(keys: Set<String>) {
+        notifiedKeys = keys
+    }
+
     override fun resetToFreshInstallation() {
+        postgresStatus = PostgresqlDatabaseSyncStatus()
+        oauthTokens.clear()
+        notifiedKeys = emptySet()
         events.clear()
         events.addAll(SunriseSeedData.initialEvents(anchorDate))
         accounts.clear()

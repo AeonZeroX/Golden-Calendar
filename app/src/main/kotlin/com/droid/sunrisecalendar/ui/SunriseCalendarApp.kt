@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,10 +84,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
+import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
@@ -122,8 +125,11 @@ import java.util.Locale
 @Composable
 fun SunriseCalendarApp(
     viewModel: CalendarViewModel,
-    onRefreshSystemWidget: () -> Unit = {}
+    onRefreshSystemWidget: () -> Unit = {},
+    onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onSyncPostgresNow: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     val baseDensity = LocalDensity.current
     val scaledDensity = Density(
@@ -213,7 +219,8 @@ fun SunriseCalendarApp(
                     onConfirmPasskeySso = { provider, handle ->
                         viewModel.signInWithPasskey(provider, handle)
                         onRefreshSystemWidget()
-                    }
+                    },
+                    onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
                 )
             }
 
@@ -387,6 +394,22 @@ fun SunriseCalendarApp(
                     },
                     onExportPhysicalIcsFile = { file ->
                         viewModel.exportEventsToPhysicalIcsFile(file)
+                    },
+                    postgresSyncStatus = state.postgresSyncStatus,
+                    isPostgresSyncInProgress = state.isPostgresSyncInProgress,
+                    onConfigurePostgresSync = { url, key ->
+                        viewModel.configurePostgresSync(url, key)
+                    },
+                    onSyncPostgresNow = onSyncPostgresNow,
+                    onLaunchRealOAuthLogin = onLaunchRealOAuthLogin,
+                    onTestStartingEventToast = {
+                        val targetEvent = state.eventsForSelectedDate.firstOrNull()
+                            ?: state.visibleEvents.firstOrNull()
+                        if (targetEvent != null) {
+                            val alert = SunriseEventNotificationEngine.buildAlertForEvent(targetEvent, minutesUntilStart = 5L)
+                            SunriseEventNotificationEngine.triggerAndroidEventStartingToastAndNotification(context, alert)
+                            viewModel.reportStatus(alert.toastMessage)
+                        }
                     },
                     onResetToFreshInstallation = {
                         viewModel.resetToFreshInstallation()
@@ -564,6 +587,55 @@ private fun SunriseAdaptiveWorkspace(
                     onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
                     onOpenSocialSignIn = { viewModel.reopenOnboarding() }
                 )
+
+                // Quick-Create (Event / Task / Series) & Tag Filter Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CreationEntryType.entries.forEach { entryType ->
+                        Surface(
+                            color = Color(0xFFFFEFEA),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .clickable { viewModel.openCreateEvent(state.selectedDate, entryType) }
+                                .testTag("quick_create_${entryType.name}")
+                        ) {
+                            Text(
+                                text = "+ ${entryType.label}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseCoral,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    state.knownTags.take(8).forEach { tag ->
+                        val isTagActive = state.isSearchActive && state.searchQuery.equals(tag, ignoreCase = true)
+                        Surface(
+                            color = if (isTagActive) SunriseCoral else Color(0xFFF3EFEA),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .clickable {
+                                    if (isTagActive) viewModel.toggleSearchActive() else viewModel.searchByTag(tag)
+                                }
+                                .testTag("tag_filter_chip_$tag")
+                        ) {
+                            Text(
+                                text = tag,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isTagActive) Color.White else SunriseTextPrimary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
 
                 // Compact Phone Mode: Expandable Mini-Month Scrubber in Top Header
                 AnimatedVisibility(
@@ -749,7 +821,13 @@ private fun SunriseAdaptiveWorkspace(
                 onDismiss = { viewModel.inspectEvent(null) },
                 onEdit = { viewModel.openEditEvent(it) },
                 onDelete = { viewModel.deleteEvent(it) },
-                onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) }
+                onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
+                onSaveTagsAndNotes = { id, tags, notes ->
+                    viewModel.updateEventTagsAndNotes(id, tags, notes)
+                    onRefreshSystemWidget()
+                },
+                onTagClick = { tag -> viewModel.searchByTag(tag) },
+                knownTags = state.knownTags
             )
         }
     }
@@ -760,7 +838,12 @@ private fun SunriseAdaptiveWorkspace(
             initialDate = state.selectedDate,
             editingEvent = state.editingEvent,
             onDismiss = { viewModel.closeEventEditor() },
-            onSave = { viewModel.saveEvent(it) }
+            onSave = {
+                viewModel.saveEvent(it)
+                onRefreshSystemWidget()
+            },
+            initialEntryType = state.editorEntryType,
+            knownTags = state.knownTags
         )
     }
 

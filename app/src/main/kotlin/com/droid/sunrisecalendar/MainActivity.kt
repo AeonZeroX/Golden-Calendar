@@ -1,26 +1,58 @@
 package com.droid.sunrisecalendar
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.data.OAuthClientRegistration
+import com.droid.sunrisecalendar.data.PendingOAuthRequest
+import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
+import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
+import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
 import com.droid.sunrisecalendar.widget.SunriseWidgetProvider
 import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
+    private var activeRepository: CalendarRepository? = null
+    private var activeViewModel: CalendarViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
+
         val today = LocalDate.now()
         val sqliteDataSource = SqliteCalendarDataSource(applicationContext, anchorDate = today)
         val repository = CalendarRepository(dataSource = sqliteDataSource, anchorDate = today)
+        activeRepository = repository
 
         setContent {
             SunriseCalendarTheme {
@@ -33,13 +65,205 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 )
+                activeViewModel = calendarViewModel
+
                 SunriseCalendarApp(
                     viewModel = calendarViewModel,
                     onRefreshSystemWidget = {
                         SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+                    },
+                    onLaunchRealOAuthLogin = { provider, loginHint ->
+                        launchRealProviderLogin(provider, loginHint)
+                    },
+                    onSyncPostgresNow = {
+                        triggerBackgroundCloudAndPostgresSync(repository, calendarViewModel, manualTrigger = true)
                     }
                 )
             }
         }
+
+        handleOAuthRedirectIntent(intent)
+        startStartingEventToastWatcher(repository)
+        lifecycleScope.launch {
+            delay(400)
+            activeViewModel?.let { vm ->
+                triggerBackgroundCloudAndPostgresSync(repository, vm, manualTrigger = false)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthRedirectIntent(intent)
+    }
+
+    private fun startStartingEventToastWatcher(repository: CalendarRepository) {
+        lifecycleScope.launch {
+            while (isActive) {
+                val dueAlerts = withContext(Dispatchers.Default) {
+                    repository.consumeDueStartingAlerts(LocalDate.now(), LocalTime.now())
+                }
+                dueAlerts.forEach { alert ->
+                    SunriseEventNotificationEngine.triggerAndroidEventStartingToastAndNotification(
+                        applicationContext,
+                        alert
+                    )
+                }
+                delay(60_000L)
+            }
+        }
+    }
+
+    private fun registrationFor(provider: SsoProvider): OAuthClientRegistration {
+        val clientId = when (provider) {
+            SsoProvider.GOOGLE -> getString(R.string.google_oauth_client_id)
+            SsoProvider.MICROSOFT -> getString(R.string.microsoft_oauth_client_id)
+            SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_id)
+            SsoProvider.THREADS -> getString(R.string.threads_oauth_client_id)
+        }.trim()
+        val clientSecret = if (provider == SsoProvider.THREADS) {
+            getString(R.string.threads_oauth_client_secret).trim()
+        } else {
+            ""
+        }
+        return OAuthClientRegistration(
+            provider = provider,
+            clientId = clientId,
+            redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+            clientSecret = clientSecret
+        )
+    }
+
+    private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
+        val registration = registrationFor(provider)
+        val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
+        savePendingOAuthRequest(request)
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(request.authorizationUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching { startActivity(browserIntent) }.isSuccess
+        if (launched) {
+            val msg = if (request.usesRealOAuth) {
+                "Opened ${provider.providerName} OAuth login page in browser"
+            } else {
+                "Opened ${provider.providerName} real login page (${provider.realLoginPageUrl})"
+            }
+            activeViewModel?.reportStatus(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+        } else {
+            activeViewModel?.reportStatus("No browser found to open ${provider.realLoginPageUrl}")
+        }
+    }
+
+    private fun handleOAuthRedirectIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "com.droid.sunrisecalendar" || data.path != "/oauth2redirect") return
+        val pending = loadPendingOAuthRequest() ?: return
+        clearPendingOAuthRequest()
+
+        val codeResult = RealOAuthLoginService.parseAuthorizationRedirect(data.toString(), pending.state)
+        if (codeResult.isFailure) {
+            val errMsg = codeResult.exceptionOrNull()?.message ?: "OAuth login cancelled"
+            activeViewModel?.reportStatus(errMsg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, errMsg)
+            return
+        }
+
+        val code = codeResult.getOrThrow()
+        val registration = registrationFor(pending.provider)
+        val repository = activeRepository ?: return
+
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val tokenResult = RealOAuthLoginService.exchangeCodeForToken(
+                    registration = registration,
+                    code = code,
+                    codeVerifier = pending.codeVerifier
+                )
+                if (!tokenResult.isSuccess) {
+                    return@withContext Result.failure<String>(
+                        IllegalStateException(tokenResult.error.ifBlank { "Token exchange failed" })
+                    )
+                }
+                val profile = RealOAuthLoginService.fetchAccountProfile(pending.provider, tokenResult.accessToken)
+                withContext(Dispatchers.Main) {
+                    activeViewModel?.completeRealOAuthLogin(pending.provider, profile, tokenResult)
+                }
+                val cloudCount = repository.syncLiveCloudCalendars()
+                if (repository.loadPostgresSyncStatus().isConfigured) {
+                    repository.syncWithPostgresql()
+                }
+                Result.success("Signed in to ${pending.provider.providerName} · synced $cloudCount cloud items")
+            }
+            val msg = outcome.getOrElse { it.message ?: "OAuth sync failed" }
+            activeViewModel?.refreshFromRepository(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+        }
+    }
+
+    private fun triggerBackgroundCloudAndPostgresSync(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        manualTrigger: Boolean
+    ) {
+        lifecycleScope.launch {
+            val hasCloudToken = SsoProvider.entries.any { repository.hasRealOAuthToken(it) }
+            val pgConfigured = repository.loadPostgresSyncStatus().isConfigured
+            if (!hasCloudToken && !pgConfigured && !manualTrigger) return@launch
+
+            viewModel.setPostgresSyncInProgress(true)
+            val statusMessage = withContext(Dispatchers.IO) {
+                val cloudSynced = if (hasCloudToken) repository.syncLiveCloudCalendars() else 0
+                val pgStatus = if (pgConfigured) repository.syncWithPostgresql() else repository.loadPostgresSyncStatus()
+                when {
+                    pgConfigured && cloudSynced > 0 -> "Synced $cloudSynced cloud items & ${pgStatus.lastSyncLabel}"
+                    pgConfigured -> pgStatus.lastSyncLabel
+                    cloudSynced > 0 -> "Synced $cloudSynced real cloud calendar items"
+                    else -> "Local SQLite persisted · configure PostgreSQL URL to sync with cloud"
+                }
+            }
+            viewModel.setPostgresSyncInProgress(false)
+            viewModel.refreshFromRepository(statusMessage)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+            if (manualTrigger) {
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, statusMessage)
+            }
+        }
+    }
+
+    private fun savePendingOAuthRequest(request: PendingOAuthRequest) {
+        getSharedPreferences(OAUTH_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("provider", request.provider.name)
+            .putString("state", request.state)
+            .putString("code_verifier", request.codeVerifier)
+            .putString("redirect_uri", request.redirectUri)
+            .putString("auth_url", request.authorizationUrl)
+            .putBoolean("uses_real_oauth", request.usesRealOAuth)
+            .apply()
+    }
+
+    private fun loadPendingOAuthRequest(): PendingOAuthRequest? {
+        val prefs = getSharedPreferences(OAUTH_PREFS, Context.MODE_PRIVATE)
+        val providerName = prefs.getString("provider", null) ?: return null
+        val provider = runCatching { SsoProvider.valueOf(providerName) }.getOrNull() ?: return null
+        return PendingOAuthRequest(
+            provider = provider,
+            state = prefs.getString("state", "") ?: "",
+            codeVerifier = prefs.getString("code_verifier", "") ?: "",
+            redirectUri = prefs.getString("redirect_uri", RealOAuthLoginService.DEFAULT_REDIRECT_URI)
+                ?: RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+            authorizationUrl = prefs.getString("auth_url", "") ?: "",
+            usesRealOAuth = prefs.getBoolean("uses_real_oauth", false)
+        )
+    }
+
+    private fun clearPendingOAuthRequest() {
+        getSharedPreferences(OAUTH_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
+    companion object {
+        private const val OAUTH_PREFS = "sunrise_pending_oauth"
     }
 }

@@ -1414,7 +1414,8 @@ fun SsoSignOnDialog(
     provider: SsoProvider,
     onDismiss: () -> Unit,
     onConfirmSso: (SsoProvider, String) -> Unit,
-    onConfirmPasskeySso: (SsoProvider, String) -> Unit = { p, h -> onConfirmSso(p, h) }
+    onConfirmPasskeySso: (SsoProvider, String) -> Unit = { p, h -> onConfirmSso(p, h) },
+    onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
 ) {
     var ssoHandle by remember(provider) { mutableStateOf(provider.defaultAccountHandle) }
     var ssoPassword by remember(provider) { mutableStateOf("••••••••••••") }
@@ -1498,6 +1499,27 @@ fun SsoSignOnDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    OutlinedButton(
+                        onClick = { onLaunchRealOAuthLogin(provider, ssoHandle) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("launch_real_oauth_button_${provider.name}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Login,
+                            contentDescription = null,
+                            tint = brandColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Open Live ${provider.providerName} Login Page (${provider.realLoginPageUrl.substringAfter("https://").substringBefore("/")})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = brandColor
+                        )
+                    }
 
                     OutlinedButton(
                         onClick = { onConfirmPasskeySso(provider, ssoHandle) },

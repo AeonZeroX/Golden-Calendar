@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Optional OAuth 2.0 Client IDs registered in Google Cloud, Microsoft Entra, Meta/Facebook & Threads consoles.
+      When non-blank, RealOAuthLoginService launches the full PKCE OAuth2 flow and receives tokens at
+      com.droid.sunrisecalendar:/oauth2redirect. When blank, it opens the provider's real web login page.
+    -->
+    <string name="google_oauth_client_id" translatable="false"></string>
+    <string name="microsoft_oauth_client_id" translatable="false"></string>
+    <string name="facebook_oauth_client_id" translatable="false"></string>
+    <string name="threads_oauth_client_id" translatable="false"></string>
+    <string name="threads_oauth_client_secret" translatable="false"></string>
+</resources>
