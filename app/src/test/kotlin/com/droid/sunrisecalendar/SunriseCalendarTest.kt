@@ -1028,4 +1028,107 @@ class SunriseCalendarTest {
         assertTrue(syncCollectionXml.contains("<D:status>HTTP/1.1 404 Not Found</D:status>"))
         assertTrue(syncCollectionXml.contains(token))
     }
+
+    @Test
+    fun googleCredentialManagerBridge_customTabsLauncher_andMetaThreadsFacebookLongLivedOAuthWorkEndToEnd() {
+        // 1. Google Sign-In Step 1: Credential Manager GetSignInWithGoogleOption config & OIDC ID Token JWT decoding
+        val googleSignInConfig = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.buildCredentialManagerSignInConfig(
+            serverClientId = "123456789-web.apps.googleusercontent.com",
+            filterByAuthorizedAccounts = false,
+            autoSelectEnabled = true,
+            nonce = "nonce-xyz-987"
+        )
+        assertEquals("com.google.android.libraries.identity.googleid.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL", googleSignInConfig.credentialType)
+        assertEquals("123456789-web.apps.googleusercontent.com", googleSignInConfig.serverClientId)
+        assertEquals("nonce-xyz-987", googleSignInConfig.nonce)
+
+        val headerB64 = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
+        val payloadB64 = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"sub":"google-uid-999","email":"ivy.google@sunrise.app","name":"Ivy Google"}""".toByteArray())
+        val sampleJwt = "$headerB64.$payloadB64.signature_bytes"
+        val jwtProfile = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.parseGoogleIdTokenJwt(sampleJwt)
+        assertEquals("google-uid-999", jwtProfile.accountId)
+        assertEquals("ivy.google@sunrise.app", jwtProfile.email)
+        assertEquals("Ivy Google", jwtProfile.displayName)
+
+        // 2. Google Sign-In Step 2: Decoupled AuthorizationClient scope request for Calendar & Tasks
+        val authScopeReq = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.buildCalendarAndTasksAuthorizationRequest(
+            serverClientId = "123456789-web.apps.googleusercontent.com",
+            requestedScopes = setOf(
+                com.droid.sunrisecalendar.model.GoogleSyncScope.CALENDAR_EVENTS,
+                com.droid.sunrisecalendar.model.GoogleSyncScope.GOOGLE_TASKS
+            ),
+            requestOfflineAccess = true
+        )
+        assertTrue(authScopeReq.oauthScopes.contains("https://www.googleapis.com/auth/calendar"))
+        assertTrue(authScopeReq.oauthScopes.contains("https://www.googleapis.com/auth/calendar.events"))
+        assertTrue(authScopeReq.oauthScopes.contains("https://www.googleapis.com/auth/tasks"))
+        assertFalse(authScopeReq.oauthScopes.contains("openid"))
+        assertTrue(authScopeReq.requestOfflineAccess)
+
+        // 3. Threads & Instagram '#_' Redirect Sanitization + Two-Stage 60-Day Long-Lived Token Exchange
+        val threadsRedirectWithHashUnderscore =
+            "com.droid.sunrisecalendar:/oauth2redirect?code=AQD_threads_auth_code_777%23_&state=state-threads-1#_"
+        val parsedCode = com.droid.sunrisecalendar.data.RealOAuthLoginService.parseAuthorizationRedirect(
+            redirectUri = threadsRedirectWithHashUnderscore,
+            expectedState = "state-threads-1"
+        )
+        assertTrue(parsedCode.isSuccess)
+        assertEquals("AQD_threads_auth_code_777", parsedCode.getOrThrow())
+
+        val threadsReg = com.droid.sunrisecalendar.data.OAuthClientRegistration(
+            provider = SsoProvider.THREADS,
+            clientId = "threads-app-123",
+            redirectUri = com.droid.sunrisecalendar.data.RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+            clientSecret = "threads-secret-xyz"
+        )
+        val threadsLongLivedUrl = com.droid.sunrisecalendar.data.RealOAuthLoginService.buildLongLivedTokenExchangeUrl(
+            registration = threadsReg,
+            shortLivedAccessToken = "TH_SHORT_TOKEN_1H"
+        )
+        assertTrue(threadsLongLivedUrl.startsWith("https://graph.threads.net/access_token"))
+        assertTrue(threadsLongLivedUrl.contains("grant_type=th_exchange_token"))
+        assertTrue(threadsLongLivedUrl.contains("access_token=TH_SHORT_TOKEN_1H"))
+
+        val threadsRefreshUrl = com.droid.sunrisecalendar.data.RealOAuthLoginService.buildThreadsTokenRefreshUrl(
+            longLivedAccessToken = "TH_LONG_TOKEN_60D"
+        )
+        assertTrue(threadsRefreshUrl.startsWith("https://graph.threads.net/refresh_access_token"))
+        assertTrue(threadsRefreshUrl.contains("grant_type=th_refresh_token"))
+
+        // 4. Facebook Long-Lived Token Exchange & Connected Instagram Business Account Discovery
+        val fbReg = com.droid.sunrisecalendar.data.OAuthClientRegistration(
+            provider = SsoProvider.FACEBOOK,
+            clientId = "fb-app-456",
+            redirectUri = "fb456://authorize",
+            clientSecret = "fb-secret-abc"
+        )
+        val fbLongLivedUrl = com.droid.sunrisecalendar.data.RealOAuthLoginService.buildLongLivedTokenExchangeUrl(
+            registration = fbReg,
+            shortLivedAccessToken = "FB_SHORT_TOKEN"
+        )
+        assertTrue(fbLongLivedUrl.startsWith("https://graph.facebook.com/v19.0/oauth/access_token"))
+        assertTrue(fbLongLivedUrl.contains("grant_type=fb_exchange_token"))
+        assertTrue(fbLongLivedUrl.contains("fb_exchange_token=FB_SHORT_TOKEN"))
+
+        val igGraphJson = """
+            {
+              "data": [
+                {
+                  "id": "page-1",
+                  "name": "Sunrise Design Studio",
+                  "instagram_business_account": {
+                    "id": "ig-biz-888",
+                    "username": "sunrise.studio",
+                    "name": "Sunrise Studio Official"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val igProfile = com.droid.sunrisecalendar.data.RealOAuthLoginService.parseInstagramConnectedProfileResponse(igGraphJson)
+        assertEquals("ig-biz-888", igProfile.accountId)
+        assertEquals("@sunrise.studio", igProfile.displayName)
+    }
 }

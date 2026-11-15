@@ -507,6 +507,25 @@ class SunriseSqliteAndWidgetIntegrationTest {
 
         val acls = repo4.loadCalendarAclEntries("primary")
         assertTrue(acls.any { it.granteeEmail == "colleague@sunrise.app" && it.role == com.droid.sunrisecalendar.model.CalendarAclRole.WRITER })
+
+        // Verify v1.9.0 Chrome Custom Tabs Intent builder & Google Credential Manager Bundle on Android Context
+        val customTabIntent = com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher.buildCustomTabsIntent(
+            context = context,
+            url = "https://threads.net/oauth/authorize?client_id=test"
+        )
+        assertTrue(customTabIntent.hasExtra(com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher.EXTRA_SESSION))
+        assertTrue(customTabIntent.hasExtra(com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher.EXTRA_TOOLBAR_COLOR))
+        assertEquals(1, customTabIntent.getIntExtra(com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher.EXTRA_TITLE_VISIBILITY_STATE, 0))
+
+        val credSignInConfig = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.buildCredentialManagerSignInConfig(
+            serverClientId = "987654321-web.apps.googleusercontent.com",
+            nonce = "robo-nonce-1"
+        )
+        val credBundle = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.buildCredentialManagerBundle(credSignInConfig)
+        assertEquals(
+            "987654321-web.apps.googleusercontent.com",
+            credBundle.getString("com.google.android.libraries.identity.googleid.BUNDLE_KEY_SERVER_CLIENT_ID")
+        )
         dataSource4.close()
     }
 }

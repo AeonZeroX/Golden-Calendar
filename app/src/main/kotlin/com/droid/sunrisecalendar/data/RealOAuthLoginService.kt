@@ -3,10 +3,15 @@ package com.droid.sunrisecalendar.data
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
 import android.provider.CalendarContract
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.SsoProvider
 import java.net.HttpURLConnection
@@ -82,8 +87,8 @@ object RealOAuthLoginService {
             "https://www.googleapis.com/auth/tasks"
         )
         SsoProvider.MICROSOFT -> listOf("openid", "email", "profile", "offline_access", "User.Read", "Calendars.ReadWrite", "Tasks.ReadWrite")
-        SsoProvider.FACEBOOK -> listOf("public_profile", "email")
-        SsoProvider.THREADS -> listOf("threads_basic")
+        SsoProvider.FACEBOOK -> listOf("public_profile", "email", "instagram_basic", "pages_show_list")
+        SsoProvider.THREADS -> listOf("threads_basic", "threads_content_publish", "instagram_business_basic")
     }
 
     fun authorizationEndpoint(provider: SsoProvider): String = when (provider) {
@@ -178,23 +183,122 @@ object RealOAuthLoginService {
         )
     }
 
-    /** Parses `redirect_uri?code=...&state=...` and validates the anti-CSRF state. */
+    /**
+     * Parses `redirect_uri?code=...&state=...` and validates the anti-CSRF state.
+     * Also strips Meta Threads / Instagram trailing `#_` fragments (both literal and URL-encoded `%23_`).
+     */
     fun parseAuthorizationRedirect(redirectUri: String, expectedState: String): Result<String> {
-        val query = redirectUri.substringAfter('?', "").substringBefore('#')
+        val sanitizedUri = redirectUri.trim().removeSuffix("#_")
+        val query = sanitizedUri.substringAfter('?', "").substringBefore('#')
         val params = query.split('&')
             .filter { it.contains('=') }
             .associate {
                 URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
             }
         params["error"]?.let { return Result.failure(IllegalStateException("Provider returned error: $it ${params["error_description"].orEmpty()}".trim())) }
-        val state = params["state"].orEmpty()
+        val state = params["state"].orEmpty().removeSuffix("#_").trim()
         if (state.isBlank() || state != expectedState) {
             return Result.failure(SecurityException("OAuth state mismatch — possible CSRF, login rejected"))
         }
-        val code = params["code"].orEmpty()
+        val code = params["code"].orEmpty().removeSuffix("#_").trim()
         if (code.isBlank()) return Result.failure(IllegalStateException("No authorization code in redirect"))
         return Result.success(code)
     }
+
+    /**
+     * Builds the second-stage URL to exchange a short-lived (1-hour) Meta Threads or Facebook token
+     * for a 60-day long-lived access token (`th_exchange_token` / `fb_exchange_token`).
+     */
+    fun buildLongLivedTokenExchangeUrl(
+        registration: OAuthClientRegistration,
+        shortLivedAccessToken: String
+    ): String {
+        return when (registration.provider) {
+            SsoProvider.THREADS -> {
+                "https://graph.threads.net/access_token" +
+                    "?grant_type=th_exchange_token" +
+                    "&client_secret=${enc(registration.clientSecret)}" +
+                    "&access_token=${enc(shortLivedAccessToken)}"
+            }
+            SsoProvider.FACEBOOK -> {
+                "https://graph.facebook.com/v19.0/oauth/access_token" +
+                    "?grant_type=fb_exchange_token" +
+                    "&client_id=${enc(registration.clientId)}" +
+                    "&client_secret=${enc(registration.clientSecret)}" +
+                    "&fb_exchange_token=${enc(shortLivedAccessToken)}"
+            }
+            else -> ""
+        }
+    }
+
+    /**
+     * Builds the URL to refresh a 60-day long-lived Meta Threads token (`th_refresh_token`).
+     */
+    fun buildThreadsTokenRefreshUrl(longLivedAccessToken: String): String =
+        "https://graph.threads.net/refresh_access_token" +
+            "?grant_type=th_refresh_token" +
+            "&access_token=${enc(longLivedAccessToken)}"
+
+    /**
+     * Exchanges a short-lived Threads or Facebook token for a 60-day long-lived token when `clientSecret` is configured.
+     * Falls back to returning [shortLivedResult] unchanged if not applicable or if the network call fails.
+     */
+    fun exchangeForLongLivedToken(
+        registration: OAuthClientRegistration,
+        shortLivedResult: OAuthTokenResult
+    ): OAuthTokenResult {
+        if (!shortLivedResult.isSuccess || registration.clientSecret.isBlank()) return shortLivedResult
+        val url = buildLongLivedTokenExchangeUrl(registration, shortLivedResult.accessToken)
+        if (url.isBlank()) return shortLivedResult
+        return runCatching {
+            val response = HttpJson.request(url = url, method = "GET")
+            val upgraded = parseTokenResponse(response.body)
+            if (upgraded.isSuccess) upgraded else shortLivedResult
+        }.getOrDefault(shortLivedResult)
+    }
+
+    private fun extractJsonString(json: String, key: String): String {
+        val match = Regex(""""$key"\s*:\s*"([^"]*)"""").find(json)
+        return match?.groupValues?.getOrNull(1).orEmpty()
+    }
+
+    /**
+     * Parses a connected Instagram Business / Creator account from Facebook Graph `/me/accounts?fields=id,name,instagram_business_account{id,username,name}`.
+     */
+    fun parseInstagramConnectedProfileResponse(json: String): OAuthAccountProfile = runCatching {
+        val root = JSONObject(json)
+        val data = root.optJSONArray("data")
+        if (data != null) {
+            for (i in 0 until data.length()) {
+                val page = data.getJSONObject(i)
+                val igBiz = page.optJSONObject("instagram_business_account") ?: continue
+                val igId = igBiz.optString("id")
+                val username = igBiz.optString("username")
+                val name = igBiz.optString("name")
+                if (igId.isNotBlank() || username.isNotBlank()) {
+                    return OAuthAccountProfile(
+                        accountId = igId,
+                        email = name,
+                        displayName = if (username.isNotBlank()) "@${username.removePrefix("@")}" else name
+                    )
+                }
+            }
+        }
+        val igBlock = json.substringAfter("\"instagram_business_account\"", "")
+        if (igBlock.isNotBlank()) {
+            val igId = extractJsonString(igBlock, "id")
+            val username = extractJsonString(igBlock, "username")
+            val name = extractJsonString(igBlock, "name")
+            if (igId.isNotBlank() || username.isNotBlank()) {
+                return OAuthAccountProfile(
+                    accountId = igId,
+                    email = name,
+                    displayName = if (username.isNotBlank()) "@${username.removePrefix("@")}" else name
+                )
+            }
+        }
+        OAuthAccountProfile("", "", "")
+    }.getOrElse { OAuthAccountProfile("", "", "") }
 
     fun buildTokenRequestBody(
         registration: OAuthClientRegistration,
@@ -255,6 +359,162 @@ object RealOAuthLoginService {
     fun fetchAccountProfile(provider: SsoProvider, accessToken: String): OAuthAccountProfile = runCatching {
         val response = HttpJson.request(profileEndpoint(provider), bearerToken = accessToken)
         parseProfileResponse(provider, response.body)
+    }.getOrElse { OAuthAccountProfile("", "", "") }
+}
+
+/**
+ * Launches OAuth 2.0 flows inside an in-app Chrome Custom Tab (`android.support.customtabs.extra.*`),
+ * as required by Google OAuth 2.0 and Meta Threads / Instagram / Facebook embedded-WebView policies.
+ */
+object SunriseCustomTabsLauncher {
+    const val EXTRA_SESSION = "android.support.customtabs.extra.SESSION"
+    const val EXTRA_TOOLBAR_COLOR = "android.support.customtabs.extra.TOOLBAR_COLOR"
+    const val EXTRA_TITLE_VISIBILITY_STATE = "android.support.customtabs.extra.TITLE_VISIBILITY"
+    const val EXTRA_SHARE_STATE = "androidx.browser.customtabs.extra.SHARE_STATE"
+    const val ACTION_CUSTOM_TABS_CONNECTION = "android.support.customtabs.action.CustomTabsService"
+    const val SHOW_PAGE_TITLE = 1
+    const val SHARE_STATE_OFF = 2
+    private const val SUNRISE_CORAL_TOOLBAR_COLOR = 0xFFFF5A36.toInt()
+
+    fun resolveCustomTabsPackage(context: Context): String? = runCatching {
+        val pm = context.packageManager ?: return null
+        val serviceIntent = Intent(ACTION_CUSTOM_TABS_CONNECTION)
+        val resolvedList = pm.queryIntentServices(serviceIntent, 0)
+        val packages = resolvedList.mapNotNull { it.serviceInfo?.packageName }
+        when {
+            "com.android.chrome" in packages -> "com.android.chrome"
+            packages.isNotEmpty() -> packages.first()
+            else -> null
+        }
+    }.getOrNull()
+
+    fun buildCustomTabsIntent(
+        context: Context,
+        url: String,
+        toolbarColorInt: Int = SUNRISE_CORAL_TOOLBAR_COLOR
+    ): Intent {
+        val sessionBundle = Bundle().apply {
+            putBinder(EXTRA_SESSION, Binder())
+        }
+        return Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            putExtras(sessionBundle)
+            putExtra(EXTRA_TOOLBAR_COLOR, toolbarColorInt)
+            putExtra(EXTRA_TITLE_VISIBILITY_STATE, SHOW_PAGE_TITLE)
+            putExtra(EXTRA_SHARE_STATE, SHARE_STATE_OFF)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            resolveCustomTabsPackage(context)?.let { setPackage(it) }
+        }
+    }
+
+    fun launchOAuthUrl(context: Context, url: String): Boolean {
+        val customTabIntent = buildCustomTabsIntent(context, url)
+        if (runCatching { context.startActivity(customTabIntent) }.isSuccess) {
+            return true
+        }
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(fallbackIntent) }.isSuccess
+    }
+}
+
+/**
+ * Implements Google's two-step Android Sign-In & Authorization architecture:
+ * 1. Authentication via Android Credential Manager (`GetSignInWithGoogleOption` / `GoogleIdTokenCredential` JWT).
+ * 2. Incremental Authorization via Google Identity `AuthorizationClient` for Calendar, Tasks, Contacts & Drive scopes.
+ */
+object SunriseGoogleSignInBridge {
+    const val GOOGLE_ID_TOKEN_CREDENTIAL_TYPE =
+        "com.google.android.libraries.identity.googleid.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL"
+    const val BUNDLE_KEY_SERVER_CLIENT_ID =
+        "com.google.android.libraries.identity.googleid.BUNDLE_KEY_SERVER_CLIENT_ID"
+    const val BUNDLE_KEY_FILTER_BY_AUTHORIZED_ACCOUNTS =
+        "com.google.android.libraries.identity.googleid.BUNDLE_KEY_FILTER_BY_AUTHORIZED_ACCOUNTS"
+    const val BUNDLE_KEY_AUTO_SELECT_ENABLED =
+        "com.google.android.libraries.identity.googleid.BUNDLE_KEY_AUTO_SELECT_ENABLED"
+    const val BUNDLE_KEY_NONCE =
+        "com.google.android.libraries.identity.googleid.BUNDLE_KEY_NONCE"
+
+    data class GoogleCredentialManagerSignInConfig(
+        val credentialType: String = GOOGLE_ID_TOKEN_CREDENTIAL_TYPE,
+        val serverClientId: String,
+        val filterByAuthorizedAccounts: Boolean = false,
+        val autoSelectEnabled: Boolean = false,
+        val nonce: String = RealOAuthLoginService.generateState()
+    )
+
+    data class GoogleAuthorizationScopeRequest(
+        val serverClientId: String,
+        val oauthScopes: List<String>,
+        val requestOfflineAccess: Boolean = true
+    )
+
+    fun buildCredentialManagerSignInConfig(
+        serverClientId: String,
+        filterByAuthorizedAccounts: Boolean = false,
+        autoSelectEnabled: Boolean = false,
+        nonce: String = RealOAuthLoginService.generateState()
+    ): GoogleCredentialManagerSignInConfig = GoogleCredentialManagerSignInConfig(
+        serverClientId = serverClientId.trim(),
+        filterByAuthorizedAccounts = filterByAuthorizedAccounts,
+        autoSelectEnabled = autoSelectEnabled,
+        nonce = nonce
+    )
+
+    fun buildCredentialManagerBundle(config: GoogleCredentialManagerSignInConfig): Bundle =
+        Bundle().apply {
+            putString(BUNDLE_KEY_SERVER_CLIENT_ID, config.serverClientId)
+            putBoolean(BUNDLE_KEY_FILTER_BY_AUTHORIZED_ACCOUNTS, config.filterByAuthorizedAccounts)
+            putBoolean(BUNDLE_KEY_AUTO_SELECT_ENABLED, config.autoSelectEnabled)
+            putString(BUNDLE_KEY_NONCE, config.nonce)
+        }
+
+    fun buildCalendarAndTasksAuthorizationRequest(
+        serverClientId: String,
+        requestedScopes: Set<GoogleSyncScope> = GoogleSyncScope.entries.toSet(),
+        requestOfflineAccess: Boolean = true
+    ): GoogleAuthorizationScopeRequest {
+        val scopes = mutableListOf<String>()
+        if (GoogleSyncScope.CALENDAR_EVENTS in requestedScopes) {
+            scopes.add("https://www.googleapis.com/auth/calendar")
+            scopes.add("https://www.googleapis.com/auth/calendar.events")
+        }
+        if (GoogleSyncScope.GOOGLE_TASKS in requestedScopes) {
+            scopes.add("https://www.googleapis.com/auth/tasks")
+        }
+        if (GoogleSyncScope.GOOGLE_CONTACTS in requestedScopes) {
+            scopes.add("https://www.googleapis.com/auth/contacts.readonly")
+        }
+        if (GoogleSyncScope.GOOGLE_DRIVE in requestedScopes) {
+            scopes.add("https://www.googleapis.com/auth/drive.readonly")
+        }
+        if (GoogleSyncScope.GMAIL_RESERVATIONS in requestedScopes) {
+            scopes.add("https://www.googleapis.com/auth/gmail.readonly")
+        }
+        return GoogleAuthorizationScopeRequest(
+            serverClientId = serverClientId.trim(),
+            oauthScopes = scopes.distinct(),
+            requestOfflineAccess = requestOfflineAccess
+        )
+    }
+
+    /**
+     * Decodes a 3-segment OpenID Connect `id_token` JWT returned by Google Credential Manager or OAuth token endpoint.
+     */
+    fun parseGoogleIdTokenJwt(idTokenJwt: String): OAuthAccountProfile = runCatching {
+        val segments = idTokenJwt.trim().split('.')
+        if (segments.size < 2) return OAuthAccountProfile("", "", "")
+        val payloadJson = String(java.util.Base64.getUrlDecoder().decode(segments[1]), Charsets.UTF_8)
+        val obj = runCatching { JSONObject(payloadJson) }.getOrNull()
+        fun field(key: String): String {
+            val fromObj = obj?.optString(key).orEmpty()
+            if (fromObj.isNotBlank()) return fromObj
+            return Regex(""""$key"\s*:\s*"([^"]*)"""").find(payloadJson)?.groupValues?.getOrNull(1).orEmpty()
+        }
+        val sub = field("sub")
+        val email = field("email")
+        val name = field("name").ifBlank { field("given_name") }
+        OAuthAccountProfile(accountId = sub, email = email, displayName = name)
     }.getOrElse { OAuthAccountProfile("", "", "") }
 }
 

@@ -18,7 +18,9 @@ import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
+import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
+import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
@@ -122,10 +124,10 @@ class MainActivity : ComponentActivity() {
             SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_id)
             SsoProvider.THREADS -> getString(R.string.threads_oauth_client_id)
         }.trim()
-        val clientSecret = if (provider == SsoProvider.THREADS) {
-            getString(R.string.threads_oauth_client_secret).trim()
-        } else {
-            ""
+        val clientSecret = when (provider) {
+            SsoProvider.THREADS -> getString(R.string.threads_oauth_client_secret).trim()
+            SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_secret).trim()
+            else -> ""
         }
         return OAuthClientRegistration(
             provider = provider,
@@ -139,15 +141,12 @@ class MainActivity : ComponentActivity() {
         val registration = registrationFor(provider)
         val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
         savePendingOAuthRequest(request)
-        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(request.authorizationUrl)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val launched = runCatching { startActivity(browserIntent) }.isSuccess
+        val launched = SunriseCustomTabsLauncher.launchOAuthUrl(this, request.authorizationUrl)
         if (launched) {
             val msg = if (request.usesRealOAuth) {
-                "Opened ${provider.providerName} OAuth login page in browser"
+                "Opened ${provider.providerName} OAuth login in Chrome Custom Tab"
             } else {
-                "Opened ${provider.providerName} real login page (${provider.realLoginPageUrl})"
+                "Opened ${provider.providerName} real login page in Chrome Custom Tab (${provider.realLoginPageUrl})"
             }
             activeViewModel?.reportStatus(msg)
             SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
@@ -158,7 +157,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthRedirectIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme != "com.droid.sunrisecalendar" || data.path != "/oauth2redirect") return
+        val isAppRedirect = data.scheme == "com.droid.sunrisecalendar" && data.path == "/oauth2redirect"
+        val isFbRedirect = data.scheme?.startsWith("fb") == true && data.host == "authorize"
+        if (!isAppRedirect && !isFbRedirect) return
         val pending = loadPendingOAuthRequest() ?: return
         clearPendingOAuthRequest()
 
@@ -176,17 +177,30 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                val tokenResult = RealOAuthLoginService.exchangeCodeForToken(
+                val shortLivedTokenResult = RealOAuthLoginService.exchangeCodeForToken(
                     registration = registration,
                     code = code,
                     codeVerifier = pending.codeVerifier
                 )
-                if (!tokenResult.isSuccess) {
+                if (!shortLivedTokenResult.isSuccess) {
                     return@withContext Result.failure<String>(
-                        IllegalStateException(tokenResult.error.ifBlank { "Token exchange failed" })
+                        IllegalStateException(shortLivedTokenResult.error.ifBlank { "Token exchange failed" })
                     )
                 }
-                val profile = RealOAuthLoginService.fetchAccountProfile(pending.provider, tokenResult.accessToken)
+                val tokenResult = RealOAuthLoginService.exchangeForLongLivedToken(
+                    registration = registration,
+                    shortLivedResult = shortLivedTokenResult
+                )
+                val fetchedProfile = RealOAuthLoginService.fetchAccountProfile(pending.provider, tokenResult.accessToken)
+                val profile = if (
+                    pending.provider == SsoProvider.GOOGLE &&
+                    fetchedProfile.email.isBlank() &&
+                    tokenResult.idToken.isNotBlank()
+                ) {
+                    SunriseGoogleSignInBridge.parseGoogleIdTokenJwt(tokenResult.idToken)
+                } else {
+                    fetchedProfile
+                }
                 withContext(Dispatchers.Main) {
                     activeViewModel?.completeRealOAuthLogin(pending.provider, profile, tokenResult)
                 }

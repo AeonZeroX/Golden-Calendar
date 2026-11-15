@@ -8,6 +8,7 @@
     <string name="google_oauth_client_id" translatable="false"></string>
     <string name="microsoft_oauth_client_id" translatable="false"></string>
     <string name="facebook_oauth_client_id" translatable="false"></string>
+    <string name="facebook_oauth_client_secret" translatable="false"></string>
     <string name="threads_oauth_client_id" translatable="false"></string>
     <string name="threads_oauth_client_secret" translatable="false"></string>
 </resources>
