@@ -897,13 +897,16 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(isIntegrationsSheetOpen = open)
     }
 
-    fun saveEvent(event: CalendarEvent) {
+    fun saveEvent(
+        event: CalendarEvent,
+        scope: com.droid.sunrisecalendar.model.RecurrenceEditScope = com.droid.sunrisecalendar.model.RecurrenceEditScope.ALL_INSTANCES
+    ) {
         val isEdit = event.id.isNotBlank()
         val normalized = event.copy(
             tags = event.tags.map { CalendarRepository.normalizeTag(it) }.filter { it.length > 1 }.distinct(),
             isModifiedByUser = event.isModifiedByUser || isEdit
         )
-        val saved = repository.saveEvent(normalized)
+        val saved = repository.saveEventWithScope(normalized, scope)
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
             isEventEditorOpen = false,
@@ -989,8 +992,11 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(isPostgresSyncInProgress = inProgress)
     }
 
-    fun deleteEvent(eventId: String) {
-        repository.deleteEvent(eventId)
+    fun deleteEvent(
+        eventId: String,
+        scope: com.droid.sunrisecalendar.model.RecurrenceEditScope = com.droid.sunrisecalendar.model.RecurrenceEditScope.ALL_INSTANCES
+    ) {
+        repository.deleteEventWithScope(eventId, scope)
         _uiState.value = _uiState.value.copy(
             inspectingEvent = null,
             editingEvent = null,
@@ -1041,9 +1047,11 @@ class CalendarViewModel(
         val rangeEnd = maxOf(monthDates.last(), selected.plusDays(21), current.today.plusDays(21))
 
         val query = current.searchQuery.trim()
-        val expanded = repository.rawEvents.value
-            .filter { it.platform in enabledPlatforms }
-            .flatMap { CalendarDateUtils.expandEventOccurrences(it, rangeStart, rangeEnd) }
+        val expanded = CalendarDateUtils.expandSeriesWithExceptions(
+            events = repository.rawEvents.value.filter { it.platform in enabledPlatforms },
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd
+        )
             .filter { event ->
                 if (query.isEmpty()) {
                     true

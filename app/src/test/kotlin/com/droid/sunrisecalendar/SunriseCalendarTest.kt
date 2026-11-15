@@ -753,7 +753,279 @@ class SunriseCalendarTest {
         // 3. Disconnect a social media login and verify session state updates
         viewModel.disconnectSocialMediaAccount(SsoProvider.FACEBOOK)
         assertEquals(3, viewModel.uiState.value.socialAuthSessions.count { it.isConnected })
-        assertEquals(4, viewModel.uiState.value.backendDatabaseHealth.schemaVersion)
+        assertEquals(5, viewModel.uiState.value.backendDatabaseHealth.schemaVersion)
         assertTrue(viewModel.uiState.value.backendDatabaseHealth.walModeEnabled)
+    }
+
+    @Test
+    fun recurrenceScopes_thisInstanceThisAndFollowingAllInstances_preserveExceptionsAndSplitCleanly() {
+        val dataSource = InMemoryCalendarDataSource(anchorDate = anchorDate)
+        val repository = CalendarRepository(dataSource = dataSource, anchorDate = anchorDate)
+
+        // 1. Create a daily recurring series starting on 2026-11-10 for 5 occurrences
+        val master = repository.saveEvent(
+            CalendarEvent(
+                id = "series-daily-standup",
+                title = "Engineering Standup",
+                date = anchorDate,
+                startTime = LocalTime.of(9, 0),
+                endTime = LocalTime.of(9, 30),
+                recurrence = RecurrenceRule.DAILY,
+                entryType = com.droid.sunrisecalendar.model.CreationEntryType.SERIES,
+                seriesEndCondition = com.droid.sunrisecalendar.model.SeriesEndCondition.AFTER_OCCURRENCES,
+                seriesMaxOccurrences = 5
+            )
+        )
+
+        val day2 = anchorDate.plusDays(1) // 2026-11-11
+        val day3 = anchorDate.plusDays(2) // 2026-11-12
+        val day4 = anchorDate.plusDays(3) // 2026-11-13
+
+        // 2. Edit a single occurrence (day2) with THIS_INSTANCE scope -> creates an exception without overwriting master
+        val day2VirtualOccurrence = repository.eventsForDate(day2).first { it.id.startsWith("series-daily-standup") }
+        repository.saveEventWithScope(
+            event = day2VirtualOccurrence.copy(
+                title = "Engineering Standup (Moved to 10:30)",
+                startTime = LocalTime.of(10, 30),
+                endTime = LocalTime.of(11, 0)
+            ),
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.THIS_INSTANCE
+        )
+
+        assertEquals("Engineering Standup", repository.eventsForDate(anchorDate).first { it.title.startsWith("Engineering Standup") }.title)
+        val day2Events = repository.eventsForDate(day2).filter { it.title.startsWith("Engineering Standup") }
+        assertEquals(1, day2Events.size)
+        assertEquals("Engineering Standup (Moved to 10:30)", day2Events.first().title)
+        assertEquals(LocalTime.of(10, 30), day2Events.first().startTime)
+
+        // 3. Delete a single occurrence (day3) with THIS_INSTANCE scope -> adds EXDATE instead of wiping whole series
+        val day3VirtualOccurrence = repository.eventsForDate(day3).first { it.id.startsWith("series-daily-standup") }
+        repository.deleteEventWithScope(
+            eventId = day3VirtualOccurrence.id,
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.THIS_INSTANCE
+        )
+        assertTrue(repository.eventsForDate(day3).none { it.title.startsWith("Engineering Standup") })
+        assertTrue(repository.eventsForDate(anchorDate).any { it.title == "Engineering Standup" })
+        assertTrue(repository.eventsForDate(day4).any { it.title == "Engineering Standup" })
+
+        // 4. Split series on day4 with THIS_AND_FOLLOWING scope
+        val day4Occurrence = repository.eventsForDate(day4).first { it.title == "Engineering Standup" }
+        val splitMaster = repository.saveEventWithScope(
+            event = day4Occurrence.copy(
+                title = "Engineering Standup (Afternoon Shift)",
+                startTime = LocalTime.of(14, 0),
+                endTime = LocalTime.of(14, 30)
+            ),
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.THIS_AND_FOLLOWING
+        )
+        assertTrue(master.id != splitMaster.id)
+        assertEquals("Engineering Standup", repository.eventsForDate(anchorDate).first { it.title.startsWith("Engineering Standup") }.title)
+        assertEquals("Engineering Standup (Moved to 10:30)", repository.eventsForDate(day2).first { it.title.startsWith("Engineering Standup") }.title)
+        assertEquals("Engineering Standup (Afternoon Shift)", repository.eventsForDate(day4).first { it.title.startsWith("Engineering Standup") }.title)
+
+        // 5. Shift ALL_INSTANCES of original master by +30m -> rebases unmoved time and increments sequence
+        val currentMaster = repository.rawEvents.value.first { it.id == master.id }
+        val shiftedMaster = repository.saveEventWithScope(
+            event = currentMaster.copy(
+                startTime = LocalTime.of(9, 30),
+                endTime = LocalTime.of(10, 0)
+            ),
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.ALL_INSTANCES
+        )
+        assertTrue(shiftedMaster.sequence > master.sequence)
+        assertEquals(LocalTime.of(9, 30), repository.eventsForDate(anchorDate).first { it.id == master.id }.startTime)
+    }
+
+    @Test
+    fun dstTimeZoneProjection_andICalRoundTrip_handleDstExdateRecurrenceIdAndUtcProperly() {
+        // 1. US Spring Forward (2026-03-08) across Daily recurring event in America/New_York viewed in UTC
+        val preSpringForward = LocalDate.of(2026, 3, 7) // EST (UTC-5)
+        val postSpringForward = LocalDate.of(2026, 3, 9) // EDT (UTC-4)
+        val nyEventDay1 = CalendarEvent(
+            id = "ny-9am-1",
+            title = "NY 9AM Standup",
+            date = preSpringForward,
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(9, 30),
+            timeZoneId = "America/New_York"
+        )
+        val nyEventDay2 = nyEventDay1.copy(id = "ny-9am-2", date = postSpringForward)
+
+        val projectedDay1Utc = com.droid.sunrisecalendar.model.CalendarDateUtils.projectEventToTimeZone(nyEventDay1, "UTC")
+        val projectedDay2Utc = com.droid.sunrisecalendar.model.CalendarDateUtils.projectEventToTimeZone(nyEventDay2, "UTC")
+        // Before DST: 09:00 EST = 14:00 UTC; After DST: 09:00 EDT = 13:00 UTC
+        assertEquals(LocalTime.of(14, 0), projectedDay1Utc.startTime)
+        assertEquals(LocalTime.of(13, 0), projectedDay2Utc.startTime)
+
+        // 2. ICalParserAndExporter converts UTC 'Z' timestamps and preserves EXDATE, RECURRENCE-ID, SEQUENCE, INTERVAL
+        val icsPayload = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Sunrise Calendar//EN
+            BEGIN:VEVENT
+            UID:arch-sync-1@sunrise.app
+            SUMMARY:Global Architecture Sync
+            DTSTART:20261110T150000Z
+            DTEND:20261110T160000Z
+            RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=4
+            EXDATE:20261124T150000Z
+            SEQUENCE:3
+            TRANSP:OPAQUE
+            ATTENDEE;CN=Ivy Chen;PARTSTAT=ACCEPTED:mailto:ivy@sunrise.app
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val parsedEvents = com.droid.sunrisecalendar.data.ICalParserAndExporter.parseIcsContent(
+            icsText = icsPayload,
+            defaultDate = anchorDate,
+            defaultTimeZoneId = "America/New_York"
+        )
+        assertEquals(1, parsedEvents.size)
+        val parsed = parsedEvents.first()
+        // 15:00 UTC in November (EST, UTC-5) -> 10:00 America/New_York
+        assertEquals(LocalTime.of(10, 0), parsed.startTime)
+        assertEquals(LocalTime.of(11, 0), parsed.endTime)
+        assertEquals(RecurrenceRule.BIWEEKLY, parsed.recurrence)
+        assertEquals(2, parsed.seriesInterval)
+        assertEquals(4, parsed.seriesMaxOccurrences)
+        assertEquals(3, parsed.sequence)
+        assertTrue(parsed.exdatesIso.contains("2026-11-24"))
+
+        val reExported = com.droid.sunrisecalendar.data.ICalParserAndExporter.exportToIcsContent(parsedEvents, "America/New_York")
+        assertTrue(reExported.contains("EXDATE"))
+        assertTrue(reExported.contains("SEQUENCE:3"))
+    }
+
+    @Test
+    fun freeBusyEngine_aclPrivacyRedaction_notificationGuardrails_andCalDavDeltaSyncWorkEndToEnd() {
+        // 1. Free/Busy interval clamping and merging (ignores FREE and DECLINED)
+        val events = listOf(
+            CalendarEvent(
+                id = "fb-1",
+                title = "Deep Work Block 1",
+                date = anchorDate,
+                startTime = LocalTime.of(9, 0),
+                endTime = LocalTime.of(10, 30),
+                availability = com.droid.sunrisecalendar.model.EventAvailability.BUSY,
+                rsvpStatus = RsvpStatus.GOING
+            ),
+            CalendarEvent(
+                id = "fb-2",
+                title = "Overlapping Review",
+                date = anchorDate,
+                startTime = LocalTime.of(10, 0),
+                endTime = LocalTime.of(11, 0),
+                availability = com.droid.sunrisecalendar.model.EventAvailability.BUSY,
+                rsvpStatus = RsvpStatus.MAYBE
+            ),
+            CalendarEvent(
+                id = "fb-free",
+                title = "FYI Broadcast",
+                date = anchorDate,
+                startTime = LocalTime.of(10, 30),
+                endTime = LocalTime.of(12, 0),
+                availability = com.droid.sunrisecalendar.model.EventAvailability.FREE,
+                rsvpStatus = RsvpStatus.GOING
+            ),
+            CalendarEvent(
+                id = "fb-declined",
+                title = "Declined Meeting",
+                date = anchorDate,
+                startTime = LocalTime.of(11, 0),
+                endTime = LocalTime.of(12, 0),
+                availability = com.droid.sunrisecalendar.model.EventAvailability.BUSY,
+                rsvpStatus = RsvpStatus.DECLINED
+            )
+        )
+
+        val mergedSlots = com.droid.sunrisecalendar.data.SunriseFreeBusyEngine.computeMergedBusySlotsForDate(
+            events = events,
+            date = anchorDate
+        )
+        assertEquals(1, mergedSlots.size)
+        assertEquals(LocalTime.of(9, 0), mergedSlots.first().startTime)
+        assertEquals(LocalTime.of(11, 0), mergedSlots.first().endTime)
+
+        val conflicts = com.droid.sunrisecalendar.data.SunriseFreeBusyEngine.findConflictingEvents(
+            existingEvents = events,
+            candidateDate = anchorDate,
+            candidateStart = LocalTime.of(10, 15),
+            candidateEnd = LocalTime.of(10, 45)
+        )
+        assertEquals(2, conflicts.size)
+
+        // 2. ACL & Privacy Redaction
+        val privateEvent = CalendarEvent(
+            id = "priv-1",
+            title = "Confidential Executive Board",
+            description = "M&A strategy details",
+            location = "Boardroom A",
+            date = anchorDate,
+            startTime = LocalTime.of(15, 0),
+            endTime = LocalTime.of(16, 0),
+            visibility = com.droid.sunrisecalendar.model.EventVisibility.PRIVATE,
+            attendees = listOf("ceo@sunrise.app"),
+            customUserNotes = "Secret note"
+        )
+        val redactedForReader = com.droid.sunrisecalendar.data.SunriseAclAndPrivacyEngine.redactEventForRole(
+            event = privateEvent,
+            role = com.droid.sunrisecalendar.model.CalendarAclRole.READER
+        )
+        assertEquals("Busy", redactedForReader.title)
+        assertEquals("", redactedForReader.description)
+        assertEquals("", redactedForReader.location)
+        assertTrue(redactedForReader.attendees.isEmpty())
+
+        val ownerView = com.droid.sunrisecalendar.data.SunriseAclAndPrivacyEngine.redactEventForRole(
+            event = privateEvent,
+            role = com.droid.sunrisecalendar.model.CalendarAclRole.OWNER
+        )
+        assertEquals("Confidential Executive Board", ownerView.title)
+
+        // 3. Notification engine suppresses DECLINED and re-fires when sequence increments
+        val notifiedSet = mutableSetOf<String>()
+        val declinedAlerts = com.droid.sunrisecalendar.data.SunriseEventNotificationEngine.evaluateStartingSoonEvents(
+            events = listOf(events[3]), // DECLINED at 11:00
+            referenceDate = anchorDate,
+            referenceTime = LocalTime.of(10, 50),
+            alreadyNotifiedKeys = notifiedSet
+        )
+        assertTrue(declinedAlerts.isEmpty())
+
+        val activeEventSeq0 = events[0].copy(sequence = 0)
+        val alertsSeq0 = com.droid.sunrisecalendar.data.SunriseEventNotificationEngine.evaluateStartingSoonEvents(
+            events = listOf(activeEventSeq0),
+            referenceDate = anchorDate,
+            referenceTime = LocalTime.of(8, 50),
+            alreadyNotifiedKeys = notifiedSet
+        )
+        assertEquals(1, alertsSeq0.size)
+
+        val activeEventSeq1 = activeEventSeq0.copy(
+            startTime = LocalTime.of(9, 15),
+            sequence = 1
+        )
+        val alertsSeq1 = com.droid.sunrisecalendar.data.SunriseEventNotificationEngine.evaluateStartingSoonEvents(
+            events = listOf(activeEventSeq1),
+            referenceDate = anchorDate,
+            referenceTime = LocalTime.of(9, 5),
+            alreadyNotifiedKeys = notifiedSet
+        )
+        assertEquals(1, alertsSeq1.size)
+
+        // 4. CalDAV XML & Sync Token round-trip
+        val token = com.droid.sunrisecalendar.data.PostgresqlCloudSync.encodeSyncToken("primary", 42L)
+        assertEquals(42L, com.droid.sunrisecalendar.data.PostgresqlCloudSync.decodeSyncToken(token, "primary"))
+
+        val syncCollectionXml = com.droid.sunrisecalendar.data.SunriseCalDavProtocolEngine.buildSyncCollectionResponseXml(
+            calendarId = "primary",
+            changedEvents = listOf(activeEventSeq1),
+            deletedIcalUids = listOf("deleted-1@sunrise.app"),
+            nextSyncToken = token
+        )
+        assertTrue(syncCollectionXml.contains("<D:multistatus"))
+        assertTrue(syncCollectionXml.contains("<D:status>HTTP/1.1 404 Not Found</D:status>"))
+        assertTrue(syncCollectionXml.contains(token))
     }
 }

@@ -455,8 +455,58 @@ class SunriseSqliteAndWidgetIntegrationTest {
         val journal = repo3.loadGoogleSyncJournal()
         assertTrue(journal.isNotEmpty())
         val dbHealth = repo3.loadBackendDatabaseHealth()
-        assertEquals(4, dbHealth.schemaVersion)
+        assertEquals(5, dbHealth.schemaVersion)
         assertEquals(3, dbHealth.activeSocialSessionsCount)
         assertTrue(dbHealth.googleSyncJournalEntriesCount >= 1)
+
+        // Verify v1.8.0 SQLite v5 Recurrence Exception Scopes, EXDATEs, Sequence, ETag, SyncSeq & ACLs across reopen
+        val day2 = anchorDate.plusDays(14)
+        val day2Occurrence = repo3.eventsForDate(day2).first { it.id.startsWith(saved.id) }
+        val exceptionSaved = repo3.saveEventWithScope(
+            event = day2Occurrence.copy(
+                title = "SQLite v5 Exception Instance",
+                startTime = LocalTime.of(16, 0),
+                endTime = LocalTime.of(17, 0)
+            ),
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.THIS_INSTANCE
+        )
+        assertEquals(saved.id, exceptionSaved.recurringEventId)
+        assertEquals(day2.toString(), exceptionSaved.originalDateIso)
+
+        val day3 = anchorDate.plusDays(28)
+        val day3Occurrence = repo3.eventsForDate(day3).first { it.id.startsWith(saved.id) }
+        repo3.deleteEventWithScope(
+            eventId = day3Occurrence.id,
+            scope = com.droid.sunrisecalendar.model.RecurrenceEditScope.THIS_INSTANCE
+        )
+
+        repo3.saveCalendarAclEntry(
+            com.droid.sunrisecalendar.model.CalendarAclEntry(
+                calendarId = "primary",
+                granteeEmail = "colleague@sunrise.app",
+                role = com.droid.sunrisecalendar.model.CalendarAclRole.WRITER
+            )
+        )
+
+        val dataSource4 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo4 = CalendarRepository(dataSource4, anchorDate = anchorDate)
+        val masterReloaded = repo4.rawEvents.value.first { it.id == saved.id }
+        assertTrue(masterReloaded.exdatesIso.contains(day3.toString()))
+        assertTrue(masterReloaded.etag.isNotBlank())
+        assertTrue(masterReloaded.syncSeq > 0L)
+
+        val exceptionReloaded = repo4.rawEvents.value.first { it.id == exceptionSaved.id }
+        assertEquals(saved.id, exceptionReloaded.recurringEventId)
+        assertEquals(day2.toString(), exceptionReloaded.originalDateIso)
+
+        val pgExceptionJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(exceptionReloaded, "ivy.chen@gmail.com")
+        val pgExceptionRestored = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventFromJson(pgExceptionJson)
+        assertNotNull(pgExceptionRestored)
+        assertEquals(saved.id, pgExceptionRestored!!.recurringEventId)
+        assertEquals(day2.toString(), pgExceptionRestored.originalDateIso)
+
+        val acls = repo4.loadCalendarAclEntries("primary")
+        assertTrue(acls.any { it.granteeEmail == "colleague@sunrise.app" && it.role == com.droid.sunrisecalendar.model.CalendarAclRole.WRITER })
+        dataSource4.close()
     }
 }

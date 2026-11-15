@@ -3,9 +3,12 @@ package com.droid.sunrisecalendar.data
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
+import com.droid.sunrisecalendar.model.CalendarAclEntry
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.FreeBusySlot
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
@@ -17,18 +20,22 @@ import com.droid.sunrisecalendar.model.OAuthApiLoginSession
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
-import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
-import com.droid.sunrisecalendar.model.StartingEventNotificationAlert
+import com.droid.sunrisecalendar.model.RecurrenceEditScope
 import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
+import com.droid.sunrisecalendar.model.SeriesEndCondition
+import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.StartingEventNotificationAlert
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import java.io.File
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,15 +51,204 @@ class CalendarRepository(
     private val _platformAccounts = MutableStateFlow(dataSource.loadPlatformAccounts())
     val platformAccounts: StateFlow<List<PlatformAccount>> = _platformAccounts.asStateFlow()
 
+    private fun nextSyncSeq(): Long {
+        val currentMax = _rawEvents.value.maxOfOrNull { it.syncSeq } ?: 0L
+        return currentMax + 1L
+    }
+
+    private fun extractMasterIdAndOccurrenceDate(rawId: String, fallbackDate: LocalDate): Pair<String, LocalDate> {
+        if ("_exc_" in rawId) {
+            val master = rawId.substringBefore("_exc_")
+            val datePart = rawId.substringAfter("_exc_")
+            val parsed = runCatching { LocalDate.parse(datePart) }.getOrDefault(fallbackDate)
+            return master to parsed
+        }
+        if ("_" in rawId) {
+            val master = rawId.substringBefore("_")
+            val datePart = rawId.substringAfter("_")
+            val parsed = runCatching { LocalDate.parse(datePart) }.getOrDefault(fallbackDate)
+            return master to parsed
+        }
+        return rawId to fallbackDate
+    }
+
     fun saveEvent(event: CalendarEvent): CalendarEvent {
-        val normalizedId = event.id.ifBlank { "evt-${UUID.randomUUID()}" }.substringBefore("_")
-        val isExisting = _rawEvents.value.any { it.id == normalizedId }
-        val toSave = event.copy(id = normalizedId)
+        if (event.recurringEventId.isNotBlank() && event.originalDateIso.isNotBlank()) {
+            return saveEventWithScope(event, RecurrenceEditScope.THIS_INSTANCE)
+        }
+        return saveEventWithScope(event, RecurrenceEditScope.ALL_INSTANCES)
+    }
+
+    fun saveEventWithScope(
+        event: CalendarEvent,
+        scope: RecurrenceEditScope = RecurrenceEditScope.ALL_INSTANCES
+    ): CalendarEvent {
+        val rawId = event.id.ifBlank { "evt-${UUID.randomUUID()}" }
+        val (masterId, occDate) = extractMasterIdAndOccurrenceDate(
+            rawId = if (event.recurringEventId.isNotBlank()) event.recurringEventId else rawId,
+            fallbackDate = if (event.originalDateIso.isNotBlank()) {
+                runCatching { LocalDate.parse(event.originalDateIso) }.getOrDefault(event.date)
+            } else {
+                event.date
+            }
+        )
+        val masterEvent = _rawEvents.value.firstOrNull { it.id == masterId }
+
+        when (scope) {
+            RecurrenceEditScope.THIS_INSTANCE -> {
+                if (masterEvent != null && masterEvent.recurrence != RecurrenceRule.NONE) {
+                    val originalDateIso = event.originalDateIso.ifBlank { occDate.toString() }
+                    val exceptionId = "${masterId}_exc_${originalDateIso}"
+                    val existingException = _rawEvents.value.firstOrNull { it.id == exceptionId }
+                    val nextSeq = (existingException?.sequence ?: masterEvent.sequence) + 1
+                    val syncSeq = nextSyncSeq()
+                    val draftException = event.copy(
+                        id = exceptionId,
+                        recurrence = RecurrenceRule.NONE,
+                        entryType = CreationEntryType.EVENT,
+                        recurringEventId = masterId,
+                        originalDateIso = originalDateIso,
+                        icalUid = masterEvent.icalUid.ifBlank { "${masterId}@sunrise.app" },
+                        sequence = nextSeq,
+                        syncSeq = syncSeq,
+                        isModifiedByUser = true
+                    )
+                    val withEtag = draftException.copy(etag = PostgresqlCloudSync.computeEventEtag(draftException))
+                    dataSource.upsertEvent(withEtag)
+                    refreshState()
+                    if (withEtag.platform == IntegrationPlatform.GOOGLE_CALENDAR || withEtag.platform == IntegrationPlatform.TASKS) {
+                        recordGoogleCalendarMutation(operation = "EXCEPTION_INSTANCE", event = withEtag)
+                    }
+                    return withEtag
+                }
+            }
+
+            RecurrenceEditScope.THIS_AND_FOLLOWING -> {
+                if (masterEvent != null && masterEvent.recurrence != RecurrenceRule.NONE) {
+                    val splitDate = if (event.originalDateIso.isNotBlank()) {
+                        runCatching { LocalDate.parse(event.originalDateIso) }.getOrDefault(occDate)
+                    } else {
+                        occDate
+                    }
+                    if (splitDate.isAfter(masterEvent.date)) {
+                        val truncatedEndDateIso = splitDate.minusDays(1).toString()
+                        val earlierExdates = masterEvent.exdatesIso.filter { it < splitDate.toString() }
+                        val laterExdates = masterEvent.exdatesIso.filter { it >= splitDate.toString() }
+                        val updatedOldMaster = masterEvent.copy(
+                            seriesEndCondition = SeriesEndCondition.ON_DATE,
+                            seriesEndDateIso = truncatedEndDateIso,
+                            exdatesIso = earlierExdates,
+                            sequence = masterEvent.sequence + 1,
+                            syncSeq = nextSyncSeq(),
+                            isModifiedByUser = true
+                        ).let { it.copy(etag = PostgresqlCloudSync.computeEventEtag(it)) }
+
+                        val newMasterId = "evt-${UUID.randomUUID()}"
+                        val newMasterDraft = event.copy(
+                            id = newMasterId,
+                            date = event.date,
+                            recurrence = if (event.recurrence == RecurrenceRule.NONE) masterEvent.recurrence else event.recurrence,
+                            entryType = CreationEntryType.SERIES,
+                            seriesInterval = event.seriesInterval.coerceAtLeast(masterEvent.seriesInterval),
+                            seriesDaysOfWeek = event.seriesDaysOfWeek.ifEmpty { masterEvent.seriesDaysOfWeek },
+                            seriesEndCondition = masterEvent.seriesEndCondition,
+                            seriesEndDateIso = masterEvent.seriesEndDateIso,
+                            seriesMaxOccurrences = masterEvent.seriesMaxOccurrences,
+                            recurringEventId = "",
+                            originalDateIso = "",
+                            exdatesIso = laterExdates,
+                            icalUid = "${newMasterId}@sunrise.app",
+                            sequence = 0,
+                            syncSeq = nextSyncSeq() + 1L,
+                            isModifiedByUser = true
+                        )
+                        val newMaster = newMasterDraft.copy(etag = PostgresqlCloudSync.computeEventEtag(newMasterDraft))
+
+                        val futureExceptions = _rawEvents.value.filter {
+                            it.recurringEventId == masterId && it.originalDateIso >= splitDate.toString()
+                        }
+                        val migratedExceptions = futureExceptions.map { exc ->
+                            val newExcId = "${newMasterId}_exc_${exc.originalDateIso}"
+                            dataSource.deleteEvent(exc.id)
+                            exc.copy(
+                                id = newExcId,
+                                recurringEventId = newMasterId,
+                                icalUid = newMaster.icalUid,
+                                sequence = exc.sequence + 1,
+                                syncSeq = nextSyncSeq() + 2L
+                            ).let { it.copy(etag = PostgresqlCloudSync.computeEventEtag(it)) }
+                        }
+
+                        dataSource.upsertEventsBatch(listOf(updatedOldMaster, newMaster) + migratedExceptions)
+                        refreshState()
+                        if (newMaster.platform == IntegrationPlatform.GOOGLE_CALENDAR) {
+                            recordGoogleCalendarMutation(operation = "SPLIT_SERIES", event = newMaster)
+                        }
+                        return newMaster
+                    }
+                }
+            }
+
+            RecurrenceEditScope.ALL_INSTANCES -> {
+                // Handled below
+            }
+        }
+
+        val normalizedId = masterId
+        val existing = _rawEvents.value.firstOrNull { it.id == normalizedId }
+        val nextSeq = if (existing != null) maxOf(existing.sequence + 1, event.sequence) else event.sequence
+        val syncSeq = nextSyncSeq()
+        val targetDate = if (existing != null && "_" in event.id && "_exc_" !in event.id && event.date == occDate) {
+            existing.date
+        } else {
+            event.date
+        }
+        val draftToSave = event.copy(
+            id = normalizedId,
+            date = targetDate,
+            recurringEventId = "",
+            originalDateIso = "",
+            exdatesIso = event.exdatesIso.ifEmpty { existing?.exdatesIso.orEmpty() },
+            sequence = nextSeq,
+            syncSeq = syncSeq
+        )
+        val toSave = draftToSave.copy(etag = PostgresqlCloudSync.computeEventEtag(draftToSave))
+
+        if (existing != null && existing.recurrence != RecurrenceRule.NONE) {
+            val dayDelta = ChronoUnit.DAYS.between(existing.date, toSave.date)
+            val startDeltaMinutes = Duration.between(existing.startTime, toSave.startTime).toMinutes()
+            val endDeltaMinutes = Duration.between(existing.endTime, toSave.endTime).toMinutes()
+            if (dayDelta != 0L || startDeltaMinutes != 0L || endDeltaMinutes != 0L) {
+                val childExceptions = _rawEvents.value.filter { it.recurringEventId == normalizedId }
+                val rebasedExceptions = childExceptions.map { exc ->
+                    val oldOrigDate = runCatching { LocalDate.parse(exc.originalDateIso) }.getOrDefault(exc.date)
+                    val newOrigDate = oldOrigDate.plusDays(dayDelta)
+                    val wasTimeUnmoved = exc.startTime == existing.startTime && exc.endTime == existing.endTime
+                    val newExcId = "${normalizedId}_exc_${newOrigDate}"
+                    if (newExcId != exc.id) {
+                        dataSource.deleteEvent(exc.id)
+                    }
+                    exc.copy(
+                        id = newExcId,
+                        originalDateIso = newOrigDate.toString(),
+                        date = if (exc.date == oldOrigDate) newOrigDate else exc.date.plusDays(dayDelta),
+                        startTime = if (wasTimeUnmoved) exc.startTime.plusMinutes(startDeltaMinutes) else exc.startTime,
+                        endTime = if (wasTimeUnmoved) exc.endTime.plusMinutes(endDeltaMinutes) else exc.endTime,
+                        sequence = exc.sequence + 1,
+                        syncSeq = nextSyncSeq() + 1L
+                    ).let { it.copy(etag = PostgresqlCloudSync.computeEventEtag(it)) }
+                }
+                if (rebasedExceptions.isNotEmpty()) {
+                    dataSource.upsertEventsBatch(rebasedExceptions)
+                }
+            }
+        }
+
         dataSource.upsertEvent(toSave)
         refreshState()
         if (toSave.platform == IntegrationPlatform.GOOGLE_CALENDAR || toSave.platform == IntegrationPlatform.TASKS) {
             recordGoogleCalendarMutation(
-                operation = if (isExisting) "UPDATE_EVENT" else "CREATE_EVENT",
+                operation = if (existing != null) "UPDATE_EVENT" else "CREATE_EVENT",
                 event = toSave
             )
         }
@@ -60,9 +256,65 @@ class CalendarRepository(
     }
 
     fun deleteEvent(eventId: String) {
-        val baseId = eventId.substringBefore("_")
-        val existing = _rawEvents.value.firstOrNull { it.id == baseId || it.id == eventId }
-        dataSource.deleteEvent(eventId)
+        deleteEventWithScope(eventId, RecurrenceEditScope.ALL_INSTANCES)
+    }
+
+    fun deleteEventWithScope(
+        eventId: String,
+        scope: RecurrenceEditScope = RecurrenceEditScope.ALL_INSTANCES
+    ) {
+        val (masterId, occDate) = extractMasterIdAndOccurrenceDate(eventId, anchorDate)
+        val master = _rawEvents.value.firstOrNull { it.id == masterId }
+
+        when (scope) {
+            RecurrenceEditScope.THIS_INSTANCE -> {
+                if (master != null && master.recurrence != RecurrenceRule.NONE) {
+                    val dateIso = occDate.toString()
+                    val updatedExdates = (master.exdatesIso + dateIso).distinct()
+                    val updatedMaster = master.copy(
+                        exdatesIso = updatedExdates,
+                        sequence = master.sequence + 1,
+                        syncSeq = nextSyncSeq(),
+                        isModifiedByUser = true
+                    ).let { it.copy(etag = PostgresqlCloudSync.computeEventEtag(it)) }
+                    dataSource.upsertEvent(updatedMaster)
+                    val matchingException = _rawEvents.value.firstOrNull {
+                        it.recurringEventId == masterId && it.originalDateIso == dateIso
+                    }
+                    if (matchingException != null) {
+                        dataSource.deleteEvent(matchingException.id)
+                    }
+                    refreshState()
+                    return
+                }
+            }
+
+            RecurrenceEditScope.THIS_AND_FOLLOWING -> {
+                if (master != null && master.recurrence != RecurrenceRule.NONE && occDate.isAfter(master.date)) {
+                    val truncatedMaster = master.copy(
+                        seriesEndCondition = SeriesEndCondition.ON_DATE,
+                        seriesEndDateIso = occDate.minusDays(1).toString(),
+                        exdatesIso = master.exdatesIso.filter { it < occDate.toString() },
+                        sequence = master.sequence + 1,
+                        syncSeq = nextSyncSeq(),
+                        isModifiedByUser = true
+                    ).let { it.copy(etag = PostgresqlCloudSync.computeEventEtag(it)) }
+                    dataSource.upsertEvent(truncatedMaster)
+                    _rawEvents.value
+                        .filter { it.recurringEventId == masterId && it.originalDateIso >= occDate.toString() }
+                        .forEach { dataSource.deleteEvent(it.id) }
+                    refreshState()
+                    return
+                }
+            }
+
+            RecurrenceEditScope.ALL_INSTANCES -> {
+                // Handled below
+            }
+        }
+
+        val existing = _rawEvents.value.firstOrNull { it.id == masterId || it.id == eventId }
+        dataSource.deleteEvent(masterId)
         refreshState()
         if (existing != null && (existing.platform == IntegrationPlatform.GOOGLE_CALENDAR || existing.platform == IntegrationPlatform.TASKS)) {
             recordGoogleCalendarMutation(
@@ -70,6 +322,32 @@ class CalendarRepository(
                 event = existing
             )
         }
+    }
+
+    fun eventsForDate(date: LocalDate): List<CalendarEvent> = occurrencesOn(date)
+
+    fun computeBusySlotsForDate(date: LocalDate): List<FreeBusySlot> =
+        SunriseFreeBusyEngine.computeMergedBusySlotsForDate(occurrencesOn(date), date)
+
+    fun findScheduleConflicts(
+        date: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        excludeEventId: String = ""
+    ): List<CalendarEvent> =
+        SunriseFreeBusyEngine.findConflictingEvents(
+            existingEvents = occurrencesOn(date),
+            candidateDate = date,
+            candidateStart = startTime,
+            candidateEnd = endTime,
+            excludeEventId = excludeEventId
+        )
+
+    fun loadCalendarAclEntries(calendarId: String = "primary"): List<CalendarAclEntry> =
+        dataSource.loadCalendarAclEntries(calendarId)
+
+    fun saveCalendarAclEntry(entry: CalendarAclEntry) {
+        dataSource.saveCalendarAclEntry(entry)
     }
 
     fun toggleTaskCompleted(eventId: String) {
@@ -968,12 +1246,14 @@ class CalendarRepository(
     // v1.6.0: starting-event notifications
     // ---------------------------------------------------------------------------------------------
 
-    /** Occurrences on [date] (recurrences expanded) for enabled platforms. */
+    /** Occurrences on [date] (recurrences + exceptions expanded) for enabled platforms. */
     fun occurrencesOn(date: LocalDate): List<CalendarEvent> {
         val enabled = _platformAccounts.value.filter { it.isEnabled }.map { it.platform }.toSet()
-        return _rawEvents.value
-            .filter { it.platform in enabled }
-            .flatMap { CalendarDateUtils.expandEventOccurrences(it, date, date) }
+        return CalendarDateUtils.expandSeriesWithExceptions(
+            events = _rawEvents.value.filter { it.platform in enabled },
+            rangeStart = date,
+            rangeEnd = date
+        )
     }
 
     /** Returns alerts that are due now and records them so each occurrence only notifies once. */
@@ -1055,9 +1335,11 @@ class CalendarRepository(
             .map { it.platform }
             .toSet()
         val rangeEnd = fromDate.plusDays(14)
-        return _rawEvents.value
-            .filter { it.platform in enabledPlatforms }
-            .flatMap { CalendarDateUtils.expandEventOccurrences(it, fromDate, rangeEnd) }
+        return CalendarDateUtils.expandSeriesWithExceptions(
+            events = _rawEvents.value.filter { it.platform in enabledPlatforms },
+            rangeStart = fromDate,
+            rangeEnd = rangeEnd
+        )
             .sortedWith(compareBy<CalendarEvent> { it.date }.thenBy { if (it.isAllDay) 0 else 1 }.thenBy { it.startTime })
             .take(limit)
     }

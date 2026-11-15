@@ -36,11 +36,34 @@ CREATE TABLE IF NOT EXISTS sunrise_events (
     availability           TEXT        NOT NULL DEFAULT 'BUSY',
     task_priority          TEXT        NOT NULL DEFAULT 'NORMAL',
     google_task_list       TEXT        NOT NULL DEFAULT 'My Tasks',
+    ical_uid               TEXT        NOT NULL DEFAULT '',
+    time_zone_id           TEXT        NOT NULL DEFAULT 'America/Los_Angeles',
+    drive_attachments      JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    recurring_event_id     TEXT        NOT NULL DEFAULT '',
+    original_date_iso      TEXT        NOT NULL DEFAULT '',
+    exdates                JSONB       NOT NULL DEFAULT '[]'::jsonb,
+    sequence               INTEGER     NOT NULL DEFAULT 0,
+    etag                   TEXT        NOT NULL DEFAULT '',
+    sync_seq               BIGINT      NOT NULL DEFAULT 0,
+    deleted_at_epoch_ms    BIGINT      NOT NULL DEFAULT 0,
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_sunrise_events_owner_date ON sunrise_events (owner_account, date_iso);
 CREATE INDEX IF NOT EXISTS idx_sunrise_events_tags ON sunrise_events USING GIN (tags);
+CREATE INDEX IF NOT EXISTS idx_sunrise_events_recurring_parent ON sunrise_events (recurring_event_id, original_date_iso);
+CREATE INDEX IF NOT EXISTS idx_sunrise_events_sync_seq ON sunrise_events (owner_account, sync_seq);
+
+CREATE TABLE IF NOT EXISTS sunrise_calendar_acls (
+    calendar_id            TEXT        NOT NULL DEFAULT 'primary',
+    owner_account          TEXT        NOT NULL,
+    grantee_email          TEXT        NOT NULL,
+    role                   TEXT        NOT NULL DEFAULT 'READER'
+                           CHECK (role IN ('FREE_BUSY_READER', 'READER', 'WRITER', 'OWNER')),
+    updated_at_epoch_ms    BIGINT      NOT NULL DEFAULT 0,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (calendar_id, grantee_email)
+);
 
 CREATE OR REPLACE FUNCTION sunrise_touch_updated_at() RETURNS trigger AS $$
 BEGIN

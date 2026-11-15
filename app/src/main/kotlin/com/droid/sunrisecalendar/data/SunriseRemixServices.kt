@@ -444,8 +444,15 @@ object ICalParserAndExporter {
         var location = ""
         var url = ""
         var dtStartRaw = ""
+        var dtStartTzId = ""
         var dtEndRaw = ""
+        var dtEndTzId = ""
         var rruleRaw = ""
+        var recurrenceIdRaw = ""
+        var sequenceNum = 0
+        var transpRaw = "OPAQUE"
+        val exdatesList = mutableListOf<String>()
+        val attendeesList = mutableListOf<String>()
 
         for (line in lines) {
             when {
@@ -457,17 +464,53 @@ object ICalParserAndExporter {
                     location = ""
                     url = ""
                     dtStartRaw = ""
+                    dtStartTzId = ""
                     dtEndRaw = ""
+                    dtEndTzId = ""
                     rruleRaw = ""
+                    recurrenceIdRaw = ""
+                    sequenceNum = 0
+                    transpRaw = "OPAQUE"
+                    exdatesList.clear()
+                    attendeesList.clear()
                 }
                 line.equals("END:VEVENT", ignoreCase = true) && inEvent -> {
                     inEvent = false
                     if (summary.isNotBlank()) {
-                        val (parsedDate, startTime, isAllDay) = parseIcsDateTime(dtStartRaw, defaultDate, LocalTime.of(9, 0))
-                        val (_, endTime, _) = parseIcsDateTime(dtEndRaw, parsedDate, startTime.plusHours(1))
-                        val recurrence = parseRrule(rruleRaw)
-                        val eventId = uid.ifBlank { "ics-${UUID.randomUUID()}" }
-                            .replace(Regex("[^a-zA-Z0-9_-]"), "-")
+                        val effectiveZoneId = dtStartTzId.ifBlank { defaultTimeZoneId }
+                        val (parsedDate, startTime, isAllDay) = parseIcsDateTime(
+                            raw = dtStartRaw,
+                            sourceTzId = dtStartTzId,
+                            targetTzId = defaultTimeZoneId,
+                            fallbackDate = defaultDate,
+                            fallbackTime = LocalTime.of(9, 0)
+                        )
+                        val (_, endTime, _) = parseIcsDateTime(
+                            raw = dtEndRaw,
+                            sourceTzId = dtEndTzId.ifBlank { dtStartTzId },
+                            targetTzId = defaultTimeZoneId,
+                            fallbackDate = parsedDate,
+                            fallbackTime = startTime.plusHours(1)
+                        )
+                        val rruleMeta = parseRruleDetails(rruleRaw)
+                        val baseUid = uid.ifBlank { "ics-${UUID.randomUUID()}" }
+                        val sanitizedBaseId = baseUid.replace(Regex("[^a-zA-Z0-9_-]"), "-")
+                        val originalDateIso = if (recurrenceIdRaw.isNotBlank()) {
+                            parseIcsDateTime(
+                                raw = recurrenceIdRaw,
+                                sourceTzId = dtStartTzId,
+                                targetTzId = defaultTimeZoneId,
+                                fallbackDate = parsedDate,
+                                fallbackTime = startTime
+                            ).first.toString()
+                        } else {
+                            ""
+                        }
+                        val eventId = if (originalDateIso.isNotBlank()) {
+                            "${sanitizedBaseId}_exc_${originalDateIso}"
+                        } else {
+                            sanitizedBaseId
+                        }
                         events.add(
                             CalendarEvent(
                                 id = eventId,
@@ -480,15 +523,29 @@ object ICalParserAndExporter {
                                 location = unescapeIcsText(location),
                                 platform = IntegrationPlatform.GOOGLE_CALENDAR,
                                 color = EventColor.ICAL_INDIGO,
-                                recurrence = recurrence,
+                                recurrence = rruleMeta.rule,
                                 rsvpStatus = RsvpStatus.GOING,
                                 socialHandle = "iCal (.ics)",
                                 meetingUrl = url,
-                                attendees = emptyList(),
+                                attendees = attendeesList.toList(),
                                 reminderMinutes = 15,
                                 isCompleted = false,
                                 icalUid = uid.ifBlank { eventId },
-                                timeZoneId = defaultTimeZoneId
+                                timeZoneId = defaultTimeZoneId.ifBlank { effectiveZoneId },
+                                seriesInterval = rruleMeta.interval,
+                                seriesDaysOfWeek = rruleMeta.daysOfWeek,
+                                seriesEndCondition = rruleMeta.endCondition,
+                                seriesEndDateIso = rruleMeta.untilDateIso,
+                                seriesMaxOccurrences = rruleMeta.count,
+                                availability = if (transpRaw.equals("TRANSPARENT", ignoreCase = true)) {
+                                    com.droid.sunrisecalendar.model.EventAvailability.FREE
+                                } else {
+                                    com.droid.sunrisecalendar.model.EventAvailability.BUSY
+                                },
+                                recurringEventId = if (originalDateIso.isNotBlank()) sanitizedBaseId else "",
+                                originalDateIso = originalDateIso,
+                                exdatesIso = exdatesList.distinct(),
+                                sequence = sequenceNum
                             )
                         )
                     }
@@ -496,24 +553,67 @@ object ICalParserAndExporter {
                 inEvent -> {
                     val colonIdx = line.indexOf(':')
                     if (colonIdx > 0) {
-                        val keyPart = line.substring(0, colonIdx).uppercase(Locale.US)
+                        val keyPart = line.substring(0, colonIdx)
+                        val keyUpper = keyPart.uppercase(Locale.US)
                         val valuePart = line.substring(colonIdx + 1).trim()
-                        val propName = keyPart.substringBefore(';')
+                        val propName = keyUpper.substringBefore(';')
+                        val tzParam = extractParamValue(keyPart, "TZID")
                         when (propName) {
                             "UID" -> uid = valuePart
                             "SUMMARY" -> summary = valuePart
                             "DESCRIPTION" -> description = valuePart
                             "LOCATION" -> location = valuePart
                             "URL" -> url = valuePart
-                            "DTSTART" -> dtStartRaw = valuePart
-                            "DTEND" -> dtEndRaw = valuePart
+                            "DTSTART" -> {
+                                dtStartRaw = valuePart
+                                if (tzParam.isNotBlank()) dtStartTzId = tzParam
+                            }
+                            "DTEND" -> {
+                                dtEndRaw = valuePart
+                                if (tzParam.isNotBlank()) dtEndTzId = tzParam
+                            }
                             "RRULE" -> rruleRaw = valuePart
+                            "RECURRENCE-ID" -> recurrenceIdRaw = valuePart
+                            "SEQUENCE" -> sequenceNum = valuePart.toIntOrNull() ?: 0
+                            "TRANSP" -> transpRaw = valuePart
+                            "EXDATE" -> {
+                                valuePart.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { token ->
+                                    val (exDate, _, _) = parseIcsDateTime(
+                                        raw = token,
+                                        sourceTzId = tzParam.ifBlank { dtStartTzId },
+                                        targetTzId = defaultTimeZoneId,
+                                        fallbackDate = defaultDate,
+                                        fallbackTime = LocalTime.MIDNIGHT
+                                    )
+                                    exdatesList.add(exDate.toString())
+                                }
+                            }
+                            "ATTENDEE" -> {
+                                val cn = extractParamValue(keyPart, "CN")
+                                val email = valuePart.removePrefix("mailto:").removePrefix("MAILTO:").trim()
+                                val label = cn.ifBlank { email }
+                                if (label.isNotBlank()) attendeesList.add(label)
+                            }
                         }
                     }
                 }
             }
         }
         return events
+    }
+
+    private fun extractParamValue(keyPart: String, paramName: String): String {
+        val segments = keyPart.split(';')
+        for (i in 1 until segments.size) {
+            val seg = segments[i]
+            val eqIdx = seg.indexOf('=')
+            if (eqIdx > 0) {
+                val k = seg.substring(0, eqIdx).trim()
+                val v = seg.substring(eqIdx + 1).trim().removeSurrounding("\"")
+                if (k.equals(paramName, ignoreCase = true)) return v
+            }
+        }
+        return ""
     }
 
     fun importFromPhysicalIcsFile(
@@ -534,13 +634,14 @@ object ICalParserAndExporter {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Sunrise Remix//Calendar v1.5.0//EN")
+        sb.appendLine("PRODID:-//Sunrise Remix//Calendar v1.8.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
         sb.appendLine("X-WR-TIMEZONE:$timeZoneId")
 
         events.forEach { ev ->
+            val evZone = ev.timeZoneId.ifBlank { timeZoneId }
             val dateStr = ev.date.format(compactDateFormatter)
             val startStr = ev.startTime.format(compactTimeFormatter)
             val endStr = ev.endTime.format(compactTimeFormatter)
@@ -548,12 +649,23 @@ object ICalParserAndExporter {
 
             sb.appendLine("BEGIN:VEVENT")
             sb.appendLine("UID:$uid")
+            sb.appendLine("SEQUENCE:${ev.sequence}")
+            if (ev.originalDateIso.isNotBlank() && ev.recurringEventId.isNotBlank()) {
+                val origDateCompact = runCatching {
+                    LocalDate.parse(ev.originalDateIso.trim()).format(compactDateFormatter)
+                }.getOrDefault(dateStr)
+                if (ev.isAllDay) {
+                    sb.appendLine("RECURRENCE-ID;VALUE=DATE:$origDateCompact")
+                } else {
+                    sb.appendLine("RECURRENCE-ID;TZID=$evZone:${origDateCompact}T$startStr")
+                }
+            }
             if (ev.isAllDay) {
                 sb.appendLine("DTSTART;VALUE=DATE:$dateStr")
                 sb.appendLine("DTEND;VALUE=DATE:${ev.date.plusDays(1).format(compactDateFormatter)}")
             } else {
-                sb.appendLine("DTSTART;TZID=$timeZoneId:${dateStr}T$startStr")
-                sb.appendLine("DTEND;TZID=$timeZoneId:${dateStr}T$endStr")
+                sb.appendLine("DTSTART;TZID=$evZone:${dateStr}T$startStr")
+                sb.appendLine("DTEND;TZID=$evZone:${dateStr}T$endStr")
             }
             sb.appendLine("SUMMARY:${escapeIcsText(ev.title)}")
             if (ev.description.isNotBlank()) {
@@ -565,6 +677,13 @@ object ICalParserAndExporter {
             if (ev.meetingUrl.isNotBlank()) {
                 sb.appendLine("URL:${ev.meetingUrl}")
             }
+            sb.appendLine(
+                if (ev.availability == com.droid.sunrisecalendar.model.EventAvailability.FREE) {
+                    "TRANSP:TRANSPARENT"
+                } else {
+                    "TRANSP:OPAQUE"
+                }
+            )
             val interval = ev.seriesInterval.coerceAtLeast(1)
             val intervalPart = if (interval > 1) ";INTERVAL=$interval" else ""
             val byDayPart = if (ev.seriesDaysOfWeek.isNotEmpty()) {
@@ -583,10 +702,31 @@ object ICalParserAndExporter {
                 RecurrenceRule.DAILY -> sb.appendLine("RRULE:FREQ=DAILY$intervalPart$endPart")
                 RecurrenceRule.WEEKDAYS -> sb.appendLine("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR$endPart")
                 RecurrenceRule.WEEKLY -> sb.appendLine("RRULE:FREQ=WEEKLY$intervalPart$byDayPart$endPart")
-                RecurrenceRule.BIWEEKLY -> sb.appendLine("RRULE:FREQ=WEEKLY;INTERVAL=${2 * interval}$byDayPart$endPart")
+                RecurrenceRule.BIWEEKLY -> {
+                    val biweeklyInterval = if (interval >= 2) interval else 2
+                    sb.appendLine("RRULE:FREQ=WEEKLY;INTERVAL=$biweeklyInterval$byDayPart$endPart")
+                }
                 RecurrenceRule.MONTHLY -> sb.appendLine("RRULE:FREQ=MONTHLY$intervalPart$endPart")
                 RecurrenceRule.YEARLY -> sb.appendLine("RRULE:FREQ=YEARLY$intervalPart$endPart")
                 RecurrenceRule.NONE -> {}
+            }
+            if (ev.exdatesIso.isNotEmpty()) {
+                val formattedExdates = ev.exdatesIso.mapNotNull { iso ->
+                    runCatching { LocalDate.parse(iso.trim()).format(compactDateFormatter) }.getOrNull()
+                }
+                if (formattedExdates.isNotEmpty()) {
+                    if (ev.isAllDay) {
+                        sb.appendLine("EXDATE;VALUE=DATE:${formattedExdates.joinToString(",")}")
+                    } else {
+                        sb.appendLine(
+                            "EXDATE;TZID=$evZone:" +
+                                formattedExdates.joinToString(",") { "${it}T$startStr" }
+                        )
+                    }
+                }
+            }
+            ev.attendees.forEach { attendee ->
+                sb.appendLine("ATTENDEE;CN=${escapeIcsText(attendee)};PARTSTAT=ACCEPTED:mailto:${attendee.replace(" ", ".").lowercase(Locale.US)}@sunrise.app")
             }
             if (ev.tags.isNotEmpty()) {
                 sb.appendLine("CATEGORIES:${ev.tags.joinToString(",") { escapeIcsText(it) }}")
@@ -640,10 +780,14 @@ object ICalParserAndExporter {
 
     private fun parseIcsDateTime(
         raw: String,
+        sourceTzId: String = "",
+        targetTzId: String = "",
         fallbackDate: LocalDate,
         fallbackTime: LocalTime
     ): Triple<LocalDate, LocalTime, Boolean> {
-        val clean = raw.trim().removeSuffix("Z")
+        val trimmed = raw.trim()
+        val isUtc = trimmed.endsWith("Z", ignoreCase = true)
+        val clean = trimmed.removeSuffix("Z").removeSuffix("z")
         if (clean.length < 8) return Triple(fallbackDate, fallbackTime, false)
         val datePart = clean.take(8)
         val parsedDate = runCatching {
@@ -655,21 +799,96 @@ object ICalParserAndExporter {
             val parsedTime = runCatching {
                 LocalTime.parse(timeRaw, compactTimeFormatter)
             }.getOrDefault(fallbackTime)
-            Triple(parsedDate, parsedTime, false)
+            if (isUtc && targetTzId.isNotBlank()) {
+                val utcZdt = java.time.ZonedDateTime.of(parsedDate, parsedTime, java.time.ZoneOffset.UTC)
+                val targetZone = CalendarDateUtils.resolveZoneId(targetTzId)
+                val converted = utcZdt.withZoneSameInstant(targetZone)
+                Triple(converted.toLocalDate(), converted.toLocalTime(), false)
+            } else if (sourceTzId.isNotBlank() && targetTzId.isNotBlank() && !sourceTzId.equals(targetTzId, ignoreCase = true)) {
+                val srcZone = CalendarDateUtils.resolveZoneId(sourceTzId)
+                val dstZone = CalendarDateUtils.resolveZoneId(targetTzId)
+                val converted = java.time.ZonedDateTime.of(parsedDate, parsedTime, srcZone).withZoneSameInstant(dstZone)
+                Triple(converted.toLocalDate(), converted.toLocalTime(), false)
+            } else {
+                Triple(parsedDate, parsedTime, false)
+            }
         } else {
             Triple(parsedDate, LocalTime.of(0, 0), true)
         }
     }
 
-    private fun parseRrule(rruleRaw: String): RecurrenceRule {
-        val upper = rruleRaw.uppercase(Locale.US)
-        return when {
-            "FREQ=DAILY" in upper -> RecurrenceRule.DAILY
-            "FREQ=WEEKLY" in upper -> RecurrenceRule.WEEKLY
-            "FREQ=MONTHLY" in upper -> RecurrenceRule.MONTHLY
-            "FREQ=YEARLY" in upper -> RecurrenceRule.YEARLY
+    private data class ParsedRruleDetails(
+        val rule: RecurrenceRule = RecurrenceRule.NONE,
+        val interval: Int = 1,
+        val daysOfWeek: List<java.time.DayOfWeek> = emptyList(),
+        val endCondition: com.droid.sunrisecalendar.model.SeriesEndCondition = com.droid.sunrisecalendar.model.SeriesEndCondition.NEVER,
+        val untilDateIso: String = "",
+        val count: Int = 12
+    )
+
+    private fun parseRruleDetails(rruleRaw: String): ParsedRruleDetails {
+        if (rruleRaw.isBlank()) return ParsedRruleDetails()
+        val parts = rruleRaw.uppercase(Locale.US).split(';')
+            .mapNotNull { token ->
+                val eq = token.indexOf('=')
+                if (eq > 0) token.substring(0, eq).trim() to token.substring(eq + 1).trim() else null
+            }
+            .toMap()
+
+        val freq = parts["FREQ"] ?: return ParsedRruleDetails()
+        val interval = parts["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val byDayTokens = parts["BYDAY"]?.split(',')?.map { it.trim() }.orEmpty()
+        val daysOfWeek = byDayTokens.mapNotNull { token ->
+            when (token.takeLast(2)) {
+                "MO" -> java.time.DayOfWeek.MONDAY
+                "TU" -> java.time.DayOfWeek.TUESDAY
+                "WE" -> java.time.DayOfWeek.WEDNESDAY
+                "TH" -> java.time.DayOfWeek.THURSDAY
+                "FR" -> java.time.DayOfWeek.FRIDAY
+                "SA" -> java.time.DayOfWeek.SATURDAY
+                "SU" -> java.time.DayOfWeek.SUNDAY
+                else -> null
+            }
+        }
+        val countVal = parts["COUNT"]?.toIntOrNull()
+        val untilRaw = parts["UNTIL"].orEmpty()
+        val untilDateIso = if (untilRaw.length >= 8) {
+            runCatching { LocalDate.parse(untilRaw.take(8), compactDateFormatter).toString() }.getOrDefault("")
+        } else {
+            ""
+        }
+        val endCondition = when {
+            countVal != null -> com.droid.sunrisecalendar.model.SeriesEndCondition.AFTER_OCCURRENCES
+            untilDateIso.isNotBlank() -> com.droid.sunrisecalendar.model.SeriesEndCondition.ON_DATE
+            else -> com.droid.sunrisecalendar.model.SeriesEndCondition.NEVER
+        }
+
+        val rule = when (freq) {
+            "DAILY" -> RecurrenceRule.DAILY
+            "WEEKLY" -> when {
+                daysOfWeek.toSet() == setOf(
+                    java.time.DayOfWeek.MONDAY,
+                    java.time.DayOfWeek.TUESDAY,
+                    java.time.DayOfWeek.WEDNESDAY,
+                    java.time.DayOfWeek.THURSDAY,
+                    java.time.DayOfWeek.FRIDAY
+                ) -> RecurrenceRule.WEEKDAYS
+                interval == 2 -> RecurrenceRule.BIWEEKLY
+                else -> RecurrenceRule.WEEKLY
+            }
+            "MONTHLY" -> RecurrenceRule.MONTHLY
+            "YEARLY" -> RecurrenceRule.YEARLY
             else -> RecurrenceRule.NONE
         }
+
+        return ParsedRruleDetails(
+            rule = rule,
+            interval = interval,
+            daysOfWeek = daysOfWeek,
+            endCondition = endCondition,
+            untilDateIso = untilDateIso,
+            count = countVal ?: 12
+        )
     }
 
     private fun unescapeIcsText(value: String): String =
@@ -691,17 +910,23 @@ object SunriseEventNotificationEngine {
 
     /**
      * Returns alerts for timed events whose reminder window has opened (start - reminderMinutes .. start + 1 min).
-     * All-day events and completed tasks never trigger "starting" alerts.
+     * All-day events, completed tasks, declined invites, and deleted tombstones never trigger "starting" alerts.
      */
     fun evaluateStartingSoonEvents(
         events: List<CalendarEvent>,
         referenceDate: LocalDate = LocalDate.now(),
         referenceTime: LocalTime = LocalTime.now(),
         alreadyNotifiedKeys: Set<String> = emptySet()
-    ): List<StartingEventNotificationAlert> =
-        events
+    ): List<StartingEventNotificationAlert> {
+        val alerts = events
             .asSequence()
-            .filter { it.date == referenceDate && !it.isAllDay && !it.isCompleted }
+            .filter {
+                it.date == referenceDate &&
+                    !it.isAllDay &&
+                    !it.isCompleted &&
+                    it.rsvpStatus != RsvpStatus.DECLINED &&
+                    it.deletedAtEpochMs <= 0L
+            }
             .filter { notificationKey(it) !in alreadyNotifiedKeys }
             .mapNotNull { event ->
                 val minutesUntil = Duration.between(referenceTime, event.startTime).toMinutes()
@@ -710,8 +935,17 @@ object SunriseEventNotificationEngine {
             }
             .sortedBy { it.minutesUntilStart }
             .toList()
+        if (alreadyNotifiedKeys is MutableSet<String> && alerts.isNotEmpty()) {
+            val alertIds = alerts.map { it.eventId }.toSet()
+            events.filter { it.id in alertIds }.forEach { ev ->
+                alreadyNotifiedKeys.add(notificationKey(ev))
+            }
+        }
+        return alerts
+    }
 
-    fun notificationKey(event: CalendarEvent): String = "${event.id}@${event.date}T${event.startTime}"
+    fun notificationKey(event: CalendarEvent): String =
+        "${event.id}@${event.date}T${event.startTime}#seq${event.sequence}"
 
     fun buildAlertForEvent(
         event: CalendarEvent,
@@ -812,6 +1046,27 @@ object SunriseEventNotificationEngine {
 object PostgresqlCloudSync {
     const val EVENTS_TABLE = "sunrise_events"
 
+    fun computeEventEtag(event: CalendarEvent): String {
+        val raw = "${event.id}|${event.title}|${event.date}|${event.startTime}|${event.endTime}|${event.sequence}|${event.exdatesIso.joinToString(",")}|${event.deletedAtEpochMs}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+        return "W/\"$hex-s${event.sequence}\""
+    }
+
+    fun encodeSyncToken(calendarId: String, syncSeq: Long): String {
+        val raw = "cal:$calendarId:seq:$syncSeq"
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray(Charsets.UTF_8))
+    }
+
+    fun decodeSyncToken(syncToken: String, expectedCalendarId: String? = null): Long? = runCatching {
+        if (syncToken.isBlank()) return 0L
+        val decoded = String(java.util.Base64.getUrlDecoder().decode(syncToken.trim()), Charsets.UTF_8)
+        val parts = decoded.split(':')
+        if (parts.size != 4 || parts[0] != "cal" || parts[2] != "seq") return null
+        if (expectedCalendarId != null && parts[1] != expectedCalendarId) return null
+        parts[3].toLongOrNull()
+    }.getOrNull()
+
     fun eventToJson(event: CalendarEvent, ownerAccount: String): JSONObject = JSONObject().apply {
         put("id", event.id)
         put("owner_account", ownerAccount)
@@ -844,6 +1099,16 @@ object PostgresqlCloudSync {
         put("availability", event.availability.name)
         put("task_priority", event.taskPriority.name)
         put("google_task_list", event.googleTaskListName)
+        put("ical_uid", event.icalUid)
+        put("time_zone_id", event.timeZoneId)
+        put("drive_attachments", org.json.JSONArray(event.driveAttachments))
+        put("recurring_event_id", event.recurringEventId)
+        put("original_date_iso", event.originalDateIso)
+        put("exdates", org.json.JSONArray(event.exdatesIso))
+        put("sequence", event.sequence)
+        put("etag", event.etag.ifBlank { computeEventEtag(event) })
+        put("sync_seq", event.syncSeq)
+        put("deleted_at_epoch_ms", event.deletedAtEpochMs)
     }
 
     fun eventFromJson(obj: JSONObject): CalendarEvent? = runCatching {
@@ -885,7 +1150,17 @@ object PostgresqlCloudSync {
                 .getOrDefault(com.droid.sunrisecalendar.model.EventAvailability.BUSY),
             taskPriority = runCatching { com.droid.sunrisecalendar.model.TaskPriority.valueOf(obj.optString("task_priority")) }
                 .getOrDefault(com.droid.sunrisecalendar.model.TaskPriority.NORMAL),
-            googleTaskListName = obj.optString("google_task_list", "My Tasks")
+            googleTaskListName = obj.optString("google_task_list", "My Tasks"),
+            icalUid = obj.optString("ical_uid"),
+            timeZoneId = obj.optString("time_zone_id", "America/Los_Angeles"),
+            driveAttachments = strList("drive_attachments"),
+            recurringEventId = obj.optString("recurring_event_id"),
+            originalDateIso = obj.optString("original_date_iso"),
+            exdatesIso = strList("exdates"),
+            sequence = obj.optInt("sequence", 0),
+            etag = obj.optString("etag"),
+            syncSeq = obj.optLong("sync_seq", 0L),
+            deletedAtEpochMs = obj.optLong("deleted_at_epoch_ms", 0L)
         )
     }.getOrNull()
 
@@ -922,7 +1197,8 @@ object PostgresqlCloudSync {
 
     /**
      * Merges cloud records (Google/Microsoft feeds or the PostgreSQL server) into local state
-     * without losing user edits, custom tags, notes, RSVP or task completion.
+     * using RFC 5545 sequence / etag optimistic concurrency and tombstone propagation while
+     * preserving local user edits, custom tags, notes, exdates, RSVP, and task completion.
      */
     fun reconcileCloudSyncWithLocal(
         existingLocalEvents: List<CalendarEvent>,
@@ -933,21 +1209,248 @@ object PostgresqlCloudSync {
         existingLocalEvents.forEach { merged[it.id] = it }
         incomingCloudEvents.forEach { cloudEvent ->
             val existing = existingById[cloudEvent.id]
+            if (cloudEvent.deletedAtEpochMs > 0L) {
+                merged.remove(cloudEvent.id)
+                return@forEach
+            }
             merged[cloudEvent.id] = when {
                 existing == null -> cloudEvent
-                existing.isModifiedByUser -> existing.copy(
+                existing.isModifiedByUser && existing.sequence >= cloudEvent.sequence -> existing.copy(
                     tags = (existing.tags + cloudEvent.tags).distinct(),
                     driveAttachments = (existing.driveAttachments + cloudEvent.driveAttachments).distinct(),
+                    exdatesIso = (existing.exdatesIso + cloudEvent.exdatesIso).distinct(),
                     meetingUrl = existing.meetingUrl.ifBlank { cloudEvent.meetingUrl }
                 )
                 else -> cloudEvent.copy(
                     tags = (existing.tags + cloudEvent.tags).distinct(),
+                    exdatesIso = (existing.exdatesIso + cloudEvent.exdatesIso).distinct(),
                     customUserNotes = existing.customUserNotes.ifBlank { cloudEvent.customUserNotes },
                     rsvpStatus = existing.rsvpStatus,
-                    isCompleted = existing.isCompleted || cloudEvent.isCompleted
+                    isCompleted = existing.isCompleted || cloudEvent.isCompleted,
+                    sequence = maxOf(existing.sequence, cloudEvent.sequence)
                 )
             }
         }
-        return merged.values.toList()
+        return merged.values.filter { it.deletedAtEpochMs <= 0L }.toList()
+    }
+}
+
+/**
+ * $O(N \log N)$ Free/Busy interval clamping, merging, and conflict detection engine.
+ * Ignores FREE (transparent) events, DECLINED invitations, completed tasks, and deleted tombstones.
+ */
+object SunriseFreeBusyEngine {
+
+    fun isEventOccupyingBusyTime(event: CalendarEvent): Boolean {
+        if (event.deletedAtEpochMs > 0L) return false
+        if (event.isCompleted) return false
+        if (event.availability == com.droid.sunrisecalendar.model.EventAvailability.FREE) return false
+        if (event.rsvpStatus == RsvpStatus.DECLINED) return false
+        return true
+    }
+
+    fun computeMergedBusySlotsForDate(
+        events: List<CalendarEvent>,
+        date: LocalDate,
+        windowStart: LocalTime = LocalTime.MIN,
+        windowEnd: LocalTime = LocalTime.MAX
+    ): List<com.droid.sunrisecalendar.model.FreeBusySlot> {
+        val rawIntervals = events
+            .asSequence()
+            .filter { it.date == date && isEventOccupyingBusyTime(it) }
+            .mapNotNull { ev ->
+                val rawStart = if (ev.isAllDay) LocalTime.MIN else ev.startTime
+                val rawEnd = if (ev.isAllDay) LocalTime.MAX else ev.endTime
+                val clampedStart = maxOf(rawStart, windowStart)
+                val clampedEnd = minOf(rawEnd, windowEnd)
+                if (clampedStart.isBefore(clampedEnd)) clampedStart to clampedEnd else null
+            }
+            .sortedBy { it.first }
+            .toList()
+
+        if (rawIntervals.isEmpty()) return emptyList()
+
+        val merged = mutableListOf<Pair<LocalTime, LocalTime>>()
+        for (interval in rawIntervals) {
+            if (merged.isEmpty()) {
+                merged.add(interval)
+            } else {
+                val last = merged.last()
+                if (!interval.first.isAfter(last.second)) {
+                    merged[merged.lastIndex] = last.first to maxOf(last.second, interval.second)
+                } else {
+                    merged.add(interval)
+                }
+            }
+        }
+
+        val zone = CalendarDateUtils.resolveZoneId("America/Los_Angeles")
+        return merged.map { (start, end) ->
+            val startEpoch = java.time.ZonedDateTime.of(date, start, zone).toInstant().toEpochMilli()
+            val endEpoch = java.time.ZonedDateTime.of(date, end, zone).toInstant().toEpochMilli()
+            com.droid.sunrisecalendar.model.FreeBusySlot(
+                date = date,
+                startTime = start,
+                endTime = end,
+                startEpochMs = startEpoch,
+                endEpochMs = endEpoch
+            )
+        }
+    }
+
+    fun findConflictingEvents(
+        existingEvents: List<CalendarEvent>,
+        candidateDate: LocalDate,
+        candidateStart: LocalTime,
+        candidateEnd: LocalTime,
+        excludeEventId: String = ""
+    ): List<CalendarEvent> {
+        val baseExcludeId = excludeEventId.substringBefore("_")
+        return existingEvents.filter { ev ->
+            ev.date == candidateDate &&
+                ev.id != excludeEventId &&
+                ev.id.substringBefore("_") != baseExcludeId &&
+                isEventOccupyingBusyTime(ev) &&
+                (if (ev.isAllDay) true else (ev.startTime.isBefore(candidateEnd) && ev.endTime.isAfter(candidateStart)))
+        }
+    }
+}
+
+/**
+ * Shared Calendar ACL enforcement (`FREE_BUSY_READER`, `READER`, `WRITER`, `OWNER`) and privacy redaction.
+ */
+object SunriseAclAndPrivacyEngine {
+
+    fun hasMinimumRole(
+        actualRole: com.droid.sunrisecalendar.model.CalendarAclRole,
+        minimumRole: com.droid.sunrisecalendar.model.CalendarAclRole
+    ): Boolean = actualRole.rank >= minimumRole.rank
+
+    fun redactEventForRole(
+        event: CalendarEvent,
+        role: com.droid.sunrisecalendar.model.CalendarAclRole
+    ): CalendarEvent {
+        if (role == com.droid.sunrisecalendar.model.CalendarAclRole.OWNER ||
+            role == com.droid.sunrisecalendar.model.CalendarAclRole.WRITER
+        ) {
+            return event
+        }
+        val shouldRedact = role == com.droid.sunrisecalendar.model.CalendarAclRole.FREE_BUSY_READER ||
+            event.visibility == com.droid.sunrisecalendar.model.EventVisibility.PRIVATE
+        if (!shouldRedact) return event
+        return event.copy(
+            title = if (event.availability == com.droid.sunrisecalendar.model.EventAvailability.FREE) "Free" else "Busy",
+            description = "",
+            location = "",
+            meetingUrl = "",
+            socialHandle = "",
+            attendees = emptyList(),
+            driveAttachments = emptyList(),
+            tags = emptyList(),
+            customUserNotes = ""
+        )
+    }
+
+    fun filterAndRedactEventsForRole(
+        events: List<CalendarEvent>,
+        role: com.droid.sunrisecalendar.model.CalendarAclRole
+    ): List<CalendarEvent> {
+        return events
+            .filter { ev ->
+                if (role == com.droid.sunrisecalendar.model.CalendarAclRole.FREE_BUSY_READER) {
+                    ev.availability == com.droid.sunrisecalendar.model.EventAvailability.BUSY
+                } else {
+                    true
+                }
+            }
+            .map { redactEventForRole(it, role) }
+    }
+}
+
+/**
+ * CalDAV (RFC 4791) and WebDAV Collection Sync (RFC 6578) XML response builder for Sunrise Calendar.
+ */
+object SunriseCalDavProtocolEngine {
+
+    private fun escapeXml(value: String): String =
+        value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
+
+    private fun encodeCalDavUid(uid: String): String =
+        java.net.URLEncoder.encode(uid, "UTF-8").replace("%40", "@")
+
+    fun buildPropfindResponseXml(
+        calendarId: String,
+        displayName: String,
+        ctag: String,
+        syncToken: String,
+        events: List<CalendarEvent>
+    ): String {
+        val sb = StringBuilder()
+        sb.appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
+        sb.appendLine("""<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:CS="http://calendarserver.org/ns/">""")
+        sb.appendLine("""  <D:response>""")
+        sb.appendLine("""    <D:href>/caldav/calendars/${escapeXml(calendarId)}/</D:href>""")
+        sb.appendLine("""    <D:propstat>""")
+        sb.appendLine("""      <D:prop>""")
+        sb.appendLine("""        <D:displayname>${escapeXml(displayName)}</D:displayname>""")
+        sb.appendLine("""        <CS:getctag>${escapeXml(ctag)}</CS:getctag>""")
+        sb.appendLine("""        <D:sync-token>${escapeXml(syncToken)}</D:sync-token>""")
+        sb.appendLine("""      </D:prop>""")
+        sb.appendLine("""      <D:status>HTTP/1.1 200 OK</D:status>""")
+        sb.appendLine("""    </D:propstat>""")
+        sb.appendLine("""  </D:response>""")
+        events.filter { it.recurringEventId.isBlank() && it.deletedAtEpochMs <= 0L }.forEach { ev ->
+            val uid = ev.icalUid.ifBlank { "${ev.id}@sunrise.app" }
+            val etag = ev.etag.ifBlank { PostgresqlCloudSync.computeEventEtag(ev) }
+            sb.appendLine("""  <D:response>""")
+            sb.appendLine("""    <D:href>/caldav/calendars/${escapeXml(calendarId)}/${encodeCalDavUid(uid)}.ics</D:href>""")
+            sb.appendLine("""    <D:propstat>""")
+            sb.appendLine("""      <D:prop><D:getetag>${escapeXml(etag)}</D:getetag></D:prop>""")
+            sb.appendLine("""      <D:status>HTTP/1.1 200 OK</D:status>""")
+            sb.appendLine("""    </D:propstat>""")
+            sb.appendLine("""  </D:response>""")
+        }
+        sb.appendLine("""</D:multistatus>""")
+        return sb.toString()
+    }
+
+    fun buildSyncCollectionResponseXml(
+        calendarId: String,
+        changedEvents: List<CalendarEvent>,
+        deletedIcalUids: List<String>,
+        nextSyncToken: String
+    ): String {
+        val sb = StringBuilder()
+        sb.appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
+        sb.appendLine("""<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">""")
+        changedEvents.forEach { ev ->
+            val uid = ev.icalUid.ifBlank { "${ev.id}@sunrise.app" }
+            val etag = ev.etag.ifBlank { PostgresqlCloudSync.computeEventEtag(ev) }
+            val ics = ICalParserAndExporter.exportToIcsContent(listOf(ev), timeZoneId = ev.timeZoneId)
+            sb.appendLine("""  <D:response>""")
+            sb.appendLine("""    <D:href>/caldav/calendars/${escapeXml(calendarId)}/${encodeCalDavUid(uid)}.ics</D:href>""")
+            sb.appendLine("""    <D:propstat>""")
+            sb.appendLine("""      <D:prop>""")
+            sb.appendLine("""        <D:getetag>${escapeXml(etag)}</D:getetag>""")
+            sb.appendLine("""        <C:calendar-data>${escapeXml(ics)}</C:calendar-data>""")
+            sb.appendLine("""      </D:prop>""")
+            sb.appendLine("""      <D:status>HTTP/1.1 200 OK</D:status>""")
+            sb.appendLine("""    </D:propstat>""")
+            sb.appendLine("""  </D:response>""")
+        }
+        deletedIcalUids.forEach { uid ->
+            sb.appendLine("""  <D:response>""")
+            sb.appendLine("""    <D:href>/caldav/calendars/${escapeXml(calendarId)}/${encodeCalDavUid(uid)}.ics</D:href>""")
+            sb.appendLine("""    <D:status>HTTP/1.1 404 Not Found</D:status>""")
+            sb.appendLine("""  </D:response>""")
+        }
+        sb.appendLine("""  <D:sync-token>${escapeXml(nextSyncToken)}</D:sync-token>""")
+        sb.appendLine("""</D:multistatus>""")
+        return sb.toString()
     }
 }

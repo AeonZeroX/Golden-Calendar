@@ -2,9 +2,12 @@ package com.droid.sunrisecalendar.model
 
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -605,10 +608,38 @@ data class PlatformAccount(
     val lastSyncedLabel: String
 )
 
+enum class RecurrenceEditScope(val label: String, val description: String) {
+    THIS_INSTANCE("This event only", "Modify or cancel only this occurrence"),
+    THIS_AND_FOLLOWING("This and following events", "Split the series starting on this date"),
+    ALL_INSTANCES("All events in series", "Update the master rule and rebase exceptions")
+}
+
+enum class CalendarAclRole(val label: String, val rank: Int) {
+    FREE_BUSY_READER("See only free/busy (hide details)", 1),
+    READER("See all event details", 2),
+    WRITER("Make changes to events", 3),
+    OWNER("Make changes and manage sharing", 4)
+}
+
+data class CalendarAclEntry(
+    val calendarId: String = "primary",
+    val granteeEmail: String,
+    val role: CalendarAclRole = CalendarAclRole.READER,
+    val updatedAtEpochMs: Long = System.currentTimeMillis()
+)
+
+data class FreeBusySlot(
+    val date: LocalDate,
+    val startTime: LocalTime,
+    val endTime: LocalTime,
+    val startEpochMs: Long = 0L,
+    val endEpochMs: Long = 0L
+)
+
 data class CalendarEvent(
     val id: String,
     val title: String,
-    val description: String,
+    val description: String = "",
     val date: LocalDate,
     val startTime: LocalTime,
     val endTime: LocalTime,
@@ -642,7 +673,14 @@ data class CalendarEvent(
     val seriesMaxOccurrences: Int = 12,
     val visibility: EventVisibility = EventVisibility.DEFAULT,
     val availability: EventAvailability = EventAvailability.BUSY,
-    val taskPriority: TaskPriority = TaskPriority.NORMAL
+    val taskPriority: TaskPriority = TaskPriority.NORMAL,
+    val recurringEventId: String = "",
+    val originalDateIso: String = "",
+    val exdatesIso: List<String> = emptyList(),
+    val sequence: Int = 0,
+    val etag: String = "",
+    val syncSeq: Long = 0L,
+    val deletedAtEpochMs: Long = 0L
 )
 
 object CalendarDateUtils {
@@ -716,12 +754,52 @@ object CalendarDateUtils {
         }
     }
 
+    fun resolveZoneId(timeZoneId: String): ZoneId {
+        return runCatching { ZoneId.of(timeZoneId.trim().ifBlank { "America/Los_Angeles" }) }
+            .getOrElse { ZoneId.of("America/Los_Angeles") }
+    }
+
+    fun toStartInstantUtc(event: CalendarEvent): Instant {
+        val zone = resolveZoneId(event.timeZoneId)
+        val localTime = if (event.isAllDay) LocalTime.MIDNIGHT else event.startTime
+        return ZonedDateTime.of(event.date, localTime, zone).toInstant()
+    }
+
+    fun toEndInstantUtc(event: CalendarEvent): Instant {
+        val zone = resolveZoneId(event.timeZoneId)
+        if (event.isAllDay) {
+            return ZonedDateTime.of(event.date.plusDays(1), LocalTime.MIDNIGHT, zone).toInstant()
+        }
+        val endDate = if (event.endTime.isBefore(event.startTime)) event.date.plusDays(1) else event.date
+        return ZonedDateTime.of(endDate, event.endTime, zone).toInstant()
+    }
+
+    fun projectEventToTimeZone(event: CalendarEvent, viewerTimeZoneId: String): CalendarEvent {
+        if (event.isAllDay) return event
+        val sourceZone = resolveZoneId(event.timeZoneId)
+        val targetZone = resolveZoneId(viewerTimeZoneId)
+        if (sourceZone == targetZone) return event
+        val startZdt = ZonedDateTime.of(event.date, event.startTime, sourceZone).withZoneSameInstant(targetZone)
+        val endDateSource = if (event.endTime.isBefore(event.startTime)) event.date.plusDays(1) else event.date
+        val endZdt = ZonedDateTime.of(endDateSource, event.endTime, sourceZone).withZoneSameInstant(targetZone)
+        return event.copy(
+            date = startZdt.toLocalDate(),
+            startTime = startZdt.toLocalTime(),
+            endTime = endZdt.toLocalTime(),
+            timeZoneId = targetZone.id
+        )
+    }
+
     fun expandEventOccurrences(
         event: CalendarEvent,
         rangeStart: LocalDate,
         rangeEnd: LocalDate
     ): List<CalendarEvent> {
+        if (event.deletedAtEpochMs > 0L) return emptyList()
+        val excludedSet = event.exdatesIso.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
         if (event.recurrence == RecurrenceRule.NONE) {
+            if (excludedSet.contains(event.date.toString())) return emptyList()
             return if (!event.date.isBefore(rangeStart) && !event.date.isAfter(rangeEnd)) {
                 listOf(event)
             } else {
@@ -759,9 +837,16 @@ object CalendarDateUtils {
                     if (seriesEndDate != null && candidate.isAfter(seriesEndDate)) return occurrences
                     if (generatedTotal >= maxOccurrences) return occurrences
                     generatedTotal++
+                    if (excludedSet.contains(candidate.toString())) continue
                     if (!candidate.isBefore(rangeStart) && !candidate.isAfter(rangeEnd)) {
                         val instanceId = if (candidate == event.date) event.id else "${event.id}_${candidate}"
-                        occurrences.add(event.copy(id = instanceId, date = candidate))
+                        occurrences.add(
+                            event.copy(
+                                id = instanceId,
+                                date = candidate,
+                                originalDateIso = candidate.toString()
+                            )
+                        )
                     }
                 }
                 weekStart = weekStart.plusWeeks(stepWeeks)
@@ -780,9 +865,15 @@ object CalendarDateUtils {
             }
             if (shouldInclude) {
                 generatedTotal++
-                if (!cursor.isBefore(rangeStart)) {
+                if (!cursor.isBefore(rangeStart) && !excludedSet.contains(cursor.toString())) {
                     val instanceId = if (cursor == event.date) event.id else "${event.id}_${cursor}"
-                    occurrences.add(event.copy(id = instanceId, date = cursor))
+                    occurrences.add(
+                        event.copy(
+                            id = instanceId,
+                            date = cursor,
+                            originalDateIso = cursor.toString()
+                        )
+                    )
                 }
             }
             cursor = when (event.recurrence) {
@@ -797,6 +888,38 @@ object CalendarDateUtils {
             safetyCounter++
         }
         return occurrences
+    }
+
+    fun expandSeriesWithExceptions(
+        events: List<CalendarEvent>,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate
+    ): List<CalendarEvent> {
+        val activeEvents = events.filter { it.deletedAtEpochMs <= 0L }
+        val exceptionsByMaster = activeEvents
+            .filter { it.recurringEventId.isNotBlank() && it.originalDateIso.isNotBlank() }
+            .groupBy { it.recurringEventId }
+
+        val mastersAndStandalones = activeEvents.filter { it.recurringEventId.isBlank() }
+        val result = mutableListOf<CalendarEvent>()
+
+        for (event in mastersAndStandalones) {
+            val childExceptions = exceptionsByMaster[event.id].orEmpty()
+            val overriddenDates = childExceptions.map { it.originalDateIso.trim() }.toSet()
+            val virtualOccurrences = expandEventOccurrences(event, rangeStart, rangeEnd)
+            for (virtual in virtualOccurrences) {
+                val occDateIso = virtual.originalDateIso.ifBlank { virtual.date.toString() }
+                if (!overriddenDates.contains(occDateIso)) {
+                    result.add(virtual)
+                }
+            }
+            for (exception in childExceptions) {
+                if (exception.deletedAtEpochMs <= 0L && !exception.date.isBefore(rangeStart) && !exception.date.isAfter(rangeEnd)) {
+                    result.add(exception)
+                }
+            }
+        }
+        return result
     }
 
     fun getWeatherForDate(

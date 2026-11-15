@@ -2,6 +2,7 @@ package com.droid.sunrisecalendar.data
 
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
+import com.droid.sunrisecalendar.model.CalendarAclEntry
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.EventColor
@@ -69,19 +70,21 @@ interface CalendarDataSource {
     fun removeSocialAuthSession(provider: SsoProvider) {}
     fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> = emptyList()
     fun appendGoogleSyncJournalEntry(entry: GoogleCalendarSyncJournalEntry) {}
+    fun loadCalendarAclEntries(calendarId: String = "primary"): List<CalendarAclEntry> = emptyList()
+    fun saveCalendarAclEntry(entry: CalendarAclEntry) {}
     fun loadBackendDatabaseHealth(): BackendDatabaseHealthSummary {
         val allEvents = loadEvents()
         return BackendDatabaseHealthSummary(
-            schemaVersion = 4,
+            schemaVersion = 5,
             walModeEnabled = true,
-            indexedTablesCount = 4,
+            indexedTablesCount = 5,
             totalEventsCount = allEvents.size,
             totalTasksCount = allEvents.count { it.platform == IntegrationPlatform.TASKS || it.entryType == CreationEntryType.TASK },
             totalSeriesCount = allEvents.count { it.recurrence != RecurrenceRule.NONE || it.entryType == CreationEntryType.SERIES },
             activeSocialSessionsCount = loadSocialAuthSessions().count { it.isConnected },
             googleSyncJournalEntriesCount = loadGoogleSyncJournal().size,
             pendingDirtyEventsCount = allEvents.count { it.isModifiedByUser },
-            lastTransactionLabel = "SQLite v4 WAL + PostgreSQL Schema Active"
+            lastTransactionLabel = "SQLite v5 WAL + PostgreSQL Schema Active"
         )
     }
     fun loadNotifiedEventKeys(): Set<String> = emptySet()
@@ -887,7 +890,18 @@ class InMemoryCalendarDataSource(
     private val oauthTokens = mutableMapOf<SsoProvider, String>()
     private val socialSessions = mutableMapOf<SsoProvider, SocialAuthSessionRecord>()
     private val googleSyncJournal = mutableListOf<GoogleCalendarSyncJournalEntry>()
+    private val aclEntries = mutableListOf<CalendarAclEntry>()
     private var notifiedKeys = emptySet<String>()
+
+    override fun loadCalendarAclEntries(calendarId: String): List<CalendarAclEntry> =
+        aclEntries.filter { it.calendarId == calendarId }
+
+    override fun saveCalendarAclEntry(entry: CalendarAclEntry) {
+        aclEntries.removeAll {
+            it.calendarId == entry.calendarId && it.granteeEmail.equals(entry.granteeEmail, ignoreCase = true)
+        }
+        aclEntries.add(entry)
+    }
 
     override fun loadPostgresSyncStatus(): PostgresqlDatabaseSyncStatus = postgresStatus
     override fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {
@@ -925,6 +939,7 @@ class InMemoryCalendarDataSource(
         oauthTokens.clear()
         socialSessions.clear()
         googleSyncJournal.clear()
+        aclEntries.clear()
         notifiedKeys = emptySet()
         events.clear()
         events.addAll(SunriseSeedData.initialEvents(anchorDate))

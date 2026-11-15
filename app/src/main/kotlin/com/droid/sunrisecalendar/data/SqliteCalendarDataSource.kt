@@ -9,6 +9,8 @@ import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
+import com.droid.sunrisecalendar.model.CalendarAclEntry
+import com.droid.sunrisecalendar.model.CalendarAclRole
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.EventAvailability
@@ -82,6 +84,7 @@ class SqliteCalendarDataSource(
             db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_SOCIAL_SESSIONS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_GOOGLE_SYNC_JOURNAL")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_CALENDAR_ACLS")
             onCreate(db)
         } catch (t: Throwable) {
             saveEventsToPrefsFallback(SunriseSeedData.initialEvents(anchorDate))
@@ -125,7 +128,14 @@ class SqliteCalendarDataSource(
                 availability TEXT NOT NULL DEFAULT 'BUSY',
                 task_priority TEXT NOT NULL DEFAULT 'NORMAL',
                 ical_uid TEXT NOT NULL DEFAULT '',
-                time_zone_id TEXT NOT NULL DEFAULT 'America/Los_Angeles'
+                time_zone_id TEXT NOT NULL DEFAULT 'America/Los_Angeles',
+                recurring_event_id TEXT NOT NULL DEFAULT '',
+                original_date_iso TEXT NOT NULL DEFAULT '',
+                exdates_csv TEXT NOT NULL DEFAULT '',
+                sequence INTEGER NOT NULL DEFAULT 0,
+                etag TEXT NOT NULL DEFAULT '',
+                sync_seq INTEGER NOT NULL DEFAULT 0,
+                deleted_at_epoch_ms INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -141,6 +151,7 @@ class SqliteCalendarDataSource(
             """.trimIndent()
         )
         createV4BackendTablesAndIndexes(db)
+        createV5BackendTablesAndIndexes(db)
 
         SunriseSeedData.defaultPlatformAccounts().forEach { account ->
             db.insert(TABLE_PLATFORMS, null, account.toContentValues())
@@ -193,12 +204,36 @@ class SqliteCalendarDataSource(
         )
     }
 
+    private fun createV5BackendTablesAndIndexes(db: SQLiteDatabase) {
+        V5_EVENT_COLUMNS.forEach { (column, definition) ->
+            runCatching { db.execSQL("ALTER TABLE $TABLE_EVENTS ADD COLUMN $column $definition") }
+        }
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_events_recurring_parent ON $TABLE_EVENTS (recurring_event_id, original_date_iso)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_events_sync_seq ON $TABLE_EVENTS (sync_seq)"
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CALENDAR_ACLS (
+                calendar_id TEXT NOT NULL,
+                grantee_email TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'READER',
+                updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (calendar_id, grantee_email)
+            )
+            """.trimIndent()
+        )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_PLATFORMS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_SOCIAL_SESSIONS")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_GOOGLE_SYNC_JOURNAL")
+            db.execSQL("DROP TABLE IF EXISTS $TABLE_CALENDAR_ACLS")
             onCreate(db)
             return
         }
@@ -211,6 +246,10 @@ class SqliteCalendarDataSource(
         if (oldVersion < 4) {
             // Non-destructive v1.7.0 backend upgrade: add relational indexes, social_auth_sessions, and google_calendar_sync_journal.
             runCatching { createV4BackendTablesAndIndexes(db) }
+        }
+        if (oldVersion < 5) {
+            // Non-destructive v1.8.0 backend upgrade: add RFC 5545 exception columns, etag, sync_seq, and calendar_acls.
+            runCatching { createV5BackendTablesAndIndexes(db) }
         }
     }
 
@@ -261,15 +300,18 @@ class SqliteCalendarDataSource(
     }
 
     override fun deleteEvent(eventId: String) {
-        val baseId = eventId.substringBefore("_")
+        val isExceptionRow = "_exc_" in eventId
+        val baseId = if (isExceptionRow) eventId else eventId.substringBefore("_")
         try {
             writableDatabase.delete(
                 TABLE_EVENTS,
-                "id = ? OR id = ?",
-                arrayOf(eventId, baseId)
+                "id = ? OR id = ? OR recurring_event_id = ?",
+                arrayOf(eventId, baseId, baseId)
             )
         } catch (t: Throwable) {
-            val current = loadEventsFromPrefsFallback().filterNot { it.id == eventId || it.id == baseId }
+            val current = loadEventsFromPrefsFallback().filterNot {
+                it.id == eventId || it.id == baseId || it.recurringEventId == baseId
+            }
             saveEventsToPrefsFallback(current)
         }
     }
@@ -882,6 +924,94 @@ class SqliteCalendarDataSource(
         prefs.edit().putString("google_sync_journal_json", arr.toString()).commit()
     }
 
+    override fun loadCalendarAclEntries(calendarId: String): List<CalendarAclEntry> {
+        val sqliteList = try {
+            val db = writableDatabase
+            createV5BackendTablesAndIndexes(db)
+            val list = mutableListOf<CalendarAclEntry>()
+            db.query(
+                TABLE_CALENDAR_ACLS,
+                null,
+                "calendar_id = ?",
+                arrayOf(calendarId),
+                null,
+                null,
+                "grantee_email ASC"
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add(
+                        CalendarAclEntry(
+                            calendarId = cursor.optString("calendar_id", calendarId),
+                            granteeEmail = cursor.optString("grantee_email"),
+                            role = enumOr(cursor.optString("role", "READER"), CalendarAclRole.READER),
+                            updatedAtEpochMs = cursor.optLong("updated_at_epoch_ms", 0L)
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (sqliteList.isNotEmpty()) return sqliteList
+        return loadCalendarAclsFromPrefsFallback(calendarId)
+    }
+
+    override fun saveCalendarAclEntry(entry: CalendarAclEntry) {
+        val currentFallback = loadCalendarAclsFromPrefsFallback(entry.calendarId)
+            .filterNot { it.granteeEmail.equals(entry.granteeEmail, ignoreCase = true) }
+        saveCalendarAclsToPrefsFallback(entry.calendarId, currentFallback + entry)
+        try {
+            val db = writableDatabase
+            createV5BackendTablesAndIndexes(db)
+            val values = ContentValues().apply {
+                put("calendar_id", entry.calendarId)
+                put("grantee_email", entry.granteeEmail.trim().lowercase())
+                put("role", entry.role.name)
+                put("updated_at_epoch_ms", entry.updatedAtEpochMs)
+            }
+            db.insertWithOnConflict(
+                TABLE_CALENDAR_ACLS,
+                null,
+                values,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun loadCalendarAclsFromPrefsFallback(calendarId: String): List<CalendarAclEntry> {
+        val raw = prefs.getString("calendar_acls_${calendarId}_json", null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                CalendarAclEntry(
+                    calendarId = obj.optString("calendar_id", calendarId),
+                    granteeEmail = obj.optString("grantee_email"),
+                    role = enumOr(obj.optString("role", "READER"), CalendarAclRole.READER),
+                    updatedAtEpochMs = obj.optLong("updated_at_epoch_ms", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveCalendarAclsToPrefsFallback(calendarId: String, entries: List<CalendarAclEntry>) {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(
+                JSONObject().apply {
+                    put("calendar_id", e.calendarId)
+                    put("grantee_email", e.granteeEmail)
+                    put("role", e.role.name)
+                    put("updated_at_epoch_ms", e.updatedAtEpochMs)
+                }
+            )
+        }
+        prefs.edit().putString("calendar_acls_${calendarId}_json", arr.toString()).commit()
+    }
+
     override fun loadBackendDatabaseHealth(): BackendDatabaseHealthSummary {
         val allEvents = loadEvents()
         val sessions = loadSocialAuthSessions()
@@ -890,7 +1020,7 @@ class SqliteCalendarDataSource(
         return BackendDatabaseHealthSummary(
             schemaVersion = DATABASE_VERSION,
             walModeEnabled = walActive,
-            indexedTablesCount = 4,
+            indexedTablesCount = 5,
             totalEventsCount = allEvents.size,
             totalTasksCount = allEvents.count { it.platform == IntegrationPlatform.TASKS || it.entryType == CreationEntryType.TASK },
             totalSeriesCount = allEvents.count { it.recurrence != RecurrenceRule.NONE || it.entryType == CreationEntryType.SERIES },
@@ -900,7 +1030,7 @@ class SqliteCalendarDataSource(
             lastTransactionLabel = if (journal.isNotEmpty()) {
                 "SQLite v$DATABASE_VERSION WAL · Last sync: ${journal.first().operation} (${journal.first().eventTitle})"
             } else {
-                "SQLite v$DATABASE_VERSION WAL · 4 Relational Tables + PostgreSQL Ready"
+                "SQLite v$DATABASE_VERSION WAL · 5 Relational Tables + PostgreSQL Ready"
             }
         )
     }
@@ -1020,7 +1150,14 @@ class SqliteCalendarDataSource(
                         availability = enumOr(cursor.optString("availability"), EventAvailability.BUSY),
                         taskPriority = enumOr(cursor.optString("task_priority"), TaskPriority.NORMAL),
                         icalUid = cursor.optString("ical_uid"),
-                        timeZoneId = cursor.optString("time_zone_id").ifBlank { "America/Los_Angeles" }
+                        timeZoneId = cursor.optString("time_zone_id").ifBlank { "America/Los_Angeles" },
+                        recurringEventId = cursor.optString("recurring_event_id"),
+                        originalDateIso = cursor.optString("original_date_iso"),
+                        exdatesIso = cursor.optString("exdates_csv").splitCsv(),
+                        sequence = cursor.optInt("sequence", 0),
+                        etag = cursor.optString("etag"),
+                        syncSeq = cursor.optLong("sync_seq", 0L),
+                        deletedAtEpochMs = cursor.optLong("deleted_at_epoch_ms", 0L)
                     )
                 )
             }
@@ -1036,6 +1173,11 @@ class SqliteCalendarDataSource(
     private fun android.database.Cursor.optInt(column: String, default: Int = 0): Int {
         val idx = getColumnIndex(column)
         return if (idx >= 0) getInt(idx) else default
+    }
+
+    private fun android.database.Cursor.optLong(column: String, default: Long = 0L): Long {
+        val idx = getColumnIndex(column)
+        return if (idx >= 0) getLong(idx) else default
     }
 
     private fun String.splitCsv(): List<String> =
@@ -1118,7 +1260,16 @@ class SqliteCalendarDataSource(
                     seriesMaxOccurrences = obj.optInt("series_max_occurrences", 12),
                     visibility = enumOr(obj.optString("visibility", ""), EventVisibility.DEFAULT),
                     availability = enumOr(obj.optString("availability", ""), EventAvailability.BUSY),
-                    taskPriority = enumOr(obj.optString("task_priority", ""), TaskPriority.NORMAL)
+                    taskPriority = enumOr(obj.optString("task_priority", ""), TaskPriority.NORMAL),
+                    icalUid = obj.optString("ical_uid", ""),
+                    timeZoneId = obj.optString("time_zone_id", "America/Los_Angeles").ifBlank { "America/Los_Angeles" },
+                    recurringEventId = obj.optString("recurring_event_id", ""),
+                    originalDateIso = obj.optString("original_date_iso", ""),
+                    exdatesIso = obj.optString("exdates_csv", "").splitCsv(),
+                    sequence = obj.optInt("sequence", 0),
+                    etag = obj.optString("etag", ""),
+                    syncSeq = obj.optLong("sync_seq", 0L),
+                    deletedAtEpochMs = obj.optLong("deleted_at_epoch_ms", 0L)
                 )
             )
         }
@@ -1160,6 +1311,15 @@ class SqliteCalendarDataSource(
                 put("visibility", ev.visibility.name)
                 put("availability", ev.availability.name)
                 put("task_priority", ev.taskPriority.name)
+                put("ical_uid", ev.icalUid)
+                put("time_zone_id", ev.timeZoneId)
+                put("recurring_event_id", ev.recurringEventId)
+                put("original_date_iso", ev.originalDateIso)
+                put("exdates_csv", ev.exdatesIso.joinToString("|"))
+                put("sequence", ev.sequence)
+                put("etag", ev.etag)
+                put("sync_seq", ev.syncSeq)
+                put("deleted_at_epoch_ms", ev.deletedAtEpochMs)
             }
             arr.put(obj)
         }
@@ -1240,6 +1400,13 @@ class SqliteCalendarDataSource(
             put("task_priority", taskPriority.name)
             put("ical_uid", icalUid)
             put("time_zone_id", timeZoneId)
+            put("recurring_event_id", recurringEventId)
+            put("original_date_iso", originalDateIso)
+            put("exdates_csv", exdatesIso.joinToString("|"))
+            put("sequence", sequence)
+            put("etag", etag)
+            put("sync_seq", syncSeq)
+            put("deleted_at_epoch_ms", deletedAtEpochMs)
         }
 
     private fun PlatformAccount.toContentValues(): ContentValues =
@@ -1253,7 +1420,7 @@ class SqliteCalendarDataSource(
 
     companion object {
         const val DATABASE_NAME = "sunrise_calendar.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
         private val V3_EVENT_COLUMNS = listOf(
             "tags_csv" to "TEXT NOT NULL DEFAULT ''",
             "custom_user_notes" to "TEXT NOT NULL DEFAULT ''",
@@ -1269,6 +1436,15 @@ class SqliteCalendarDataSource(
             "task_priority" to "TEXT NOT NULL DEFAULT 'NORMAL'",
             "ical_uid" to "TEXT NOT NULL DEFAULT ''",
             "time_zone_id" to "TEXT NOT NULL DEFAULT 'America/Los_Angeles'"
+        )
+        private val V5_EVENT_COLUMNS = listOf(
+            "recurring_event_id" to "TEXT NOT NULL DEFAULT ''",
+            "original_date_iso" to "TEXT NOT NULL DEFAULT ''",
+            "exdates_csv" to "TEXT NOT NULL DEFAULT ''",
+            "sequence" to "INTEGER NOT NULL DEFAULT 0",
+            "etag" to "TEXT NOT NULL DEFAULT ''",
+            "sync_seq" to "INTEGER NOT NULL DEFAULT 0",
+            "deleted_at_epoch_ms" to "INTEGER NOT NULL DEFAULT 0"
         )
         private const val KEY_PG_REST_URL = "pg_rest_url"
         private const val KEY_PG_API_KEY = "pg_api_key"
@@ -1337,5 +1513,6 @@ class SqliteCalendarDataSource(
         private const val TABLE_PLATFORMS = "platform_accounts"
         private const val TABLE_SOCIAL_SESSIONS = "social_auth_sessions"
         private const val TABLE_GOOGLE_SYNC_JOURNAL = "google_calendar_sync_journal"
+        private const val TABLE_CALENDAR_ACLS = "calendar_acls"
     }
 }
