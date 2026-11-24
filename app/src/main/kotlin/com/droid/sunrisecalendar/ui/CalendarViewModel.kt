@@ -971,6 +971,19 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(lastSyncStatus = message, ssoPromptProvider = null, loginPromptPlatform = null)
     }
 
+    /** Links events from a Facebook Graph Events API JSON response (including Page/Instagram/Threads events). */
+    fun importFacebookEventsJson(json: String): Int {
+        val count = repository.importFacebookEventsJson(json)
+        if (count > 0) {
+            _uiState.value = _uiState.value.copy(
+                lastSyncStatus = "Linked $count Facebook / Meta events into Sunrise Calendar"
+            )
+            recomputeState()
+            onWidgetChanged()
+        }
+        return count
+    }
+
     /** Re-reads repository state after background work (cloud / PostgreSQL sync). */
     fun refreshFromRepository(statusMessage: String? = null) {
         _uiState.value = _uiState.value.copy(

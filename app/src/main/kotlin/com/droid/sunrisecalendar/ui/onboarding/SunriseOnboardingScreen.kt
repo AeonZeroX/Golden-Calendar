@@ -761,7 +761,7 @@ private fun OnboardingAccountAndSsoPage(
             }
         }
 
-        // Card 2: Single Sign-On (SSO) & Passkey Support for Google, Microsoft, Facebook & Threads
+        // Card 2: Clean Sign-In Providers (Google Sign-In, Microsoft 365 Sign-In, Facebook / Instagram / Threads Events API)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -773,7 +773,7 @@ private fun OnboardingAccountAndSsoPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -786,13 +786,13 @@ private fun OnboardingAccountAndSsoPage(
                         )
                         Column {
                             Text(
-                                text = "Single Sign-On (SSO) & Passkey Login",
+                                text = "Sign In & Connect Calendars",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
                             Text(
-                                text = "Sign in with Google Login API, Microsoft Outlook 365, Facebook Login API, or Threads SSO — with FIDO2 Passkey support for every provider.",
+                                text = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API.",
                                 fontSize = 12.sp,
                                 color = SunriseTextSecondary
                             )
@@ -802,109 +802,73 @@ private fun OnboardingAccountAndSsoPage(
                     SsoProvider.entries.forEach { provider ->
                         val brandColor = Color(provider.brandColorHex)
                         val isConnected = provider in userProfile.connectedSsoProviders
-                        val hasPasskey = provider in userProfile.passkeyEnabledProviders
+                        val subtitle = when (provider) {
+                            SsoProvider.GOOGLE -> "Google Calendar, Google Tasks & Contacts"
+                            SsoProvider.MICROSOFT -> "Outlook 365 Calendar & Microsoft Teams"
+                            SsoProvider.FACEBOOK -> "Facebook Events API (links Facebook Events into Sunrise)"
+                            SsoProvider.THREADS -> "Instagram Business & Threads creator events"
+                        }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = brandColor.copy(alpha = 0.08f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, brandColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .border(1.dp, brandColor.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
                                 .clickable { onOpenSsoPrompt(provider) }
                                 .testTag("sso_button_${provider.name}")
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f)
+                                    Surface(
+                                        color = brandColor,
+                                        shape = CircleShape,
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        Surface(
-                                            color = brandColor,
-                                            shape = CircleShape,
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = provider.providerName.first().toString(),
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 14.sp
-                                                )
-                                            }
-                                        }
-                                        Column {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Text(
-                                                text = provider.buttonLabel,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = SunriseTextPrimary
-                                            )
-                                            Text(
-                                                text = if (isConnected) {
-                                                    "Connected via ${provider.providerName} API · ${provider.defaultAccountHandle}"
-                                                } else {
-                                                    "OAuth Login API + Passkey sync for ${provider.linkedPlatform.displayName}"
-                                                },
-                                                fontSize = 11.sp,
-                                                color = if (isConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                                text = provider.providerName.first().toString(),
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.sp
                                             )
                                         }
                                     }
-
-                                    Surface(
-                                        color = if (isConnected) Color(0xFF00BFA5) else brandColor,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
+                                    Column {
                                         Text(
-                                            text = if (isConnected) "SSO Active ✓" else "SSO Sign-In",
-                                            fontSize = 11.sp,
+                                            text = provider.buttonLabel,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = if (isConnected) "Connected · ${provider.defaultAccountHandle}" else subtitle,
+                                            fontSize = 11.sp,
+                                            color = if (isConnected) Color(0xFF00897B) else SunriseTextSecondary
                                         )
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    color = if (isConnected) Color(0xFF00BFA5) else brandColor,
+                                    shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = if (hasPasskey) "Passkey Active (FIDO2/WebAuthn) ✓" else "Passkey Ready for ${provider.providerName}",
+                                        text = if (isConnected) "Connected ✓" else "Sign In",
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (hasPasskey) Color(0xFF00897B) else SunriseTextSecondary
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
-                                    OutlinedButton(
-                                        onClick = { onSignInWithPasskey(provider) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.testTag("sso_passkey_button_${provider.name}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Fingerprint,
-                                            contentDescription = null,
-                                            tint = brandColor,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = if (hasPasskey) "Sign In with Passkey ✓" else "Passkey Login & Sync",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = brandColor
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1424,14 +1388,12 @@ fun SsoSignOnDialog(
     var ssoHandle by remember(provider, activeSession) {
         mutableStateOf(activeSession?.accountHandle ?: provider.defaultAccountHandle)
     }
-    var ssoPassword by remember(provider) { mutableStateOf("sunrise-oauth-2026") }
-    var showPassword by remember { mutableStateOf(false) }
     val brandColor = Color(provider.brandColorHex)
     val apiEndpointName = when (provider) {
-        SsoProvider.GOOGLE -> "Google Login API (accounts.google.com/o/oauth2/v2/auth)"
-        SsoProvider.MICROSOFT -> "Microsoft Identity Platform (login.microsoftonline.com)"
-        SsoProvider.FACEBOOK -> "Facebook Login API (graph.facebook.com/v19.0/oauth)"
-        SsoProvider.THREADS -> "Threads / Instagram OAuth API (threads.net/oauth/authorize)"
+        SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Credential Manager)"
+        SsoProvider.MICROSOFT -> "Microsoft 365 Entra ID (login.microsoftonline.com)"
+        SsoProvider.FACEBOOK -> "Facebook Events API (graph.facebook.com/v19.0/me/events)"
+        SsoProvider.THREADS -> "Instagram & Threads OAuth (threads.net/oauth/authorize)"
     }
     val quickAccounts = when (provider) {
         SsoProvider.GOOGLE -> listOf("ivy.chen@gmail.com", "alex.rivera@gmail.com")
@@ -1549,26 +1511,10 @@ fun SsoSignOnDialog(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = ssoPassword,
-                        onValueChange = { ssoPassword = it },
-                        label = { Text("${provider.providerName} Password / OAuth Token") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = brandColor) },
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = "Toggle password"
-                                )
-                            }
-                        },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedButton(
+                    Button(
                         onClick = { onLaunchRealOAuthLogin(provider, ssoHandle) },
+                        colors = ButtonDefaults.buttonColors(containerColor = brandColor),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("launch_real_oauth_button_${provider.name}")
@@ -1576,37 +1522,63 @@ fun SsoSignOnDialog(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Login,
                             contentDescription = null,
-                            tint = brandColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Open Live ${provider.providerName} Login Page (${provider.realLoginPageUrl.substringAfter("https://").substringBefore("/")})",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = brandColor
+                            text = "${provider.buttonLabel} (OAuth)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = { onConfirmPasskeySso(provider, ssoHandle) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("confirm_sso_passkey_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Fingerprint,
-                            contentDescription = null,
-                            tint = brandColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Sign In & Sync with Passkey (${provider.providerName})",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = brandColor
-                        )
+                        OutlinedButton(
+                            onClick = { onConfirmPasskeySso(provider, ssoHandle) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("confirm_sso_passkey_button"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fingerprint,
+                                contentDescription = null,
+                                tint = brandColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Passkey",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = brandColor
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { onConfirmSso(provider, ssoHandle) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("confirm_sso_button"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = brandColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Quick Connect",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = brandColor
+                            )
+                        }
                     }
 
                     Row(
@@ -1615,16 +1587,6 @@ fun SsoSignOnDialog(
                     ) {
                         TextButton(onClick = onDismiss) {
                             Text("Cancel")
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onConfirmSso(provider, ssoHandle) },
-                            colors = ButtonDefaults.buttonColors(containerColor = brandColor),
-                            modifier = Modifier.testTag("confirm_sso_button")
-                        ) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Authorize ${provider.providerName} SSO")
                         }
                     }
                 }

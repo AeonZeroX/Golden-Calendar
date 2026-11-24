@@ -13,6 +13,7 @@ import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import java.net.HttpURLConnection
 import java.net.URL
@@ -87,7 +88,14 @@ object RealOAuthLoginService {
             "https://www.googleapis.com/auth/tasks"
         )
         SsoProvider.MICROSOFT -> listOf("openid", "email", "profile", "offline_access", "User.Read", "Calendars.ReadWrite", "Tasks.ReadWrite")
-        SsoProvider.FACEBOOK -> listOf("public_profile", "email", "instagram_basic", "pages_show_list")
+        SsoProvider.FACEBOOK -> listOf(
+            "public_profile",
+            "email",
+            "user_events",
+            "pages_show_list",
+            "pages_read_engagement",
+            "instagram_basic"
+        )
         SsoProvider.THREADS -> listOf("threads_basic", "threads_content_publish", "instagram_business_basic")
     }
 
@@ -519,8 +527,8 @@ object SunriseGoogleSignInBridge {
 }
 
 /**
- * Pulls real events from Google Calendar / Google Tasks / Microsoft Graph once a real token exists.
- * Facebook removed the user events API and Threads has no events API, so those logins provide identity only.
+ * Pulls real events from Google Calendar / Google Tasks, Microsoft 365 Graph, and Facebook Graph Events API
+ * (including Facebook Pages linked to Instagram & Threads creator accounts) once a real OAuth token exists.
  */
 object LiveCloudCalendarFetcher {
 
@@ -647,6 +655,335 @@ object LiveCloudCalendarFetcher {
 
     private fun parseRfc3339(value: String): ZonedDateTime =
         OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())
+
+    /**
+     * Normalizes Facebook Graph API timestamps (e.g. `2026-11-25T19:00:00-0500` -> `2026-11-25T19:00:00-05:00`)
+     * into a local [ZonedDateTime]. Also supports date-only strings (`2026-11-25`).
+     */
+    fun parseFacebookTimestamp(value: String): Pair<ZonedDateTime, Boolean>? {
+        val raw = value.trim()
+        if (raw.isBlank()) return null
+        if (raw.length == 10 && raw[4] == '-' && raw[7] == '-') {
+            val date = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return null
+            return date.atStartOfDay(ZoneId.systemDefault()) to true
+        }
+        val normalized = raw.replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+        val zdt = runCatching {
+            OffsetDateTime.parse(normalized).atZoneSameInstant(ZoneId.systemDefault())
+        }.getOrElse {
+            runCatching {
+                java.time.LocalDateTime.parse(raw.take(19)).atZone(ZoneId.systemDefault())
+            }.getOrNull()
+        } ?: return null
+        return zdt to false
+    }
+
+    fun buildFacebookEventsUrl(from: LocalDate): String {
+        val sinceEpoch = from.atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+        val fields = URLEncoder.encode(
+            "id,name,description,start_time,end_time,place,rsvp_status,is_online,ticket_uri,owner",
+            "UTF-8"
+        )
+        return "https://graph.facebook.com/v19.0/me/events?fields=$fields&since=$sinceEpoch&limit=100"
+    }
+
+    fun buildFacebookPageEventsUrl(): String {
+        val fields = URLEncoder.encode(
+            "id,name,instagram_business_account{id,username,name},events.limit(25){id,name,description,start_time,end_time,place,rsvp_status,is_online,ticket_uri,owner}",
+            "UTF-8"
+        )
+        return "https://graph.facebook.com/v19.0/me/accounts?fields=$fields"
+    }
+
+    /** Fetches upcoming events from the Facebook Graph `/me/events` API. */
+    fun fetchFacebookEvents(accessToken: String, from: LocalDate): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val body = HttpJson.request(buildFacebookEventsUrl(from), bearerToken = accessToken).body
+        parseFacebookEvents(body)
+    }.getOrDefault(emptyList())
+
+    /**
+     * Fetches events hosted by managed Facebook Pages, including Pages linked to Instagram Business
+     * and Threads creator accounts (`/me/accounts?fields=...,instagram_business_account,events`).
+     */
+    fun fetchFacebookPageAndInstagramEvents(accessToken: String): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val body = HttpJson.request(buildFacebookPageEventsUrl(), bearerToken = accessToken).body
+        parseFacebookPageAndInstagramEvents(body)
+    }.getOrDefault(emptyList())
+
+    /** Combines Facebook User Events + linked Facebook Page / Instagram / Threads Events, deduplicated by ID. */
+    fun fetchFacebookAndMetaEvents(accessToken: String, from: LocalDate): List<CalendarEvent> {
+        val userEvents = fetchFacebookEvents(accessToken, from)
+        val pageEvents = fetchFacebookPageAndInstagramEvents(accessToken)
+        return (userEvents + pageEvents).distinctBy { it.id }
+    }
+
+    private fun mapFacebookRsvpStatus(raw: String): RsvpStatus = when (raw.lowercase()) {
+        "attending" -> RsvpStatus.GOING
+        "interested" -> RsvpStatus.INTERESTED
+        "unsure", "maybe" -> RsvpStatus.MAYBE
+        "declined" -> RsvpStatus.DECLINED
+        else -> RsvpStatus.INTERESTED
+    }
+
+    private fun extractTopLevelJsonObjects(arrayContent: String): List<String> {
+        val objects = mutableListOf<String>()
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var startIdx = -1
+        for (i in arrayContent.indices) {
+            val ch = arrayContent[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\' && inString) {
+                escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (ch == '{') {
+                    if (depth == 0) startIdx = i
+                    depth++
+                } else if (ch == '}') {
+                    depth--
+                    if (depth == 0 && startIdx >= 0) {
+                        objects.add(arrayContent.substring(startIdx, i + 1))
+                        startIdx = -1
+                    }
+                }
+            }
+        }
+        return objects
+    }
+
+    private fun extractJsonArraySlice(json: String, key: String): String {
+        val keyMatch = Regex(""""$key"\s*:\s*\[""").find(json) ?: return ""
+        var depth = 1
+        var inString = false
+        var escaped = false
+        val start = keyMatch.range.last + 1
+        for (i in start until json.length) {
+            val ch = json[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\' && inString) {
+                escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (ch == '[') depth++
+                else if (ch == ']') {
+                    depth--
+                    if (depth == 0) return json.substring(start, i)
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extractJsonObjectSlice(json: String, key: String): String {
+        val keyMatch = Regex(""""$key"\s*:\s*\{""").find(json) ?: return ""
+        var depth = 1
+        var inString = false
+        var escaped = false
+        val start = keyMatch.range.last
+        for (i in (start + 1) until json.length) {
+            val ch = json[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\' && inString) {
+                escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (ch == '{') depth++
+                else if (ch == '}') {
+                    depth--
+                    if (depth == 0) return json.substring(start, i + 1)
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun extractJsonStringField(json: String, key: String): String {
+        val match = Regex(""""$key"\s*:\s*"((?:\\.|[^"\\])*)"""").find(json) ?: return ""
+        return match.groupValues[1]
+            .replace("\\\"", "\"")
+            .replace("\\n", "\n")
+            .replace("\\/", "/")
+    }
+
+    private fun parseSingleFacebookEventFromFields(
+        rawId: String,
+        name: String,
+        description: String,
+        startRaw: String,
+        endRaw: String,
+        placeName: String,
+        placeCity: String,
+        rsvpRaw: String,
+        ticketUri: String,
+        ownerName: String,
+        linkedSocialHandle: String,
+        extraTags: List<String>
+    ): CalendarEvent? {
+        if (rawId.isBlank() || name.isBlank()) return null
+        val (startZdt, isAllDay) = parseFacebookTimestamp(startRaw) ?: return null
+        val endZdt = parseFacebookTimestamp(endRaw)?.first ?: startZdt.plusHours(2)
+        val location = listOf(placeName, placeCity).filter { it.isNotBlank() }.joinToString(", ")
+        val eventLink = ticketUri.ifBlank { "https://www.facebook.com/events/$rawId" }
+        val handle = linkedSocialHandle.ifBlank { ownerName }.ifBlank { "Facebook Events" }
+        val startTime = if (isAllDay) LocalTime.MIDNIGHT else startZdt.toLocalTime().withSecond(0).withNano(0)
+        val rawEndTime = if (isAllDay) LocalTime.of(23, 59) else endZdt.toLocalTime().withSecond(0).withNano(0)
+        val safeEndTime = if (rawEndTime.isBefore(startTime)) LocalTime.of(23, 59) else rawEndTime
+        val isMetaSocial = extraTags.any { it.contains("instagram") || it.contains("threads") }
+        return CalendarEvent(
+            id = "fb-live-${rawId.replace('_', '-')}",
+            title = name,
+            description = description,
+            date = startZdt.toLocalDate(),
+            startTime = startTime,
+            endTime = safeEndTime,
+            isAllDay = isAllDay,
+            location = location,
+            platform = if (isMetaSocial) IntegrationPlatform.THREADS else IntegrationPlatform.FACEBOOK,
+            color = if (isMetaSocial) EventColor.THREADS_VIOLET else EventColor.FACEBOOK_BLUE,
+            meetingUrl = eventLink,
+            socialHandle = handle,
+            rsvpStatus = mapFacebookRsvpStatus(rsvpRaw),
+            tags = (listOf("#facebook", "#meta-events") + extraTags).distinct()
+        )
+    }
+
+    /**
+     * Parses a Facebook Graph Events API payload (`{"data": [ { "id": ..., "name": ..., "start_time": ... } ]}`).
+     */
+    fun parseFacebookEvents(
+        json: String,
+        linkedSocialHandle: String = "",
+        extraTags: List<String> = emptyList()
+    ): List<CalendarEvent> {
+        val result = mutableListOf<CalendarEvent>()
+        val dataArray = runCatching { JSONObject(json).optJSONArray("data") }.getOrNull()
+        if (dataArray != null && dataArray.length() > 0) {
+            for (i in 0 until dataArray.length()) {
+                val item = dataArray.optJSONObject(i) ?: continue
+                val placeObj = item.optJSONObject("place")
+                val placeLoc = placeObj?.optJSONObject("location")
+                val parsed = parseSingleFacebookEventFromFields(
+                    rawId = item.optString("id"),
+                    name = item.optString("name"),
+                    description = item.optString("description"),
+                    startRaw = item.optString("start_time"),
+                    endRaw = item.optString("end_time"),
+                    placeName = placeObj?.optString("name").orEmpty(),
+                    placeCity = placeLoc?.optString("city").orEmpty(),
+                    rsvpRaw = item.optString("rsvp_status"),
+                    ticketUri = item.optString("ticket_uri"),
+                    ownerName = item.optJSONObject("owner")?.optString("name").orEmpty(),
+                    linkedSocialHandle = linkedSocialHandle,
+                    extraTags = extraTags
+                )
+                if (parsed != null) result.add(parsed)
+            }
+            return result
+        }
+
+        // Pure-JVM fallback when android.jar stub JSONObject is active in unit tests
+        val arraySlice = extractJsonArraySlice(json, "data")
+        if (arraySlice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(arraySlice).forEach { objStr ->
+            val eventsSlice = extractJsonObjectSlice(objStr, "events")
+            if (eventsSlice.isNotBlank()) return@forEach
+            val placeSlice = extractJsonObjectSlice(objStr, "place")
+            val ownerSlice = extractJsonObjectSlice(objStr, "owner")
+            val locSlice = extractJsonObjectSlice(placeSlice, "location")
+            val topLevelWithoutNested = objStr
+                .replace(placeSlice, "")
+                .replace(ownerSlice, "")
+            val parsed = parseSingleFacebookEventFromFields(
+                rawId = extractJsonStringField(topLevelWithoutNested, "id"),
+                name = extractJsonStringField(topLevelWithoutNested, "name"),
+                description = extractJsonStringField(topLevelWithoutNested, "description"),
+                startRaw = extractJsonStringField(topLevelWithoutNested, "start_time"),
+                endRaw = extractJsonStringField(topLevelWithoutNested, "end_time"),
+                placeName = extractJsonStringField(placeSlice.replace(locSlice, ""), "name"),
+                placeCity = extractJsonStringField(locSlice, "city"),
+                rsvpRaw = extractJsonStringField(topLevelWithoutNested, "rsvp_status"),
+                ticketUri = extractJsonStringField(topLevelWithoutNested, "ticket_uri"),
+                ownerName = extractJsonStringField(ownerSlice, "name"),
+                linkedSocialHandle = linkedSocialHandle,
+                extraTags = extraTags
+            )
+            if (parsed != null) result.add(parsed)
+        }
+        return result
+    }
+
+    /**
+     * Parses `/me/accounts?fields=id,name,instagram_business_account{id,username,name},events{...}`
+     * to link Facebook Page events and connected Instagram / Threads creator events into Sunrise.
+     */
+    fun parseFacebookPageAndInstagramEvents(json: String): List<CalendarEvent> {
+        val result = mutableListOf<CalendarEvent>()
+        val pagesArray = runCatching { JSONObject(json).optJSONArray("data") }.getOrNull()
+        if (pagesArray != null && pagesArray.length() > 0) {
+            for (i in 0 until pagesArray.length()) {
+                val page = pagesArray.optJSONObject(i) ?: continue
+                val pageName = page.optString("name")
+                val igObj = page.optJSONObject("instagram_business_account")
+                val igUsername = igObj?.optString("username").orEmpty()
+                val handle = if (igUsername.isNotBlank()) "@${igUsername.removePrefix("@")}" else pageName
+                val extraTags = if (igUsername.isNotBlank()) listOf("#instagram", "#threads") else emptyList()
+                val eventsObj = page.optJSONObject("events") ?: continue
+                result += parseFacebookEvents(
+                    json = eventsObj.toString(),
+                    linkedSocialHandle = handle,
+                    extraTags = extraTags
+                )
+            }
+            return result.distinctBy { it.id }
+        }
+
+        val pagesSlice = extractJsonArraySlice(json, "data")
+        if (pagesSlice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(pagesSlice).forEach { pageStr ->
+            val igSlice = extractJsonObjectSlice(pageStr, "instagram_business_account")
+            val eventsSlice = extractJsonObjectSlice(pageStr, "events")
+            if (eventsSlice.isBlank()) return@forEach
+            val pageHeader = pageStr.replace(igSlice, "").replace(eventsSlice, "")
+            val pageName = extractJsonStringField(pageHeader, "name")
+            val igUsername = extractJsonStringField(igSlice, "username")
+            val handle = if (igUsername.isNotBlank()) "@${igUsername.removePrefix("@")}" else pageName
+            val extraTags = if (igUsername.isNotBlank()) listOf("#instagram", "#threads") else emptyList()
+            result += parseFacebookEvents(
+                json = eventsSlice,
+                linkedSocialHandle = handle,
+                extraTags = extraTags
+            )
+        }
+        return result.distinctBy { it.id }
+    }
 
     fun buildGoogleCalendarEventJson(event: CalendarEvent): String {
         val zone = runCatching { ZoneId.of(event.timeZoneId) }.getOrDefault(ZoneId.systemDefault())

@@ -357,18 +357,18 @@ data class AppCustomizationConfig(
 enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
     ACCOUNT_LOGIN(
         stepNumber = 1,
-        title = "Account, 2FA, Passkey & SSO Login",
-        subtitle = "Sign in to Sunrise Remix with Google Login API, Facebook Login API, Microsoft Sync, Threads/Instagram, 2FA QR Code, or Passkeys."
+        title = "Sign In to Sunrise",
+        subtitle = "Connect Google, Microsoft 365, and Facebook / Instagram / Threads Events API."
     ),
     SOCIAL_INTEGRATIONS(
         stepNumber = 2,
-        title = "Cloud, Microsoft, Google & Social Feeds",
-        subtitle = "Connect Google Calendar & Tasks, Microsoft Outlook & 365, Facebook Events, Threads, Birthdays, and iCal (.ics)."
+        title = "Calendar & Social Feeds",
+        subtitle = "Choose which calendars and event feeds appear in your unified Sunrise timeline."
     ),
     SETUP_CUSTOMIZATION(
         stepNumber = 3,
-        title = "App, Weather, Timezone & Widget Setup",
-        subtitle = "Customize live OpenWeather location, timezone sync, foldable display scaling, and your Sunrise Remix Widget."
+        title = "Weather, Timezone & Widget",
+        subtitle = "Customize live weather, timezone sync, display scaling, and your Sunrise Widget."
     )
 }
 
@@ -384,7 +384,7 @@ enum class SsoProvider(
 ) {
     GOOGLE(
         providerName = "Google",
-        buttonLabel = "Continue with Google Login API / SSO",
+        buttonLabel = "Sign in with Google",
         defaultAccountHandle = "ivy.chen@gmail.com",
         defaultEmail = "ivy.chen@gmail.com",
         brandColorHex = 0xFF4285F4,
@@ -393,18 +393,18 @@ enum class SsoProvider(
         oauthAuthorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth"
     ),
     MICROSOFT(
-        providerName = "Microsoft",
-        buttonLabel = "Continue with Microsoft 365 / Outlook SSO",
+        providerName = "Microsoft 365",
+        buttonLabel = "Sign in with Microsoft 365",
         defaultAccountHandle = "ivy.chen@outlook.com",
         defaultEmail = "ivy.chen@outlook.com",
         brandColorHex = 0xFF0078D4,
         linkedPlatform = IntegrationPlatform.MICROSOFT,
-        realLoginPageUrl = "https://login.live.com/login.srf",
+        realLoginPageUrl = "https://login.microsoftonline.com/",
         oauthAuthorizeUrl = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
     ),
     FACEBOOK(
         providerName = "Facebook",
-        buttonLabel = "Continue with Facebook Login API / SSO",
+        buttonLabel = "Sign in with Facebook (Events API)",
         defaultAccountHandle = "fb.com/ivy.sunrise",
         defaultEmail = "ivy.facebook@sunrise.app",
         brandColorHex = 0xFF1877F2,
@@ -413,14 +413,14 @@ enum class SsoProvider(
         oauthAuthorizeUrl = "https://www.facebook.com/v19.0/dialog/oauth"
     ),
     THREADS(
-        providerName = "Threads / Instagram",
-        buttonLabel = "Continue with Threads / Instagram SSO",
+        providerName = "Instagram / Threads",
+        buttonLabel = "Connect Instagram & Threads",
         defaultAccountHandle = "@ivy.designs",
         defaultEmail = "ivy.threads@sunrise.app",
         brandColorHex = 0xFF7C4DFF,
         linkedPlatform = IntegrationPlatform.THREADS,
         realLoginPageUrl = "https://www.threads.net/login",
-        oauthAuthorizeUrl = "https://www.instagram.com/accounts/login/"
+        oauthAuthorizeUrl = "https://threads.net/oauth/authorize"
     )
 }
 

@@ -1131,4 +1131,117 @@ class SunriseCalendarTest {
         assertEquals("ig-biz-888", igProfile.accountId)
         assertEquals("@sunrise.studio", igProfile.displayName)
     }
+
+    @Test
+    fun facebookEventsApi_andInstagramThreadsPageEvents_linkIntoSunriseCalendar() {
+        // 1. Verify Facebook OAuth scopes request Facebook Events API & connected Instagram/Page scopes
+        val fbScopes = com.droid.sunrisecalendar.data.RealOAuthLoginService.scopesFor(SsoProvider.FACEBOOK)
+        assertTrue(fbScopes.contains("user_events"))
+        assertTrue(fbScopes.contains("pages_read_engagement"))
+        assertTrue(fbScopes.contains("instagram_basic"))
+
+        // 2. Verify Microsoft 365 & Google OAuth authorization endpoints
+        val msScopes = com.droid.sunrisecalendar.data.RealOAuthLoginService.scopesFor(SsoProvider.MICROSOFT)
+        assertTrue(msScopes.contains("Calendars.ReadWrite"))
+        assertEquals(
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            com.droid.sunrisecalendar.data.RealOAuthLoginService.authorizationEndpoint(SsoProvider.MICROSOFT)
+        )
+
+        // 3. Parse Facebook Graph /me/events JSON (including -0500 offset, RSVP status & place)
+        val fbEventsJson = """
+            {
+              "data": [
+                {
+                  "id": "9876543210",
+                  "name": "Sunrise Community Rooftop Jazz",
+                  "description": "Live jazz & sunset drinks hosted on Facebook Events",
+                  "start_time": "2026-11-28T19:00:00-0500",
+                  "end_time": "2026-11-28T22:00:00-0500",
+                  "rsvp_status": "attending",
+                  "ticket_uri": "https://www.facebook.com/events/9876543210",
+                  "place": {
+                    "name": "Skyline Lounge",
+                    "location": { "city": "San Francisco" }
+                  },
+                  "owner": { "name": "Sunrise Social Club" }
+                },
+                {
+                  "id": "1122334455",
+                  "name": "Weekend Makers Market",
+                  "description": "Local artisans & coffee",
+                  "start_time": "2026-11-29",
+                  "rsvp_status": "unsure"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedFb = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseFacebookEvents(fbEventsJson)
+        assertEquals(2, parsedFb.size)
+        val jazz = parsedFb.first { it.id == "fb-live-9876543210" }
+        assertEquals("Sunrise Community Rooftop Jazz", jazz.title)
+        assertEquals("Skyline Lounge, San Francisco", jazz.location)
+        assertEquals(RsvpStatus.GOING, jazz.rsvpStatus)
+        assertEquals(IntegrationPlatform.FACEBOOK, jazz.platform)
+        assertEquals("https://www.facebook.com/events/9876543210", jazz.meetingUrl)
+        assertTrue(jazz.tags.contains("#facebook"))
+
+        val market = parsedFb.first { it.id == "fb-live-1122334455" }
+        assertTrue(market.isAllDay)
+        assertEquals(RsvpStatus.MAYBE, market.rsvpStatus)
+
+        // 4. Parse Facebook Page Events linked to an Instagram / Threads creator account
+        val fbPageIgEventsJson = """
+            {
+              "data": [
+                {
+                  "id": "page-99",
+                  "name": "Design Creators SF",
+                  "instagram_business_account": {
+                    "id": "ig-777",
+                    "username": "design.creators.sf",
+                    "name": "Design Creators SF"
+                  },
+                  "events": {
+                    "data": [
+                      {
+                        "id": "5566778899",
+                        "name": "Threads & Instagram Live Q&A",
+                        "description": "Creator workflow & calendar tips",
+                        "start_time": "2026-11-30T14:00:00-0500",
+                        "end_time": "2026-11-30T15:30:00-0500",
+                        "rsvp_status": "attending"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedPageEvents = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseFacebookPageAndInstagramEvents(fbPageIgEventsJson)
+        assertEquals(1, parsedPageEvents.size)
+        val igLive = parsedPageEvents.first()
+        assertEquals("fb-live-5566778899", igLive.id)
+        assertEquals("@design.creators.sf", igLive.socialHandle)
+        assertEquals(IntegrationPlatform.THREADS, igLive.platform)
+        assertTrue(igLive.tags.containsAll(listOf("#facebook", "#instagram", "#threads")))
+
+        // 5. Link both payloads into Sunrise Calendar via CalendarViewModel.importFacebookEventsJson
+        val repository = CalendarRepository(
+            dataSource = com.droid.sunrisecalendar.data.InMemoryCalendarDataSource(anchorDate),
+            anchorDate = anchorDate
+        )
+        val viewModel = CalendarViewModel(repository, initialDate = anchorDate)
+        val importedUserCount = viewModel.importFacebookEventsJson(fbEventsJson)
+        val importedPageCount = viewModel.importFacebookEventsJson(fbPageIgEventsJson)
+        assertEquals(2, importedUserCount)
+        assertEquals(1, importedPageCount)
+
+        val storedIds = repository.rawEvents.value.map { it.id }.toSet()
+        assertTrue("fb-live-9876543210" in storedIds)
+        assertTrue("fb-live-1122334455" in storedIds)
+        assertTrue("fb-live-5566778899" in storedIds)
+    }
 }

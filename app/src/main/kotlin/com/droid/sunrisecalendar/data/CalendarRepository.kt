@@ -1164,7 +1164,7 @@ class CalendarRepository(
 
     fun hasRealOAuthToken(provider: SsoProvider): Boolean = dataSource.loadOAuthAccessToken(provider).isNotBlank()
 
-    /** Blocking network sync of Google Calendar, Google Tasks & Outlook using stored real tokens. */
+    /** Blocking network sync of Google Calendar, Google Tasks, Microsoft 365 Outlook & Facebook/Instagram/Threads Events API using stored real tokens. */
     fun syncLiveCloudCalendars(from: LocalDate = anchorDate.minusDays(7)): Int {
         val incoming = mutableListOf<CalendarEvent>()
         dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE).takeIf { it.isNotBlank() }?.let { token ->
@@ -1174,9 +1174,25 @@ class CalendarRepository(
         dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).takeIf { it.isNotBlank() }?.let { token ->
             incoming += LiveCloudCalendarFetcher.fetchMicrosoftCalendarEvents(token, from, days = 60)
         }
+        dataSource.loadOAuthAccessToken(SsoProvider.FACEBOOK).takeIf { it.isNotBlank() }?.let { token ->
+            incoming += LiveCloudCalendarFetcher.fetchFacebookAndMetaEvents(token, from)
+        }
         if (incoming.isEmpty()) return 0
         mergeIncomingCloudEvents(incoming)
         return incoming.size
+    }
+
+    /**
+     * Parses a Facebook Graph Events API JSON payload (either `/me/events` or `/me/accounts` with
+     * `instagram_business_account` + `events`) and merges the events into Sunrise's SQLite calendar.
+     */
+    fun importFacebookEventsJson(json: String): Int {
+        val userEvents = LiveCloudCalendarFetcher.parseFacebookEvents(json)
+        val pageAndInstagramEvents = LiveCloudCalendarFetcher.parseFacebookPageAndInstagramEvents(json)
+        val combined = (userEvents + pageAndInstagramEvents).distinctBy { it.id }
+        if (combined.isEmpty()) return 0
+        mergeIncomingCloudEvents(combined)
+        return combined.size
     }
 
     private fun mergeIncomingCloudEvents(incoming: List<CalendarEvent>) {

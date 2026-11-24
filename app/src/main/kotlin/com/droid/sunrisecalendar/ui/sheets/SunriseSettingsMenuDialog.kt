@@ -180,16 +180,6 @@ fun SunriseSettingsMenuDialog(
     var emailInput by remember(userProfile.email) { mutableStateOf(userProfile.email) }
     var passwordInput by remember { mutableStateOf("sunrise•2026") }
 
-    var googleEmailInput by remember(googleSyncSummary.googleAccountEmail) {
-        mutableStateOf(googleSyncSummary.googleAccountEmail)
-    }
-    var googleTokenInput by remember { mutableStateOf("oauth2-google-sync-token") }
-
-    var microsoftEmailInput by remember(microsoftSyncSummary.microsoftEmail) {
-        mutableStateOf(microsoftSyncSummary.microsoftEmail)
-    }
-    var microsoftTokenInput by remember { mutableStateOf("msal-oauth2-microsoft-token") }
-
     var totpCodeInput by remember { mutableStateOf("482910") }
 
     var customWeatherCityInput by remember(appCustomization.weatherLocationName) {
@@ -926,8 +916,33 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 6: GOOGLE LOGIN API, FACEBOOK LOGIN API, MICROSOFT & THREADS SSO
+                    // SECTION 6: CLEAN UNIFIED SIGN-IN & CONNECTED ACCOUNTS (GOOGLE, MICROSOFT 365, META / FACEBOOK EVENTS API)
                     item {
+                        val googleBlue = Color(0xFF4285F4)
+                        val microsoftBlue = Color(0xFF0078D4)
+                        val facebookBlue = Color(0xFF1877F2)
+                        val threadsViolet = Color(0xFF7C4DFF)
+
+                        val googleConnected = SsoProvider.GOOGLE in userProfile.connectedSsoProviders || googleSyncSummary.isGoogleLoggedIn
+                        val googleSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.GOOGLE && it.isConnected }
+                        val googleHandle = googleSession?.accountHandle
+                            ?: googleSyncSummary.googleAccountEmail.takeIf { it.isNotBlank() }
+                            ?: SsoProvider.GOOGLE.defaultAccountHandle
+
+                        val msftConnected = SsoProvider.MICROSOFT in userProfile.connectedSsoProviders || microsoftSyncSummary.isMicrosoftLoggedIn
+                        val msftSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.MICROSOFT && it.isConnected }
+                        val msftHandle = msftSession?.accountHandle
+                            ?: microsoftSyncSummary.microsoftEmail.takeIf { it.isNotBlank() }
+                            ?: SsoProvider.MICROSOFT.defaultAccountHandle
+
+                        val fbConnected = SsoProvider.FACEBOOK in userProfile.connectedSsoProviders
+                        val fbSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
+                        val fbHandle = fbSession?.accountHandle ?: SsoProvider.FACEBOOK.defaultAccountHandle
+
+                        val threadsConnected = SsoProvider.THREADS in userProfile.connectedSsoProviders
+                        val threadsSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+                        val threadsHandle = threadsSession?.accountHandle ?: SsoProvider.THREADS.defaultAccountHandle
+
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -935,543 +950,331 @@ fun SunriseSettingsMenuDialog(
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = Color(0xFF4285F4)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "6. Google Login API, Facebook Login API, Microsoft & Threads SSO",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Official OAuth Login APIs + FIDO2 Passkey Login & Sync across all SSO providers",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
-
-                                SsoProvider.entries.forEach { provider ->
-                                    val brandColor = Color(provider.brandColorHex)
-                                    val isSsoConnected = provider in userProfile.connectedSsoProviders
-                                    val hasPasskey = provider in userProfile.passkeyEnabledProviders
-                                    val linkedAccount = platformAccounts.firstOrNull { it.platform == provider.linkedPlatform }
-                                    val activeSession = socialAuthSessions.firstOrNull { it.provider == provider && it.isConnected }
-                                    val currentHandle = activeSession?.accountHandle
-                                        ?: linkedAccount?.accountHandle
-                                        ?: provider.defaultAccountHandle
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = brandColor.copy(alpha = 0.08f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, brandColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "${provider.providerName} Login API / SSO",
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = SunriseTextPrimary
-                                                    )
-                                                    Text(
-                                                        text = "Account: $currentHandle · ${
-                                                            activeSession?.authenticatedAtLabel ?: if (isSsoConnected) "SSO Connected ✓" else "Ready to Sign In"
-                                                        } · ${if (hasPasskey) "Passkey Active ✓" else "Passkey Ready"}",
-                                                        fontSize = 11.sp,
-                                                        color = SunriseTextSecondary
-                                                    )
-                                                }
-                                                if (isSsoConnected || activeSession != null) {
-                                                    TextButton(
-                                                        onClick = { onDisconnectSocialAccount(provider) },
-                                                        modifier = Modifier.testTag("settings_disconnect_${provider.name.lowercase()}_button")
-                                                    ) {
-                                                        Text("Disconnect", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
-                                                    }
-                                                }
-                                            }
-
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        when (provider) {
-                                                            SsoProvider.GOOGLE -> onLoginWithGoogleLoginApi(currentHandle)
-                                                            SsoProvider.FACEBOOK -> onLoginWithFacebookLoginApi(currentHandle)
-                                                            else -> onAuthenticateSocialAccount(provider, currentHandle)
-                                                        }
-                                                    },
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("settings_login_${provider.name.lowercase()}_button"),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Filled.Login,
-                                                        contentDescription = null,
-                                                        tint = brandColor,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = "${provider.providerName} Login API",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = brandColor
-                                                    )
-                                                }
-
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        onLaunchRealOAuthLogin(provider, currentHandle)
-                                                    },
-                                                    modifier = Modifier.testTag("settings_real_oauth_${provider.name.lowercase()}_button"),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Public,
-                                                        contentDescription = null,
-                                                        tint = brandColor,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = "Live Page",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = brandColor
-                                                    )
-                                                }
-
-                                                Button(
-                                                    onClick = { onOpenSsoLogin(provider) },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = brandColor),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("settings_sso_${provider.name}"),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = if (isSsoConnected) "${provider.providerName} SSO ✓" else "${provider.providerName} SSO",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // SECTION 7: MICROSOFT OUTLOOK & 365 SYNC HUB
-                    item {
-                        val microsoftBlue = Color(0xFF0078D4)
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.CloudSync,
-                                        contentDescription = null,
-                                        tint = microsoftBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "7. Microsoft Outlook & 365 Sync Hub",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Sync Microsoft Outlook Calendar, Microsoft Teams Meetings, OneDrive & To Do",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    color = if (microsoftSyncSummary.isMicrosoftLoggedIn) Color(0xFFE5F1FB) else Color(0xFFF3EFEA),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = if (microsoftSyncSummary.isMicrosoftLoggedIn) {
-                                                "Microsoft 365 Active: ${microsoftSyncSummary.microsoftEmail}"
-                                            } else {
-                                                "Microsoft Account Ready to Sync"
-                                            },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (microsoftSyncSummary.isMicrosoftLoggedIn) microsoftBlue else SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "${microsoftSyncSummary.lastSyncedTimestamp} · Outlook Events: ${microsoftSyncSummary.syncedOutlookEventsCount} · Teams: ${microsoftSyncSummary.syncedTeamsMeetingsCount} · OneDrive: ${microsoftSyncSummary.syncedOneDriveFilesCount}",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
-
-                                OutlinedTextField(
-                                    value = microsoftEmailInput,
-                                    onValueChange = { microsoftEmailInput = it },
-                                    label = { Text("Microsoft Outlook / 365 Email") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_microsoft_sync_email_input")
-                                )
-
-                                OutlinedTextField(
-                                    value = microsoftTokenInput,
-                                    onValueChange = { microsoftTokenInput = it },
-                                    label = { Text("Microsoft Identity OAuth / Passkey Token") },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            microsoftEmailInput = "mock.microsoft.user@outlook.com"
-                                            onLoginAndSyncMicrosoftAccount("mock.microsoft.user@outlook.com", "mock-msal-token")
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_use_mock_microsoft_account_button")
-                                    ) {
-                                        Text("Test Microsoft Sync", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            onLoginAndSyncMicrosoftAccount(microsoftEmailInput, microsoftTokenInput)
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_microsoft_sync_now_button")
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Login & Sync Microsoft", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // SECTION 8: ACTIVE GOOGLE ACCOUNT ECOSYSTEM SYNC (CONTACTS, DRIVE, CALENDAR, TASKS, GMAIL)
-                    item {
-                        val googleBlue = Color(0xFF4285F4)
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.CloudSync,
                                         contentDescription = null,
                                         tint = googleBlue
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "8. Active Google Account & Google Tasks Sync Hub",
+                                            text = "6. Sign-In & Connected Accounts",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
                                         )
                                         Text(
-                                            text = "Sync Google Contacts, Google Drive Data, Calendar Events, Gmail Reservations & Google Tasks via Google Login API",
+                                            text = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API",
                                             fontSize = 11.sp,
                                             color = SunriseTextSecondary
                                         )
                                     }
                                 }
 
+                                // 1) GOOGLE SIGN-IN CARD
                                 Surface(
-                                    color = if (googleSyncSummary.isGoogleLoggedIn) Color(0xFFE8F0FE) else Color(0xFFF3EFEA),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = googleBlue.copy(alpha = 0.07f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, googleBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            text = if (googleSyncSummary.isGoogleLoggedIn) {
-                                                "Google Account Active: ${googleSyncSummary.googleAccountEmail}"
-                                            } else {
-                                                "Google Account Not Yet Synced"
-                                            },
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (googleSyncSummary.isGoogleLoggedIn) googleBlue else SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "${googleSyncSummary.lastSyncedTimestamp} · Tasks Synced: ${googleSyncSummary.syncedTasksCount}",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
-
-                                OutlinedTextField(
-                                    value = googleEmailInput,
-                                    onValueChange = { googleEmailInput = it },
-                                    label = { Text("Google Account Email") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_google_sync_email_input")
-                                )
-
-                                OutlinedTextField(
-                                    value = googleTokenInput,
-                                    onValueChange = { googleTokenInput = it },
-                                    label = { Text("Google OAuth Password / Token") },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            googleEmailInput = "mock.google.user@gmail.com"
-                                            onLoginAndSyncGoogleAccount("mock.google.user@gmail.com", "mock-google-oauth-token")
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_use_mock_google_account_button")
-                                    ) {
-                                        Text("Test Mock Google Account", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            onLoginAndSyncGoogleAccount(googleEmailInput, googleTokenInput)
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = googleBlue),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_google_sync_now_button")
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Login & Sync Google", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                OutlinedButton(
-                                    onClick = onSyncGoogleTasksWithGoogleAccount,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_sync_google_tasks_button")
-                                ) {
-                                    Icon(Icons.Default.TaskAlt, contentDescription = null, tint = Color(0xFF00BFA5), modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Sync Google Tasks with Google Account Sync (${googleTasks.size} Tasks)",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00897B)
-                                    )
-                                }
-
-                                Text(
-                                    text = "Google Account Sync Scopes",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
-                                )
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    GoogleSyncScope.entries.forEach { scope ->
-                                        val enabled = scope in googleSyncSummary.enabledScopes
-                                        FilterChip(
-                                            selected = enabled,
-                                            onClick = { onToggleGoogleSyncScope(scope) },
-                                            label = { Text(scope.label, fontSize = 11.sp) },
-                                            modifier = Modifier.testTag("google_scope_${scope.name}")
-                                        )
-                                    }
-                                }
-
-                                // Synced Google Contacts Preview
-                                if (googleSyncSummary.syncedContacts.isNotEmpty()) {
-                                    HorizontalDivider(color = SunriseDivider)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Contacts,
-                                            contentDescription = null,
-                                            tint = googleBlue,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Synced Google Contacts (${googleSyncSummary.syncedContacts.size})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                    }
-                                    googleSyncSummary.syncedContacts.forEach { contact ->
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFFFAF8F5))
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "${contact.name} (${contact.email})",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = SunriseTextPrimary
-                                                )
-                                                Text(
-                                                    text = "${contact.roleOrGroup} · Birthday: ${contact.birthdayMonthDay}",
-                                                    fontSize = 10.sp,
-                                                    color = SunriseTextSecondary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Synced Google Drive Data Preview
-                                if (googleSyncSummary.syncedDriveFiles.isNotEmpty()) {
-                                    HorizontalDivider(color = SunriseDivider)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Default.Description,
-                                            contentDescription = null,
-                                            tint = googleBlue,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Synced Google Drive Data & Attachments (${googleSyncSummary.syncedDriveFiles.size})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                    }
-                                    googleSyncSummary.syncedDriveFiles.forEach { file ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFFFAF8F5))
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = file.fileName,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = SunriseTextPrimary
-                                                )
-                                                Text(
-                                                    text = "${file.mimeLabel} · Linked: ${file.linkedEventTitle}",
-                                                    fontSize = 10.sp,
-                                                    color = SunriseTextSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Google Calendar Two-Way Sync Journal Preview
-                                if (googleSyncJournal.isNotEmpty()) {
-                                    HorizontalDivider(color = SunriseDivider)
-                                    Text(
-                                        text = "Google Calendar Two-Way Sync Journal (${googleSyncJournal.size} entries)",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SunriseTextPrimary
-                                    )
-                                    googleSyncJournal.take(4).forEach { entry ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(Color(0xFFE8F0FE).copy(alpha = 0.55f))
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "${entry.operation}: ${entry.eventTitle}",
-                                                    fontSize = 11.sp,
+                                                    text = "Google Sign-In",
+                                                    fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = SunriseTextPrimary
                                                 )
                                                 Text(
-                                                    text = "${entry.googleCalendarAccount} · ${entry.syncChannel} · ${entry.timestampLabel}",
-                                                    fontSize = 10.sp,
-                                                    color = SunriseTextSecondary
+                                                    text = if (googleConnected) {
+                                                        "$googleHandle · Calendar, Tasks (${googleTasks.size}), Contacts & Drive"
+                                                    } else {
+                                                        "Sign in via Google OAuth 2.0 / Credential Manager to sync Calendar & Tasks"
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = if (googleConnected) Color(0xFF00897B) else SunriseTextSecondary
                                                 )
                                             }
+                                            if (googleConnected) {
+                                                TextButton(
+                                                    onClick = { onDisconnectSocialAccount(SsoProvider.GOOGLE) },
+                                                    modifier = Modifier.testTag("settings_disconnect_google_button")
+                                                ) {
+                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.GOOGLE, googleHandle) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = googleBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_real_oauth_google_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (googleConnected) "Reconnect Google" else "Sign in with Google",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (googleConnected) onSyncGoogleTasksWithGoogleAccount()
+                                                    else onLoginWithGoogleLoginApi(googleHandle)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.testTag("settings_login_google_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = googleBlue, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (googleConnected) "Sync Now" else "Quick Link",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = googleBlue
+                                                )
+                                            }
+                                        }
+
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            GoogleSyncScope.entries.forEach { scope ->
+                                                val enabled = scope in googleSyncSummary.enabledScopes
+                                                FilterChip(
+                                                    selected = enabled,
+                                                    onClick = { onToggleGoogleSyncScope(scope) },
+                                                    label = { Text(scope.label, fontSize = 10.sp) },
+                                                    modifier = Modifier.testTag("google_scope_${scope.name}")
+                                                )
+                                            }
+                                        }
+
+                                        if (googleSyncSummary.syncedContacts.isNotEmpty() || googleSyncSummary.syncedDriveFiles.isNotEmpty() || googleSyncJournal.isNotEmpty()) {
+                                            Text(
+                                                text = "Synced: ${googleSyncSummary.syncedContacts.size} Contacts · ${googleSyncSummary.syncedDriveFiles.size} Drive Files · ${googleSyncJournal.size} Sync Journal entries",
+                                                fontSize = 10.sp,
+                                                color = SunriseTextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 2) MICROSOFT 365 SIGN-IN CARD
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = microsoftBlue.copy(alpha = 0.07f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, microsoftBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Microsoft 365 Sign-In",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SunriseTextPrimary
+                                                )
+                                                Text(
+                                                    text = if (msftConnected) {
+                                                        "$msftHandle · Outlook (${microsoftSyncSummary.syncedOutlookEventsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount})"
+                                                    } else {
+                                                        "Sign in with Microsoft Entra ID to sync Outlook 365 Calendar & Teams"
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = if (msftConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                                )
+                                            }
+                                            if (msftConnected) {
+                                                TextButton(
+                                                    onClick = { onDisconnectSocialAccount(SsoProvider.MICROSOFT) },
+                                                    modifier = Modifier.testTag("settings_disconnect_microsoft_button")
+                                                ) {
+                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.MICROSOFT, msftHandle) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_real_oauth_microsoft_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (msftConnected) "Reconnect Microsoft 365" else "Sign in with Microsoft 365",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onLoginAndSyncMicrosoftAccount(msftHandle, "oauth2-pkce") },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.testTag("settings_microsoft_sync_now_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (msftConnected) "Sync Now" else "Quick Link",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = microsoftBlue
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 3) FACEBOOK, INSTAGRAM & THREADS (EVENTS API) CARD
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = facebookBlue.copy(alpha = 0.07f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, facebookBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Facebook, Instagram & Threads (Events API)",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = SunriseTextPrimary
+                                                )
+                                                Text(
+                                                    text = when {
+                                                        fbConnected && threadsConnected ->
+                                                            "Facebook ($fbHandle) & Instagram/Threads ($threadsHandle) · Events API linked"
+                                                        fbConnected ->
+                                                            "Facebook Events API active ($fbHandle) · user_events & Page events linked"
+                                                        threadsConnected ->
+                                                            "Instagram/Threads connected ($threadsHandle) · link Facebook for Events API"
+                                                        else ->
+                                                            "Link Facebook Events API (user_events, pages_read_engagement) & connected Instagram/Threads pages into Sunrise"
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = if (fbConnected || threadsConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                                )
+                                            }
+                                            if (fbConnected || threadsConnected) {
+                                                TextButton(
+                                                    onClick = {
+                                                        if (fbConnected) onDisconnectSocialAccount(SsoProvider.FACEBOOK)
+                                                        if (threadsConnected) onDisconnectSocialAccount(SsoProvider.THREADS)
+                                                    },
+                                                    modifier = Modifier.testTag("settings_disconnect_facebook_button")
+                                                ) {
+                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.FACEBOOK, fbHandle) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = facebookBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_real_oauth_facebook_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (fbConnected) "Reconnect Facebook" else "Facebook Events API",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.THREADS, threadsHandle) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_real_oauth_threads_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (threadsConnected) "Instagram / Threads ✓" else "Instagram / Threads",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = threadsViolet
+                                                )
+                                            }
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = { onLoginWithFacebookLoginApi(fbHandle) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("settings_login_facebook_button"),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, tint = facebookBlue, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Sync Facebook & Meta Page Events into Sunrise",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = facebookBlue
+                                            )
                                         }
                                     }
                                 }
