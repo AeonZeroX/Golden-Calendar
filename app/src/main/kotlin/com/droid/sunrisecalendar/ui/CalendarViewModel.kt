@@ -12,6 +12,7 @@ import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
@@ -39,6 +40,7 @@ import com.droid.sunrisecalendar.model.WidgetThemeStyle
 import com.droid.sunrisecalendar.model.WidgetViewMode
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +93,8 @@ data class CalendarUiState(
     val postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
     val isPostgresSyncInProgress: Boolean = false,
     val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
+    val prefilledEditorStartTime: LocalTime? = null,
+    val deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
     val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
     val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
@@ -285,8 +289,11 @@ class CalendarViewModel(
         repository.setOnboardingCompleted(true)
         _uiState.value = _uiState.value.copy(
             hasCompletedOnboarding = true,
-            isOnboardingVisible = false
+            isOnboardingVisible = false,
+            selectedDate = _uiState.value.today,
+            viewMode = CalendarViewMode.AGENDA
         )
+        recomputeState()
     }
 
     fun reopenOnboarding(step: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN) {
@@ -833,6 +840,49 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
+    fun setDefaultReminderMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(0, 1440)
+        val updated = _uiState.value.appCustomization.copy(defaultReminderMinutes = clamped)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Default event reminder set to ${if (clamped == 0) "At time of event" else "$clamped min before"}"
+        )
+    }
+
+    fun setDefaultEventDurationMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(15, 480)
+        val updated = _uiState.value.appCustomization.copy(defaultEventDurationMinutes = clamped)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Default event duration set to $clamped min"
+        )
+    }
+
+    fun toggleDeviceCalendar(calendarId: Long) {
+        val updatedCalendars = repository.toggleDeviceCalendar(calendarId)
+        _uiState.value = _uiState.value.copy(deviceCalendars = updatedCalendars)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun syncDeviceCalendarsFromContext(context: android.content.Context): Int {
+        val count = repository.discoverAndSyncDeviceCalendars(context)
+        val discovered = repository.loadDeviceCalendars()
+        _uiState.value = _uiState.value.copy(
+            deviceCalendars = discovered,
+            lastSyncStatus = if (discovered.isNotEmpty()) {
+                "Connected ${discovered.size} device calendar(s) · $count events synced"
+            } else {
+                "Calendar access active · ready to sync on-device calendars"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+        return count
+    }
+
     fun toggleStartWeekOnMonday() {
         val current = _uiState.value.appCustomization
         val updated = current.copy(startWeekOnMonday = !current.startWeekOnMonday)
@@ -860,14 +910,16 @@ class CalendarViewModel(
 
     fun openCreateEvent(
         defaultDate: LocalDate = _uiState.value.selectedDate,
-        entryType: CreationEntryType = CreationEntryType.EVENT
+        entryType: CreationEntryType = CreationEntryType.EVENT,
+        startTime: LocalTime? = null
     ) {
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
             selectedDate = defaultDate,
             isEventEditorOpen = true,
             inspectingEvent = null,
-            editorEntryType = entryType
+            editorEntryType = entryType,
+            prefilledEditorStartTime = startTime
         )
     }
 
@@ -877,6 +929,7 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(
             editingEvent = baseEvent,
             editorEntryType = baseEvent.entryType,
+            prefilledEditorStartTime = null,
             isEventEditorOpen = true,
             inspectingEvent = null
         )
@@ -885,6 +938,7 @@ class CalendarViewModel(
     fun closeEventEditor() {
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
+            prefilledEditorStartTime = null,
             isEventEditorOpen = false
         )
     }
@@ -1059,9 +1113,14 @@ class CalendarViewModel(
         val rangeStart = minOf(monthDates.first(), selected.minusDays(7), current.today.minusDays(7))
         val rangeEnd = maxOf(monthDates.last(), selected.plusDays(21), current.today.plusDays(21))
 
+        val disabledDeviceIds = repository.loadDisabledDeviceCalendarIds()
+        val disabledPrefixes = disabledDeviceIds.map { "android-cal-$it-" }
         val query = current.searchQuery.trim()
         val expanded = CalendarDateUtils.expandSeriesWithExceptions(
-            events = repository.rawEvents.value.filter { it.platform in enabledPlatforms },
+            events = repository.rawEvents.value.filter { evt ->
+                evt.platform in enabledPlatforms &&
+                    disabledPrefixes.none { prefix -> evt.id.startsWith(prefix) }
+            },
             rangeStart = rangeStart,
             rangeEnd = rangeEnd
         )
@@ -1113,6 +1172,7 @@ class CalendarViewModel(
             passkeyCredentials = repository.loadPasskeyCredentials(),
             icalImportSummary = repository.loadICalImportSummary(),
             knownTags = repository.allKnownTags(),
+            deviceCalendars = repository.loadDeviceCalendars(),
             postgresSyncStatus = repository.loadPostgresSyncStatus(),
             socialAuthSessions = repository.loadSocialAuthSessions(),
             googleSyncJournal = repository.loadGoogleSyncJournal(),
@@ -1136,7 +1196,7 @@ class CalendarViewModel(
         private val repository: CalendarRepository,
         private val initialDate: LocalDate = LocalDate.now(),
         private val onWidgetChanged: () -> Unit = {},
-        private val showSplashOnLaunch: Boolean = true
+        private val showSplashOnLaunch: Boolean = false
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

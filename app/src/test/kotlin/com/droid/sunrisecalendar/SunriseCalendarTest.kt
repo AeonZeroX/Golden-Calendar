@@ -1244,4 +1244,115 @@ class SunriseCalendarTest {
         assertTrue("fb-live-1122334455" in storedIds)
         assertTrue("fb-live-5566778899" in storedIds)
     }
+
+    @Test
+    fun googleOutlookStyleStartup_deviceCalendarToggle_alarmScheduler_andSlotPrefillWorkEndToEnd() {
+        val dataSource = com.droid.sunrisecalendar.data.InMemoryCalendarDataSource(anchorDate)
+        val repo = CalendarRepository(dataSource = dataSource, anchorDate = anchorDate)
+
+        // 1. First launch starts directly in onboarding without splash gate; completing lands on Today's Agenda
+        val vmFirstLaunch = CalendarViewModel.Factory(repo, initialDate = anchorDate)
+            .create(CalendarViewModel::class.java)
+        assertFalse(vmFirstLaunch.uiState.value.isSplashVisible)
+        assertTrue(vmFirstLaunch.uiState.value.isOnboardingVisible)
+        vmFirstLaunch.selectDate(anchorDate.plusDays(5))
+        vmFirstLaunch.setViewMode(CalendarViewMode.MONTH)
+        vmFirstLaunch.completeOnboarding()
+        assertFalse(vmFirstLaunch.uiState.value.isOnboardingVisible)
+        assertEquals(anchorDate, vmFirstLaunch.uiState.value.selectedDate)
+        assertEquals(CalendarViewMode.AGENDA, vmFirstLaunch.uiState.value.viewMode)
+
+        // Returning user turns on immediately into Today's schedule (no splash, no onboarding)
+        val vmReturning = CalendarViewModel.Factory(repo, initialDate = anchorDate)
+            .create(CalendarViewModel::class.java)
+        assertFalse(vmReturning.uiState.value.isSplashVisible)
+        assertFalse(vmReturning.uiState.value.isOnboardingVisible)
+
+        // 2. Android CalendarContract account type classification & per-calendar visibility toggle
+        val (msPlatform, msColor) = com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
+            .resolvePlatformAndColor("alex@outlook.com", "com.microsoft.office.outlook.USER_ACCOUNT", "Calendar")
+        assertEquals(IntegrationPlatform.MICROSOFT, msPlatform)
+        assertEquals(EventColor.MICROSOFT_BLUE, msColor)
+
+        val (bdayPlatform, _) = com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
+            .resolvePlatformAndColor("alex@gmail.com", "com.google", "Contacts Birthdays")
+        assertEquals(IntegrationPlatform.BIRTHDAYS, bdayPlatform)
+
+        repo.saveDiscoveredDeviceCalendars(
+            listOf(
+                com.droid.sunrisecalendar.model.DeviceCalendarInfo(
+                    calendarId = 42L,
+                    accountName = "alex@gmail.com",
+                    accountType = "com.google",
+                    displayName = "Work Schedule",
+                    colorHex = 0xFF4285F4,
+                    isEnabled = true
+                )
+            )
+        )
+        repo.saveEventWithScope(
+            CalendarEvent(
+                id = "android-cal-42-9001",
+                title = "Synced Phone Standup",
+                date = anchorDate,
+                startTime = LocalTime.of(13, 0),
+                endTime = LocalTime.of(13, 30),
+                platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                color = EventColor.GOOGLE_BLUE
+            )
+        )
+        vmReturning.refreshFromRepository()
+        assertTrue(vmReturning.uiState.value.eventsForSelectedDate.any { it.id == "android-cal-42-9001" })
+
+        // Unchecking device calendar 42 hides its events immediately; re-checking restores them
+        vmReturning.toggleDeviceCalendar(42L)
+        assertFalse(vmReturning.uiState.value.deviceCalendars.first { it.calendarId == 42L }.isEnabled)
+        assertFalse(vmReturning.uiState.value.eventsForSelectedDate.any { it.id == "android-cal-42-9001" })
+        vmReturning.toggleDeviceCalendar(42L)
+        assertTrue(vmReturning.uiState.value.eventsForSelectedDate.any { it.id == "android-cal-42-9001" })
+
+        // 3. Time-slot tap pre-fills start time & default reminder/duration settings persist
+        vmReturning.setDefaultReminderMinutes(30)
+        vmReturning.setDefaultEventDurationMinutes(45)
+        assertEquals(30, vmReturning.uiState.value.appCustomization.defaultReminderMinutes)
+        assertEquals(45, vmReturning.uiState.value.appCustomization.defaultEventDurationMinutes)
+
+        vmReturning.openCreateEvent(
+            defaultDate = anchorDate,
+            entryType = com.droid.sunrisecalendar.model.CreationEntryType.EVENT,
+            startTime = LocalTime.of(14, 0)
+        )
+        assertTrue(vmReturning.uiState.value.isEventEditorOpen)
+        assertEquals(LocalTime.of(14, 0), vmReturning.uiState.value.prefilledEditorStartTime)
+        vmReturning.closeEventEditor()
+        assertEquals(null, vmReturning.uiState.value.prefilledEditorStartTime)
+
+        // 4. Background AlarmManager scheduler computes upcoming reminders and skips DECLINED events
+        val zone = java.time.ZoneId.of("America/Los_Angeles")
+        val baseMillis = anchorDate.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val activeEvt = CalendarEvent(
+            id = "alarm-evt-1",
+            title = "Client Architecture Review",
+            date = anchorDate,
+            startTime = LocalTime.of(10, 0),
+            endTime = LocalTime.of(11, 0),
+            reminderMinutes = 15,
+            timeZoneId = zone.id,
+            rsvpStatus = RsvpStatus.GOING
+        )
+        val declinedEvt = activeEvt.copy(
+            id = "alarm-evt-declined",
+            title = "Skipped Meeting",
+            rsvpStatus = RsvpStatus.DECLINED
+        )
+        val alarms = com.droid.sunrisecalendar.data.SunriseAlarmScheduler.computeUpcomingReminderAlarms(
+            events = listOf(activeEvt, declinedEvt),
+            nowMillis = baseMillis,
+            zoneId = zone
+        )
+        assertEquals(1, alarms.size)
+        assertEquals("alarm-evt-1", alarms.first().eventId)
+        val expectedTrigger = anchorDate.atTime(9, 45).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(expectedTrigger, alarms.first().triggerAtMillis)
+    }
 }

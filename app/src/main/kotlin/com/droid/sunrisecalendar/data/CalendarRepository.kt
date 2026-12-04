@@ -7,6 +7,7 @@ import com.droid.sunrisecalendar.model.CalendarAclEntry
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.FreeBusySlot
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
@@ -1193,6 +1194,60 @@ class CalendarRepository(
         if (combined.isEmpty()) return 0
         mergeIncomingCloudEvents(combined)
         return combined.size
+    }
+
+    fun loadDeviceCalendars(): List<DeviceCalendarInfo> = dataSource.loadDiscoveredDeviceCalendars()
+
+    fun loadDisabledDeviceCalendarIds(): Set<Long> = dataSource.loadDisabledDeviceCalendarIds()
+
+    fun saveDiscoveredDeviceCalendars(calendars: List<DeviceCalendarInfo>) {
+        dataSource.saveDiscoveredDeviceCalendars(calendars)
+    }
+
+    fun toggleDeviceCalendar(calendarId: Long): List<DeviceCalendarInfo> {
+        val currentDisabled = dataSource.loadDisabledDeviceCalendarIds()
+        val updatedDisabled = if (calendarId in currentDisabled) {
+            currentDisabled - calendarId
+        } else {
+            currentDisabled + calendarId
+        }
+        dataSource.saveDisabledDeviceCalendarIds(updatedDisabled)
+        return dataSource.loadDiscoveredDeviceCalendars()
+    }
+
+    /**
+     * Discovers all calendars registered in Android's system CalendarContract (Google, Microsoft Exchange/Outlook,
+     * Samsung, Birthdays, local) and merges events from enabled device calendars into Sunrise.
+     */
+    fun discoverAndSyncDeviceCalendars(
+        context: android.content.Context,
+        from: LocalDate = anchorDate.minusDays(14),
+        days: Long = 90
+    ): Int {
+        if (!AndroidSystemCalendarSyncBridge.hasCalendarPermissions(context)) return 0
+        val disabledIds = dataSource.loadDisabledDeviceCalendarIds()
+        val discovered = AndroidSystemCalendarSyncBridge.queryDeviceCalendars(context, disabledIds)
+        if (discovered.isNotEmpty()) {
+            dataSource.saveDiscoveredDeviceCalendars(discovered)
+            discovered.firstOrNull { it.accountName.contains("@") }?.let { primaryCal ->
+                val (platform, _) = AndroidSystemCalendarSyncBridge.resolvePlatformAndColor(
+                    primaryCal.accountName,
+                    primaryCal.accountType,
+                    primaryCal.displayName
+                )
+                dataSource.updatePlatformLogin(platform, primaryCal.accountName, isEnabled = true)
+            }
+        }
+        val deviceEvents = AndroidSystemCalendarSyncBridge.queryDeviceCalendarEvents(
+            context = context,
+            fromDate = from,
+            days = days,
+            disabledCalendarIds = disabledIds
+        )
+        if (deviceEvents.isNotEmpty()) {
+            mergeIncomingCloudEvents(deviceEvents)
+        }
+        return deviceEvents.size
     }
 
     private fun mergeIncomingCloudEvents(incoming: List<CalendarEvent>) {

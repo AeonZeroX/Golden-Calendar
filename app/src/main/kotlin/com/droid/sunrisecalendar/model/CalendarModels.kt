@@ -340,6 +340,15 @@ data class WidgetCustomizationConfig(
     val compactRows: Boolean = false
 )
 
+data class DeviceCalendarInfo(
+    val calendarId: Long,
+    val accountName: String,
+    val accountType: String,
+    val displayName: String,
+    val colorHex: Long = 0xFF4285F4,
+    val isEnabled: Boolean = true
+)
+
 data class AppCustomizationConfig(
     val themeAccent: AppThemeAccent = AppThemeAccent.SUNRISE_CORAL,
     val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
@@ -351,24 +360,26 @@ data class AppCustomizationConfig(
     val weatherLocationName: String = "San Francisco, CA",
     val weatherLatitude: Double = 37.7749,
     val weatherLongitude: Double = -122.4194,
-    val openWeatherApiKey: String = ""
+    val openWeatherApiKey: String = "",
+    val defaultReminderMinutes: Int = 15,
+    val defaultEventDurationMinutes: Int = 60
 )
 
 enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
     ACCOUNT_LOGIN(
         stepNumber = 1,
-        title = "Sign In to Sunrise",
-        subtitle = "Connect Google, Microsoft 365, and Facebook / Instagram / Threads Events API."
+        title = "Welcome to Sunrise Remix",
+        subtitle = "Add Google, Microsoft 365, Facebook Events, or calendars already on this phone."
     ),
     SOCIAL_INTEGRATIONS(
         stepNumber = 2,
-        title = "Calendar & Social Feeds",
-        subtitle = "Choose which calendars and event feeds appear in your unified Sunrise timeline."
+        title = "Calendar & Reminder Access",
+        subtitle = "Allow calendar access and notifications so your events and reminders stay in sync."
     ),
     SETUP_CUSTOMIZATION(
         stepNumber = 3,
-        title = "Weather, Timezone & Widget",
-        subtitle = "Customize live weather, timezone sync, display scaling, and your Sunrise Widget."
+        title = "Choose Calendars to Show",
+        subtitle = "Select which calendars appear on your schedule and open today's view."
     )
 }
 

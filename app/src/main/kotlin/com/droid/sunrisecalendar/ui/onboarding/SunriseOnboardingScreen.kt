@@ -1,8 +1,14 @@
 package com.droid.sunrisecalendar.ui.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DevicesFold
@@ -41,8 +48,10 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopChromebook
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
@@ -53,6 +62,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -90,6 +102,7 @@ import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.OnboardingStep
@@ -320,6 +333,7 @@ fun SunriseOnboardingScreen(
     widgetCustomization: WidgetCustomizationConfig,
     appCustomization: AppCustomizationConfig,
     twoFactorAuthState: TwoFactorAuthState = TwoFactorAuthState(),
+    deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
     onSelectStep: (OnboardingStep) -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
@@ -339,16 +353,79 @@ fun SunriseOnboardingScreen(
     onSelectAppAccent: (AppThemeAccent) -> Unit,
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
+    onSyncDeviceCalendars: () -> Unit = {},
+    onToggleDeviceCalendar: (Long) -> Unit = {},
+    onSelectDefaultReminderMinutes: (Int) -> Unit = {},
     onReplaySplashIntro: () -> Unit,
     onFinishOnboarding: () -> Unit
 ) {
+    val context = LocalContext.current
+    var hasCalendarPermission by remember {
+        mutableStateOf(
+            runCatching {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+                    PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+        )
+    }
+    var hasNotificationPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                true
+            } else {
+                runCatching {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+            }
+        )
+    }
+
+    val calendarPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[Manifest.permission.READ_CALENDAR] == true
+        hasCalendarPermission = granted
+        if (granted) {
+            onSyncDeviceCalendars()
+        }
+    }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+    }
+
+    val requestOrSyncDeviceCalendars: () -> Unit = {
+        if (hasCalendarPermission) {
+            onSyncDeviceCalendars()
+        } else {
+            runCatching {
+                calendarPermLauncher.launch(
+                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                )
+            }
+        }
+    }
+
+    val requestNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+            runCatching {
+                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            hasNotificationPermission = true
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFFAF8F5))
             .testTag("onboarding_screen")
     ) {
-        // Warm Sunrise Hero Welcome Banner + Step Selector
+        // Clean Google Calendar / Outlook Header & Progress Steps
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -378,12 +455,17 @@ fun SunriseOnboardingScreen(
                             modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(text = "🌅", fontSize = 20.sp)
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = null,
+                                    tint = Color(appCustomization.themeAccent.primaryHex),
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                         Column {
                             Text(
-                                text = "SUNRISE REMIX ONBOARDING & SETUP",
+                                text = "SUNRISE REMIX · QUICK SETUP",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White.copy(alpha = 0.9f),
@@ -398,11 +480,11 @@ fun SunriseOnboardingScreen(
                         }
                     }
 
-                    TextButton(onClick = onReplaySplashIntro) {
+                    TextButton(onClick = onFinishOnboarding) {
                         Text(
-                            text = "Replay Intro",
+                            text = "Skip",
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -415,7 +497,7 @@ fun SunriseOnboardingScreen(
                     lineHeight = 17.sp
                 )
 
-                // Interactive 3-Step Onboarding Tab Bar
+                // Clean 3-Step Setup Bar: 1. Accounts -> 2. Access -> 3. Calendars
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -442,9 +524,9 @@ fun SunriseOnboardingScreen(
                                 )
                                 Text(
                                     text = when (step) {
-                                        OnboardingStep.ACCOUNT_LOGIN -> "Login & SSO"
-                                        OnboardingStep.SOCIAL_INTEGRATIONS -> "Social Feeds"
-                                        OnboardingStep.SETUP_CUSTOMIZATION -> "App & Widget"
+                                        OnboardingStep.ACCOUNT_LOGIN -> "Accounts"
+                                        OnboardingStep.SOCIAL_INTEGRATIONS -> "Permissions"
+                                        OnboardingStep.SETUP_CUSTOMIZATION -> "Calendars"
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -458,49 +540,43 @@ fun SunriseOnboardingScreen(
             }
         }
 
-        // Active Onboarding Step Content
+        // Active Step Body
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
             when (currentStep) {
-                OnboardingStep.ACCOUNT_LOGIN -> OnboardingAccountAndSsoPage(
+                OnboardingStep.ACCOUNT_LOGIN -> OnboardingWelcomeAndAccountsPage(
                     userProfile = userProfile,
-                    twoFactorAuthState = twoFactorAuthState,
-                    onLoginWithCredentials = onLoginWithCredentials,
+                    hasCalendarPermission = hasCalendarPermission,
+                    deviceCalendarsCount = deviceCalendars.size,
+                    onRequestOrSyncDeviceCalendars = requestOrSyncDeviceCalendars,
                     onOpenSsoPrompt = onOpenSsoPrompt,
-                    onSignInWithPasskey = onSignInWithPasskey,
-                    onGenerateTwoFactorQr = onGenerateTwoFactorQr,
-                    onVerifyTwoFactorCode = onVerifyTwoFactorCode,
-                    onContinueToSocials = { onSelectStep(OnboardingStep.SOCIAL_INTEGRATIONS) }
+                    onContinueNext = onNextStep
                 )
-                OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingSocialFeedsPage(
+                OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingPermissionsAndRemindersPage(
+                    hasCalendarPermission = hasCalendarPermission,
+                    hasNotificationPermission = hasNotificationPermission,
+                    deviceCalendarsCount = deviceCalendars.size,
+                    defaultReminderMinutes = appCustomization.defaultReminderMinutes,
+                    onRequestCalendarPermission = requestOrSyncDeviceCalendars,
+                    onRequestNotificationPermission = requestNotifications,
+                    onSelectDefaultReminderMinutes = onSelectDefaultReminderMinutes
+                )
+                OnboardingStep.SETUP_CUSTOMIZATION -> OnboardingChooseCalendarsPage(
                     accounts = accounts,
-                    userProfile = userProfile,
-                    onOpenLoginPrompt = onOpenLoginPrompt,
+                    deviceCalendars = deviceCalendars,
+                    startWeekOnMonday = appCustomization.startWeekOnMonday,
                     onTogglePlatform = onTogglePlatform,
-                    onOpenSsoPrompt = onOpenSsoPrompt
-                )
-                OnboardingStep.SETUP_CUSTOMIZATION -> OnboardingCustomizationSetupPage(
-                    selectedScale = selectedScale,
-                    selectedLayoutOverride = selectedLayoutOverride,
-                    widgetCustomization = widgetCustomization,
-                    appCustomization = appCustomization,
-                    onSelectScale = onSelectScale,
-                    onSelectLayoutOverride = onSelectLayoutOverride,
-                    onSelectWidgetViewMode = onSelectWidgetViewMode,
-                    onSelectWidgetTheme = onSelectWidgetTheme,
-                    onToggleWidgetWeather = onToggleWidgetWeather,
-                    onToggleWidgetBadges = onToggleWidgetBadges,
-                    onSelectAppAccent = onSelectAppAccent,
-                    onToggleUseCelsius = onToggleUseCelsius,
+                    onToggleDeviceCalendar = onToggleDeviceCalendar,
+                    onRequestDeviceCalendars = requestOrSyncDeviceCalendars,
                     onToggleStartWeekOnMonday = onToggleStartWeekOnMonday
                 )
             }
         }
 
-        // Sticky Bottom Navigation & Launch Bar
+        // Bottom Navigation Bar
         Surface(
             color = Color.White,
             shadowElevation = 8.dp
@@ -512,46 +588,50 @@ fun SunriseOnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (currentStep != OnboardingStep.ACCOUNT_LOGIN) {
-                        OutlinedButton(onClick = onPreviousStep) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Back", fontSize = 12.sp)
-                        }
-                    } else {
-                        TextButton(onClick = onFinishOnboarding) {
-                            Text("Skip Setup", color = SunriseTextSecondary, fontSize = 12.sp)
-                        }
+                if (currentStep != OnboardingStep.ACCOUNT_LOGIN) {
+                    OutlinedButton(onClick = onPreviousStep) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Back", fontSize = 12.sp)
+                    }
+                } else {
+                    TextButton(onClick = onFinishOnboarding) {
+                        Text("Not now", color = SunriseTextSecondary, fontSize = 12.sp)
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (currentStep != OnboardingStep.SETUP_CUSTOMIZATION) {
-                        OutlinedButton(
+                        Button(
                             onClick = onNextStep,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(appCustomization.themeAccent.primaryHex)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("next_onboarding_step_button")
                         ) {
-                            Text("Next Step", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Continue", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
-                    }
-
-                    Button(
-                        onClick = onFinishOnboarding,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(appCustomization.themeAccent.primaryHex)
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("complete_onboarding_button")
-                    ) {
-                        Text(
-                            text = "Continue to Sunrise Remix",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
+                    } else {
+                        Button(
+                            onClick = onFinishOnboarding,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(appCustomization.themeAccent.primaryHex)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("complete_onboarding_button")
+                        ) {
+                            Text(
+                                text = "Open Today's Schedule",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -559,26 +639,15 @@ fun SunriseOnboardingScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingAccountAndSsoPage(
+private fun OnboardingWelcomeAndAccountsPage(
     userProfile: SunriseUserProfile,
-    twoFactorAuthState: TwoFactorAuthState,
-    onLoginWithCredentials: (String, String, String, String) -> Unit,
+    hasCalendarPermission: Boolean,
+    deviceCalendarsCount: Int,
+    onRequestOrSyncDeviceCalendars: () -> Unit,
     onOpenSsoPrompt: (SsoProvider) -> Unit,
-    onSignInWithPasskey: (SsoProvider) -> Unit,
-    onGenerateTwoFactorQr: () -> Unit,
-    onVerifyTwoFactorCode: (String) -> Unit,
-    onContinueToSocials: () -> Unit
+    onContinueNext: () -> Unit
 ) {
-    var isCreateAccountMode by remember { mutableStateOf(false) }
-    var username by remember(userProfile.username) { mutableStateOf(userProfile.username) }
-    var displayName by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
-    var email by remember(userProfile.email) { mutableStateOf(userProfile.email) }
-    var password by remember { mutableStateOf("sunrise•2026") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var totpCodeInput by remember { mutableStateOf("482910") }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -586,182 +655,7 @@ private fun OnboardingAccountAndSsoPage(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Active Account Banner if already logged in
-        if (userProfile.isLoggedIn) {
-            item {
-                Surface(
-                    color = Color(0xFFE6F9F5),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF00BFA5),
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Signed in as ${userProfile.displayName} (@${userProfile.username})",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SunriseTextPrimary
-                                )
-                                Text(
-                                    text = "${userProfile.email} · Auth: ${userProfile.authMethod.label}",
-                                    fontSize = 11.sp,
-                                    color = SunriseTextSecondary
-                                )
-                            }
-                        }
-                        TextButton(onClick = onContinueToSocials) {
-                            Text("Next →", fontWeight = FontWeight.Bold, color = Color(0xFF00897B))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Card 1: Username & Password Login / Account Creation
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = SunriseCoral
-                            )
-                            Column {
-                                Text(
-                                    text = if (isCreateAccountMode) "Create Sunrise Remix Account" else "Sunrise Remix Username & Password Sign-In",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SunriseTextPrimary
-                                )
-                                Text(
-                                    text = "Back up your calendar preferences, widget layouts, Passkeys & cloud sync",
-                                    fontSize = 11.sp,
-                                    color = SunriseTextSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !isCreateAccountMode,
-                            onClick = { isCreateAccountMode = false },
-                            label = { Text("Sign In", fontSize = 12.sp) }
-                        )
-                        FilterChip(
-                            selected = isCreateAccountMode,
-                            onClick = { isCreateAccountMode = true },
-                            label = { Text("Create New Account", fontSize = 12.sp) }
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text("Username") },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = SunriseCoral) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_username_input")
-                    )
-
-                    if (isCreateAccountMode) {
-                        OutlinedTextField(
-                            value = displayName,
-                            onValueChange = { displayName = it },
-                            label = { Text("Full Name") },
-                            leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null, tint = SunriseCoral) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text("Email Address") },
-                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = SunriseCoral) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Password") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = SunriseCoral) },
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = "Toggle password visibility"
-                                )
-                            }
-                        },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_password_input")
-                    )
-
-                    Button(
-                        onClick = {
-                            onLoginWithCredentials(username, displayName, email, password)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("login_credentials_button")
-                    ) {
-                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isCreateAccountMode) "Create Sunrise Remix Account & Sign In" else "Sign In with Username & Password",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        // Card 2: Clean Sign-In Providers (Google Sign-In, Microsoft 365 Sign-In, Facebook / Instagram / Threads Events API)
+        // Card 1: Use Calendars Already on This Phone (Instant Zero-Key Setup like Google Calendar / Outlook)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -777,43 +671,108 @@ private fun OnboardingAccountAndSsoPage(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.VerifiedUser,
-                            contentDescription = null,
-                            tint = Color(0xFF4285F4)
-                        )
-                        Column {
+                        Surface(
+                            color = SunriseCoral.copy(alpha = 0.14f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.PhoneAndroid,
+                                    contentDescription = null,
+                                    tint = SunriseCoral,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sign In & Connect Calendars",
-                                fontSize = 16.sp,
+                                text = "Use Calendars Already on This Phone",
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
                             Text(
-                                text = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API.",
+                                text = if (hasCalendarPermission) {
+                                    "Connected · ${if (deviceCalendarsCount > 0) "$deviceCalendarsCount calendar(s) found on device" else "Ready to sync device calendars"}"
+                                } else {
+                                    "Automatically pull Google, Outlook/Exchange & local calendars already signed in on Android."
+                                },
                                 fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                color = if (hasCalendarPermission) Color(0xFF00897B) else SunriseTextSecondary
                             )
                         }
                     }
+
+                    Button(
+                        onClick = onRequestOrSyncDeviceCalendars,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (hasCalendarPermission) Color(0xFF00897B) else SunriseCoral
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_use_device_calendars_button")
+                    ) {
+                        Icon(
+                            imageVector = if (hasCalendarPermission) Icons.Default.CheckCircle else Icons.Default.CalendarMonth,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (hasCalendarPermission) "Sync Phone Calendars ✓" else "Import Calendars from This Phone",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Card 2: Connect Cloud & Social Event Accounts
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Add Cloud & Event Accounts",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextPrimary
+                    )
+                    Text(
+                        text = "Sign in to link cloud calendars, tasks, and Facebook / Instagram / Threads events.",
+                        fontSize = 12.sp,
+                        color = SunriseTextSecondary
+                    )
 
                     SsoProvider.entries.forEach { provider ->
                         val brandColor = Color(provider.brandColorHex)
                         val isConnected = provider in userProfile.connectedSsoProviders
                         val subtitle = when (provider) {
-                            SsoProvider.GOOGLE -> "Google Calendar, Google Tasks & Contacts"
-                            SsoProvider.MICROSOFT -> "Outlook 365 Calendar & Microsoft Teams"
-                            SsoProvider.FACEBOOK -> "Facebook Events API (links Facebook Events into Sunrise)"
-                            SsoProvider.THREADS -> "Instagram Business & Threads creator events"
+                            SsoProvider.GOOGLE -> "Google Calendar & Google Tasks"
+                            SsoProvider.MICROSOFT -> "Outlook 365 Calendar & Teams"
+                            SsoProvider.FACEBOOK -> "Facebook Events API"
+                            SsoProvider.THREADS -> "Instagram & Threads creator events"
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = brandColor.copy(alpha = 0.08f),
+                            color = brandColor.copy(alpha = 0.07f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, brandColor.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
+                                .border(1.dp, brandColor.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                                 .clickable { onOpenSsoPrompt(provider) }
                                 .testTag("sso_button_${provider.name}")
                         ) {
@@ -863,7 +822,7 @@ private fun OnboardingAccountAndSsoPage(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = if (isConnected) "Connected ✓" else "Sign In",
+                                        text = if (isConnected) "Added ✓" else "Add",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
@@ -873,11 +832,60 @@ private fun OnboardingAccountAndSsoPage(
                             }
                         }
                     }
+
+                    if (userProfile.connectedSsoProviders.isNotEmpty()) {
+                        TextButton(
+                            onClick = onContinueNext,
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
+                            Text("Continue to Permissions →", fontWeight = FontWeight.Bold, color = SunriseCoral)
+                        }
+                    }
                 }
             }
         }
 
-        // Card 3: 2-Step Verification (2FA) with QR Code
+        item {
+            Text(
+                text = "Tip: Passkeys, 2-step QR security, themes, and home screen widget styling can be customized anytime in Settings.",
+                fontSize = 11.sp,
+                color = SunriseTextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnboardingPermissionsAndRemindersPage(
+    hasCalendarPermission: Boolean,
+    hasNotificationPermission: Boolean,
+    deviceCalendarsCount: Int,
+    defaultReminderMinutes: Int,
+    onRequestCalendarPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onSelectDefaultReminderMinutes: (Int) -> Unit
+) {
+    val reminderChoices = listOf(
+        0 to "At start",
+        10 to "10 min",
+        15 to "15 min",
+        30 to "30 min",
+        60 to "1 hour"
+    )
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("onboarding_socials_page"),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Card 1: Calendar Access
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -886,250 +894,126 @@ private fun OnboardingAccountAndSsoPage(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.QrCode2,
+                            imageVector = Icons.Default.CalendarMonth,
                             contentDescription = null,
-                            tint = SunriseCoral
+                            tint = Color(0xFF4285F4),
+                            modifier = Modifier.size(26.dp)
                         )
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "2-Step Login Security (2FA QR Code)",
+                                text = "On-Device Calendar Access",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
                             Text(
-                                text = "Scan the authenticator QR Code and verify a 6-digit TOTP code to protect your Sunrise Remix account.",
-                                fontSize = 11.sp,
-                                color = SunriseTextSecondary
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QrCodeCanvasView(
-                            payload = twoFactorAuthState.qrCodePayload,
-                            sizeDp = 92.dp,
-                            modifier = Modifier.testTag("onboarding_2fa_qr_canvas")
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Secret: ${twoFactorAuthState.secretKeyBase32}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SunriseTextPrimary
-                            )
-                            Text(
-                                text = if (twoFactorAuthState.isVerified) {
-                                    "2-Step Login Verified ✓ (Code ${twoFactorAuthState.lastVerifiedCode})"
+                                text = if (hasCalendarPermission) {
+                                    "Allowed ✓ · ${if (deviceCalendarsCount > 0) "$deviceCalendarsCount phone calendar(s) synced" else "Ready to read & write events"}"
                                 } else {
-                                    "Scan QR in Google/Microsoft Authenticator"
+                                    "Allow Sunrise Remix to display and save events to the calendars on your device."
                                 },
-                                fontSize = 11.sp,
-                                color = if (twoFactorAuthState.isVerified) Color(0xFF00897B) else SunriseTextSecondary
+                                fontSize = 12.sp,
+                                color = if (hasCalendarPermission) Color(0xFF00897B) else SunriseTextSecondary
                             )
-                            OutlinedButton(
-                                onClick = onGenerateTwoFactorQr,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("onboarding_generate_2fa_qr_button")
-                            ) {
-                                Text("Generate 2FA QR Code", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = totpCodeInput,
-                            onValueChange = { totpCodeInput = it },
-                            label = { Text("6-Digit 2FA Code") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("onboarding_2fa_code_input")
-                        )
-                        Button(
-                            onClick = { onVerifyTwoFactorCode(totpCodeInput) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
-                            modifier = Modifier.testTag("onboarding_verify_2fa_button")
-                        ) {
-                            Text("Verify 2FA", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OnboardingSocialFeedsPage(
-    accounts: List<PlatformAccount>,
-    userProfile: SunriseUserProfile,
-    onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
-    onTogglePlatform: (IntegrationPlatform) -> Unit,
-    onOpenSsoPrompt: (SsoProvider) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("onboarding_socials_page"),
-        contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text(
-                text = "2. Connect Social Media & Calendar Feeds",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = SunriseTextPrimary
-            )
-            Text(
-                text = "Tap any platform below to log in, link via SSO, or toggle which feeds appear in your calendar and Sunrise widget.",
-                fontSize = 12.sp,
-                color = SunriseTextSecondary
-            )
-        }
-
-        // Quick SSO strip at top of Social Feeds page
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SsoProvider.entries.forEach { provider ->
-                    val connected = provider in userProfile.connectedSsoProviders
                     OutlinedButton(
-                        onClick = { onOpenSsoPrompt(provider) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        onClick = onRequestCalendarPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_grant_calendar_permission_button")
                     ) {
                         Text(
-                            text = if (connected) "${provider.providerName} SSO ✓" else "${provider.providerName} SSO",
-                            fontSize = 11.sp,
+                            text = if (hasCalendarPermission) "Calendar Access Allowed ✓" else "Allow Calendar Access",
                             fontWeight = FontWeight.Bold,
-                            color = Color(provider.brandColorHex)
+                            color = if (hasCalendarPermission) Color(0xFF00897B) else Color(0xFF4285F4)
                         )
                     }
                 }
             }
         }
 
-        items(accounts, key = { it.platform.name }) { account ->
-            val brandColor = Color(account.platform.brandColorHex)
+        // Card 2: Event Notifications & Default Reminder Time
+        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PlatformBadgePill(platform = account.platform, color = brandColor)
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = SunriseCoral,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = account.platform.displayName,
-                                fontSize = 16.sp,
+                                text = "Event Reminders & Alerts",
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
+                            Text(
+                                text = if (hasNotificationPermission) {
+                                    "Notifications active ✓ · Background system alarms fire even when Sunrise is closed."
+                                } else {
+                                    "Get timely reminders before meetings, tasks, and birthdays start."
+                                },
+                                fontSize = 12.sp,
+                                color = if (hasNotificationPermission) Color(0xFF00897B) else SunriseTextSecondary
+                            )
                         }
+                    }
 
-                        Switch(
-                            checked = account.isEnabled,
-                            onCheckedChange = { onTogglePlatform(account.platform) }
+                    OutlinedButton(
+                        onClick = onRequestNotificationPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_grant_notifications_button")
+                    ) {
+                        Text(
+                            text = if (hasNotificationPermission) "Notifications Allowed ✓" else "Allow Notifications",
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasNotificationPermission) Color(0xFF00897B) else SunriseCoral
                         )
                     }
 
+                    HorizontalDivider(color = SunriseDivider)
+
                     Text(
-                        text = account.platform.onboardingPrompt,
-                        fontSize = 13.sp,
-                        color = SunriseTextSecondary,
-                        lineHeight = 18.sp
+                        text = "Default Reminder Before Events",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SunriseTextSecondary
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFAF8F5))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = if (account.isEnabled) Color(0xFF00BFA5) else Color(0xFF9EA5B0),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = if (account.isEnabled) "Active Account: ${account.accountHandle}" else "Feed Paused",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SunriseTextPrimary
-                                )
-                                Text(
-                                    text = "${account.syncedEventCount} events ready · ${account.lastSyncedLabel}",
-                                    fontSize = 11.sp,
-                                    color = SunriseTextSecondary
-                                )
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = { onOpenLoginPrompt(account.platform) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = brandColor),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Login,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = account.platform.loginButtonLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                        reminderChoices.forEach { (mins, label) ->
+                            FilterChip(
+                                selected = defaultReminderMinutes == mins,
+                                onClick = { onSelectDefaultReminderMinutes(mins) },
+                                label = { Text(label, fontSize = 11.sp) }
                             )
                         }
                     }
@@ -1139,21 +1023,14 @@ private fun OnboardingSocialFeedsPage(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingCustomizationSetupPage(
-    selectedScale: UiScalePreset,
-    selectedLayoutOverride: LayoutOverrideMode,
-    widgetCustomization: WidgetCustomizationConfig,
-    appCustomization: AppCustomizationConfig,
-    onSelectScale: (UiScalePreset) -> Unit,
-    onSelectLayoutOverride: (LayoutOverrideMode) -> Unit,
-    onSelectWidgetViewMode: (WidgetViewMode) -> Unit,
-    onSelectWidgetTheme: (WidgetThemeStyle) -> Unit,
-    onToggleWidgetWeather: () -> Unit,
-    onToggleWidgetBadges: () -> Unit,
-    onSelectAppAccent: (AppThemeAccent) -> Unit,
-    onToggleUseCelsius: () -> Unit,
+private fun OnboardingChooseCalendarsPage(
+    accounts: List<PlatformAccount>,
+    deviceCalendars: List<DeviceCalendarInfo>,
+    startWeekOnMonday: Boolean,
+    onTogglePlatform: (IntegrationPlatform) -> Unit,
+    onToggleDeviceCalendar: (Long) -> Unit,
+    onRequestDeviceCalendars: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit
 ) {
     LazyColumn(
@@ -1163,92 +1040,73 @@ private fun OnboardingCustomizationSetupPage(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Card 1: Widget View Modes (Agenda, Day, Week, Month) & Widget Customizations
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        // Card 1: On-Device Calendars (grouped like Google Calendar / Outlook)
+        if (deviceCalendars.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Widgets,
-                            contentDescription = null,
-                            tint = SunriseCoral
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = "Sunrise Home Screen Widget Views & Styling",
+                            text = "Calendars on This Phone",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = SunriseTextPrimary
                         )
-                    }
-
-                    Text(
-                        text = "Choose which calendar view your Sunrise widget displays on your home screen (Agenda, Daily, Weekly, or Monthly) and customize its theme:",
-                        fontSize = 12.sp,
-                        color = SunriseTextSecondary
-                    )
-
-                    Text(
-                        text = "Widget Active View Mode",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WidgetViewMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = widgetCustomization.widgetViewMode == mode,
-                                onClick = { onSelectWidgetViewMode(mode) },
-                                label = { Text(mode.label, fontSize = 11.sp) }
-                            )
+                        deviceCalendars.forEach { cal ->
+                            val calColor = Color(cal.colorHex)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleDeviceCalendar(cal.calendarId) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(calColor)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = cal.displayName,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SunriseTextPrimary
+                                        )
+                                        Text(
+                                            text = cal.accountName,
+                                            fontSize = 11.sp,
+                                            color = SunriseTextSecondary
+                                        )
+                                    }
+                                }
+                                Checkbox(
+                                    checked = cal.isEnabled,
+                                    onCheckedChange = { onToggleDeviceCalendar(cal.calendarId) },
+                                    colors = CheckboxDefaults.colors(checkedColor = calColor)
+                                )
+                            }
                         }
-                    }
-
-                    Text(
-                        text = "Widget Theme & Surface Style",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WidgetThemeStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = widgetCustomization.themeStyle == style,
-                                onClick = { onSelectWidgetTheme(style) },
-                                label = { Text(style.label, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Show Weather Forecast in Widget Header", fontSize = 13.sp, color = SunriseTextPrimary)
-                        Switch(checked = widgetCustomization.showWeather, onCheckedChange = { onToggleWidgetWeather() })
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Show Social Platform Badges in Widget", fontSize = 13.sp, color = SunriseTextPrimary)
-                        Switch(checked = widgetCustomization.showSocialBadges, onCheckedChange = { onToggleWidgetBadges() })
                     }
                 }
             }
         }
 
-        // Card 2: App Theme & Calendar Preferences
+        // Card 2: Connected Cloud & Social Calendars
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1257,117 +1115,106 @@ private fun OnboardingCustomizationSetupPage(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Palette,
-                            contentDescription = null,
-                            tint = SunriseCoral
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "App Theme & Calendar Customizations",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SunriseTextPrimary
-                        )
-                    }
-
-                    Text(
-                        text = "App Brand Accent Color",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppThemeAccent.entries.forEach { accent ->
-                            FilterChip(
-                                selected = appCustomization.themeAccent == accent,
-                                onClick = { onSelectAppAccent(accent) },
-                                label = { Text(accent.label, fontSize = 11.sp) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Calendars & Event Feeds",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
                             )
+                            Text(
+                                text = "Uncheck any feed you want hidden from your daily view.",
+                                fontSize = 11.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                        if (deviceCalendars.isEmpty()) {
+                            TextButton(onClick = onRequestDeviceCalendars) {
+                                Text("Scan Phone", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SunriseCoral)
+                            }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Use Celsius (°C) for Weather Forecast", fontSize = 13.sp, color = SunriseTextPrimary)
-                        Switch(checked = appCustomization.useCelsius, onCheckedChange = { onToggleUseCelsius() })
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Start Calendar Week on Monday", fontSize = 13.sp, color = SunriseTextPrimary)
-                        Switch(checked = appCustomization.startWeekOnMonday, onCheckedChange = { onToggleStartWeekOnMonday() })
+                    accounts.forEach { account ->
+                        val brandColor = Color(account.platform.brandColorHex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onTogglePlatform(account.platform) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                PlatformBadgePill(platform = account.platform, color = brandColor)
+                                Column {
+                                    Text(
+                                        text = account.platform.displayName,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SunriseTextPrimary
+                                    )
+                                    Text(
+                                        text = "${account.accountHandle} · ${account.syncedEventCount} items",
+                                        fontSize = 11.sp,
+                                        color = SunriseTextSecondary
+                                    )
+                                }
+                            }
+                            Checkbox(
+                                checked = account.isEnabled,
+                                onCheckedChange = { onTogglePlatform(account.platform) },
+                                colors = CheckboxDefaults.colors(checkedColor = brandColor)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Card 3: Foldable Dual-Pane, Tablet & Googlebook Display Scaling
+        // Card 3: Quick Calendar Week Start Preference
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.DevicesFold,
-                            contentDescription = null,
-                            tint = SunriseCoral
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Foldable Dual-Pane, Tablet & Googlebook Display Scaling",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "Start Week on Monday",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = SunriseTextPrimary
                         )
+                        Text(
+                            text = "Applies to Week, Month & Mini-Calendar grids",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary
+                        )
                     }
-
-                    Text(
-                        text = "Window Layout Posture",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                    Switch(
+                        checked = startWeekOnMonday,
+                        onCheckedChange = { onToggleStartWeekOnMonday() }
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LayoutOverrideMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = selectedLayoutOverride == mode,
-                                onClick = { onSelectLayoutOverride(mode) },
-                                label = { Text(mode.label, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Display & Typography Scale",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UiScalePreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = selectedScale == preset,
-                                onClick = { onSelectScale(preset) },
-                                label = { Text(preset.label, fontSize = 11.sp) }
-                            )
-                        }
-                    }
                 }
             }
         }

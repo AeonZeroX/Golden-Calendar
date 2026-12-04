@@ -13,11 +13,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
+import com.droid.sunrisecalendar.data.SunriseAlarmScheduler
 import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
@@ -43,7 +45,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        val today = LocalDate.now()
+        val sqliteDataSource = SqliteCalendarDataSource(applicationContext, anchorDate = today)
+        val repository = CalendarRepository(dataSource = sqliteDataSource, anchorDate = today)
+        activeRepository = repository
+
+        if (repository.isOnboardingCompleted() &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             runCatching {
@@ -51,10 +59,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val today = LocalDate.now()
-        val sqliteDataSource = SqliteCalendarDataSource(applicationContext, anchorDate = today)
-        val repository = CalendarRepository(dataSource = sqliteDataSource, anchorDate = today)
-        activeRepository = repository
+        fun refreshWidgetsAndScheduleAlarms() {
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+            SunriseAlarmScheduler.scheduleUpcomingReminders(
+                context = applicationContext,
+                events = sqliteDataSource.loadEvents(),
+                notifiedKeys = sqliteDataSource.loadNotifiedEventKeys()
+            )
+        }
 
         setContent {
             SunriseCalendarTheme {
@@ -62,18 +74,14 @@ class MainActivity : ComponentActivity() {
                     factory = CalendarViewModel.Factory(
                         repository = repository,
                         initialDate = today,
-                        onWidgetChanged = {
-                            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
-                        }
+                        onWidgetChanged = { refreshWidgetsAndScheduleAlarms() }
                     )
                 )
                 activeViewModel = calendarViewModel
 
                 SunriseCalendarApp(
                     viewModel = calendarViewModel,
-                    onRefreshSystemWidget = {
-                        SunriseWidgetProvider.refreshAllWidgets(applicationContext)
-                    },
+                    onRefreshSystemWidget = { refreshWidgetsAndScheduleAlarms() },
                     onLaunchRealOAuthLogin = { provider, loginHint ->
                         launchRealProviderLogin(provider, loginHint)
                     },
@@ -87,7 +95,14 @@ class MainActivity : ComponentActivity() {
         handleOAuthRedirectIntent(intent)
         startStartingEventToastWatcher(repository)
         lifecycleScope.launch {
-            delay(400)
+            withContext(Dispatchers.IO) {
+                SunriseAlarmScheduler.scheduleUpcomingReminders(
+                    context = applicationContext,
+                    events = sqliteDataSource.loadEvents(),
+                    notifiedKeys = sqliteDataSource.loadNotifiedEventKeys()
+                )
+            }
+            delay(350)
             activeViewModel?.let { vm ->
                 triggerBackgroundCloudAndPostgresSync(repository, vm, manualTrigger = false)
             }
@@ -223,19 +238,30 @@ class MainActivity : ComponentActivity() {
         manualTrigger: Boolean
     ) {
         lifecycleScope.launch {
+            val hasDeviceCalendarPerm = AndroidSystemCalendarSyncBridge.hasCalendarPermissions(applicationContext)
             val hasCloudToken = SsoProvider.entries.any { repository.hasRealOAuthToken(it) }
             val pgConfigured = repository.loadPostgresSyncStatus().isConfigured
-            if (!hasCloudToken && !pgConfigured && !manualTrigger) return@launch
+            if (!hasDeviceCalendarPerm && !hasCloudToken && !pgConfigured && !manualTrigger) return@launch
 
             viewModel.setPostgresSyncInProgress(true)
             val statusMessage = withContext(Dispatchers.IO) {
+                val deviceSynced = if (hasDeviceCalendarPerm) {
+                    repository.discoverAndSyncDeviceCalendars(applicationContext)
+                } else 0
                 val cloudSynced = if (hasCloudToken) repository.syncLiveCloudCalendars() else 0
+                val totalExternal = deviceSynced + cloudSynced
                 val pgStatus = if (pgConfigured) repository.syncWithPostgresql() else repository.loadPostgresSyncStatus()
+                SunriseAlarmScheduler.scheduleUpcomingReminders(
+                    context = applicationContext,
+                    events = repository.rawEvents.value
+                )
                 when {
-                    pgConfigured && cloudSynced > 0 -> "Synced $cloudSynced cloud items & ${pgStatus.lastSyncLabel}"
+                    pgConfigured && totalExternal > 0 -> "Synced $totalExternal calendar items & ${pgStatus.lastSyncLabel}"
                     pgConfigured -> pgStatus.lastSyncLabel
+                    deviceSynced > 0 && cloudSynced > 0 -> "Synced $deviceSynced device & $cloudSynced cloud calendar events"
+                    deviceSynced > 0 -> "Synced $deviceSynced events from calendars on this device"
                     cloudSynced > 0 -> "Synced $cloudSynced real cloud calendar items"
-                    else -> "Local SQLite persisted · configure PostgreSQL URL to sync with cloud"
+                    else -> "Up to date · Schedule saved on-device"
                 }
             }
             viewModel.setPostgresSyncInProgress(false)

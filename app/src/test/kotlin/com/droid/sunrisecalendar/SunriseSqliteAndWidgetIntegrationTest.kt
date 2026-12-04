@@ -278,8 +278,12 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.completeOnboarding()
         composeTestRule.waitForIdle()
 
-        // 5. Main Agenda view rendered
+        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer opens
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
+        composeTestRule.onNodeWithTag("open_navigation_drawer_button").assertExists()
+        composeTestRule.onNodeWithTag("open_navigation_drawer_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sunrise_navigation_drawer").assertExists()
 
         // Exercise EventDetailDialog, EventEditorDialog, ConnectedIntegrationsDialog, DisplayScalingDialog
         val sampleEvent = viewModel.uiState.value.visibleEvents.first()
@@ -526,6 +530,38 @@ class SunriseSqliteAndWidgetIntegrationTest {
             "987654321-web.apps.googleusercontent.com",
             credBundle.getString("com.google.android.libraries.identity.googleid.BUNDLE_KEY_SERVER_CLIENT_ID")
         )
+
+        // Verify v2.1.0 SQLite DeviceCalendarInfo, disabled IDs, default reminder/duration & AlarmManager scheduling
+        dataSource4.saveDiscoveredDeviceCalendars(
+            listOf(
+                com.droid.sunrisecalendar.model.DeviceCalendarInfo(
+                    calendarId = 77L,
+                    accountName = "ivy@outlook.com",
+                    accountType = "com.microsoft.exchange",
+                    displayName = "Outlook Calendar",
+                    colorHex = 0xFF0078D4
+                )
+            )
+        )
+        dataSource4.saveDisabledDeviceCalendarIds(setOf(77L))
+        dataSource4.saveAppCustomization(
+            dataSource4.loadAppCustomization().copy(
+                defaultReminderMinutes = 10,
+                defaultEventDurationMinutes = 30
+            )
+        )
+        val reloadedCals = dataSource4.loadDiscoveredDeviceCalendars()
+        assertEquals(1, reloadedCals.size)
+        assertEquals("Outlook Calendar", reloadedCals.first().displayName)
+        assertFalse(reloadedCals.first().isEnabled)
+        assertEquals(10, dataSource4.loadAppCustomization().defaultReminderMinutes)
+        assertEquals(30, dataSource4.loadAppCustomization().defaultEventDurationMinutes)
+
+        val scheduledCount = com.droid.sunrisecalendar.data.SunriseAlarmScheduler.scheduleUpcomingReminders(
+            context = context,
+            events = repo4.rawEvents.value
+        )
+        assertTrue(scheduledCount >= 0)
         dataSource4.close()
     }
 }

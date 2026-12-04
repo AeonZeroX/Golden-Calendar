@@ -1,5 +1,8 @@
 package com.droid.sunrisecalendar.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +42,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -48,14 +53,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -66,10 +77,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,6 +105,7 @@ import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.DailyWeather
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
@@ -162,6 +177,7 @@ fun SunriseCalendarApp(
                     widgetCustomization = state.widgetCustomization,
                     appCustomization = state.appCustomization,
                     twoFactorAuthState = state.twoFactorAuthState,
+                    deviceCalendars = state.deviceCalendars,
                     onSelectStep = { viewModel.setOnboardingStep(it) },
                     onNextStep = { viewModel.nextOnboardingStep() },
                     onPreviousStep = { viewModel.previousOnboardingStep() },
@@ -190,6 +206,17 @@ fun SunriseCalendarApp(
                     onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
+                    onSyncDeviceCalendars = {
+                        viewModel.syncDeviceCalendarsFromContext(context)
+                        onRefreshSystemWidget()
+                    },
+                    onToggleDeviceCalendar = { calendarId ->
+                        viewModel.toggleDeviceCalendar(calendarId)
+                        onRefreshSystemWidget()
+                    },
+                    onSelectDefaultReminderMinutes = { mins ->
+                        viewModel.setDefaultReminderMinutes(mins)
+                    },
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onFinishOnboarding = { viewModel.completeOnboarding() }
                 )
@@ -292,6 +319,22 @@ fun SunriseCalendarApp(
                     passkeyCredentials = state.passkeyCredentials,
                     icalImportSummary = state.icalImportSummary,
                     currentWeather = state.selectedDateWeather,
+                    widgetCustomization = state.widgetCustomization,
+                    onSelectWidgetViewMode = {
+                        viewModel.setWidgetViewMode(it)
+                        onRefreshSystemWidget()
+                    },
+                    onSelectWidgetTheme = {
+                        viewModel.setWidgetThemeStyle(it)
+                        onRefreshSystemWidget()
+                    },
+                    onSelectDefaultReminderMinutes = {
+                        viewModel.setDefaultReminderMinutes(it)
+                        onRefreshSystemWidget()
+                    },
+                    onSelectDefaultEventDurationMinutes = {
+                        viewModel.setDefaultEventDurationMinutes(it)
+                    },
                     onSelectFontFamily = { viewModel.setAppFontFamily(it) },
                     onSelectThemeAccent = { viewModel.setAppThemeAccent(it) },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
@@ -442,9 +485,66 @@ private fun SunriseAdaptiveWorkspace(
     viewModel: CalendarViewModel,
     onRefreshSystemWidget: () -> Unit
 ) {
+    val context = LocalContext.current
     val monthTitleFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     val isWideLayout = adaptiveLayoutMode != AdaptiveLayoutMode.COMPACT
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
 
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result[Manifest.permission.READ_CALENDAR] == true) {
+            viewModel.syncDeviceCalendarsFromContext(context)
+            onRefreshSystemWidget()
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            SunriseNavigationDrawerSheet(
+                state = state,
+                onSelectViewMode = { mode ->
+                    viewModel.setViewMode(mode)
+                    drawerScope.launch { drawerState.close() }
+                },
+                onTogglePlatform = { platform ->
+                    viewModel.togglePlatform(platform)
+                    onRefreshSystemWidget()
+                },
+                onToggleDeviceCalendar = { calId ->
+                    viewModel.toggleDeviceCalendar(calId)
+                    onRefreshSystemWidget()
+                },
+                onScanOrSyncDeviceCalendars = {
+                    val synced = viewModel.syncDeviceCalendarsFromContext(context)
+                    if (synced == 0 && state.deviceCalendars.isEmpty()) {
+                        runCatching {
+                            calendarPermissionLauncher.launch(
+                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                            )
+                        }
+                    }
+                    onRefreshSystemWidget()
+                },
+                onSyncAllNow = {
+                    viewModel.syncDeviceCalendarsFromContext(context)
+                    viewModel.syncConnectedPlatforms()
+                    onRefreshSystemWidget()
+                    drawerScope.launch { drawerState.close() }
+                },
+                onAddAccount = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.reopenOnboarding()
+                },
+                onOpenSettings = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.setSettingsMenuOpen(true)
+                }
+            )
+        }
+    ) {
     Scaffold(
         topBar = {
             Column(modifier = Modifier.fillMaxWidth().background(Color.White)) {
@@ -460,18 +560,32 @@ private fun SunriseAdaptiveWorkspace(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Month Title + Collapsible Mini-Month Toggle
+                    // Hamburger Menu + Month Title + Collapsible Mini-Month Toggle
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { viewModel.toggleMiniMonthExpanded() }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
+                        IconButton(
+                            onClick = { drawerScope.launch { drawerState.open() } },
+                            modifier = Modifier.testTag("open_navigation_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Open Calendar Drawer",
+                                tint = SunriseTextPrimary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { viewModel.toggleMiniMonthExpanded() }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -514,12 +628,15 @@ private fun SunriseAdaptiveWorkspace(
                                     .clickable { viewModel.setWeatherLocationDialogOpen(true) }
                                     .testTag("open_weather_location_button")
                             ) {
-                                Text(
-                                    text = "Sunrise Remix · 📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}",
-                                    fontSize = 11.sp,
-                                    color = SunriseTextSecondary
-                                )
+                        Text(
+                            text = "📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                             }
+                        }
                         }
                     }
 
@@ -824,6 +941,7 @@ private fun SunriseAdaptiveWorkspace(
             }
         }
     }
+    }
 
     // Event Detail Modal (used on Phone & Foldable 2-pane when an event is tapped)
     if (adaptiveLayoutMode != AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
@@ -855,6 +973,9 @@ private fun SunriseAdaptiveWorkspace(
                 onRefreshSystemWidget()
             },
             initialEntryType = state.editorEntryType,
+            initialStartTime = state.prefilledEditorStartTime,
+            defaultDurationMinutes = state.appCustomization.defaultEventDurationMinutes,
+            defaultReminderMinutes = state.appCustomization.defaultReminderMinutes,
             knownTags = state.knownTags
         )
     }
@@ -903,7 +1024,8 @@ private fun ActiveCalendarViewContent(
             onPreviousDay = { viewModel.navigatePrevious() },
             onNextDay = { viewModel.navigateNext() },
             onEventClick = { viewModel.inspectEvent(it) },
-            onCreateEventOnDate = { viewModel.openCreateEvent(it) }
+            onCreateEventOnDate = { viewModel.openCreateEvent(it) },
+            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) }
         )
 
         CalendarViewMode.WEEK -> SunriseWeekView(
@@ -912,7 +1034,8 @@ private fun ActiveCalendarViewContent(
             today = state.today,
             eventsByDate = state.eventsByDate,
             onSelectDate = { viewModel.selectDate(it) },
-            onEventClick = { viewModel.inspectEvent(it) }
+            onEventClick = { viewModel.inspectEvent(it) },
+            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) }
         )
 
         CalendarViewMode.MONTH -> SunriseMonthView(
@@ -1567,6 +1690,259 @@ fun WeatherLocationAndForecastDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SunriseNavigationDrawerSheet(
+    state: CalendarUiState,
+    onSelectViewMode: (CalendarViewMode) -> Unit,
+    onTogglePlatform: (IntegrationPlatform) -> Unit,
+    onToggleDeviceCalendar: (Long) -> Unit,
+    onScanOrSyncDeviceCalendars: () -> Unit,
+    onSyncAllNow: () -> Unit,
+    onAddAccount: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    ModalDrawerSheet(
+        drawerContainerColor = Color.White,
+        modifier = Modifier
+            .width(305.dp)
+            .testTag("sunrise_navigation_drawer")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp)
+        ) {
+            // Drawer Brand Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = SunriseCoral,
+                    shape = CircleShape,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = state.today.dayOfMonth.toString(),
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Sunrise Remix",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = SunriseTextPrimary
+                    )
+                    Text(
+                        text = state.userProfile.email.ifBlank { "Unified Schedule & Tasks" },
+                        fontSize = 11.sp,
+                        color = SunriseTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 6.dp))
+
+            // Google Calendar / Outlook View Switcher
+            CalendarViewMode.entries.forEach { mode ->
+                NavigationDrawerItem(
+                    label = {
+                        Text(
+                            text = if (mode == CalendarViewMode.AGENDA) "Schedule" else mode.label,
+                            fontSize = 13.sp,
+                            fontWeight = if (state.viewMode == mode) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    icon = { Icon(mode.toIcon(), contentDescription = mode.label) },
+                    selected = state.viewMode == mode,
+                    onClick = { onSelectViewMode(mode) },
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp, vertical = 1.dp)
+                        .height(44.dp)
+                        .testTag("drawer_view_${mode.name}")
+                )
+            }
+
+            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+            // On-Device Calendars Section
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ON THIS PHONE",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = SunriseTextSecondary,
+                    letterSpacing = 0.8.sp
+                )
+                Text(
+                    text = if (state.deviceCalendars.isEmpty()) "Import" else "Sync",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseCoral,
+                    modifier = Modifier
+                        .clickable { onScanOrSyncDeviceCalendars() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("drawer_scan_device_calendars_button")
+                )
+            }
+
+            if (state.deviceCalendars.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onScanOrSyncDeviceCalendars() }
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhoneAndroid,
+                        contentDescription = null,
+                        tint = SunriseCoral,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Show calendars already on this phone",
+                        fontSize = 12.sp,
+                        color = SunriseTextSecondary
+                    )
+                }
+            } else {
+                state.deviceCalendars.forEach { cal ->
+                    val calColor = Color(cal.colorHex)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleDeviceCalendar(cal.calendarId) }
+                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                            .testTag("drawer_device_cal_${cal.calendarId}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = cal.isEnabled,
+                            onCheckedChange = { onToggleDeviceCalendar(cal.calendarId) },
+                            colors = CheckboxDefaults.colors(checkedColor = calColor)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cal.displayName,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SunriseTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = cal.accountName,
+                                fontSize = 10.sp,
+                                color = SunriseTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+            // Connected Accounts & Calendars Section
+            Text(
+                text = "MY CALENDARS & ACCOUNTS",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = SunriseTextSecondary,
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+
+            state.platformAccounts.forEach { account ->
+                val brandColor = Color(account.platform.brandColorHex)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTogglePlatform(account.platform) }
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .testTag("drawer_platform_${account.platform.name}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = account.isEnabled,
+                        onCheckedChange = { onTogglePlatform(account.platform) },
+                        colors = CheckboxDefaults.colors(checkedColor = brandColor)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = account.platform.displayName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SunriseTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${account.accountHandle} · ${account.syncedEventCount}",
+                            fontSize = 10.sp,
+                            color = SunriseTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+            // Footer Actions: Refresh, Add Account, Settings
+            NavigationDrawerItem(
+                label = { Text("Refresh & Sync", fontSize = 13.sp) },
+                icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                selected = false,
+                onClick = onSyncAllNow,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(44.dp)
+            )
+            NavigationDrawerItem(
+                label = { Text("Add Account", fontSize = 13.sp) },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                selected = false,
+                onClick = onAddAccount,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(44.dp)
+            )
+            NavigationDrawerItem(
+                label = { Text("Settings", fontSize = 13.sp) },
+                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                selected = false,
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(44.dp)
+                    .testTag("drawer_open_settings_button")
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.provider.CalendarContract
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
@@ -1033,10 +1034,82 @@ object AndroidSystemCalendarSyncBridge {
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    fun queryDeviceGoogleCalendarEvents(
+    fun hasNotificationPermission(context: Context): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            true
+        } else {
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        }
+    }.getOrDefault(true)
+
+    fun resolvePlatformAndColor(
+        accountName: String,
+        accountType: String,
+        calendarDisplayName: String = ""
+    ): Pair<IntegrationPlatform, EventColor> {
+        val lowerAccount = accountName.lowercase()
+        val lowerType = accountType.lowercase()
+        val lowerName = calendarDisplayName.lowercase()
+        return when {
+            "birthday" in lowerName -> IntegrationPlatform.BIRTHDAYS to EventColor.ROSE_BERRY
+            "microsoft" in lowerType || "exchange" in lowerType ||
+                lowerAccount.endsWith("@outlook.com") || lowerAccount.endsWith("@hotmail.com") ||
+                lowerAccount.endsWith("@live.com") ->
+                IntegrationPlatform.MICROSOFT to EventColor.MICROSOFT_BLUE
+            "facebook" in lowerType || "facebook" in lowerName ->
+                IntegrationPlatform.FACEBOOK to EventColor.FACEBOOK_BLUE
+            else -> IntegrationPlatform.GOOGLE_CALENDAR to EventColor.GOOGLE_BLUE
+        }
+    }
+
+    /** Discovers all calendars registered in Android's system CalendarContract (Google, Outlook/Exchange, Samsung, local). */
+    fun queryDeviceCalendars(
+        context: Context,
+        disabledIds: Set<Long> = emptySet()
+    ): List<DeviceCalendarInfo> = runCatching {
+        if (!hasCalendarPermissions(context)) return emptyList()
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.CALENDAR_COLOR
+        )
+        val calendars = mutableListOf<DeviceCalendarInfo>()
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${CalendarContract.Calendars.ACCOUNT_NAME} ASC"
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val accName = cursor.getString(1).orEmpty().ifBlank { "Device Calendar" }
+                val accType = cursor.getString(2).orEmpty().ifBlank { "LOCAL" }
+                val dispName = cursor.getString(3).orEmpty().ifBlank { accName }
+                val rawColor = if (!cursor.isNull(4)) cursor.getInt(4) else 0xFF4285F4.toInt()
+                val argbLong = (rawColor.toLong() and 0xFFFFFFFFL) or 0xFF000000L
+                calendars.add(
+                    DeviceCalendarInfo(
+                        calendarId = id,
+                        accountName = accName,
+                        accountType = accType,
+                        displayName = dispName,
+                        colorHex = argbLong,
+                        isEnabled = id !in disabledIds
+                    )
+                )
+            }
+        }
+        calendars
+    }.getOrDefault(emptyList())
+
+    fun queryDeviceCalendarEvents(
         context: Context,
         fromDate: LocalDate,
-        days: Long = 30
+        days: Long = 60,
+        disabledCalendarIds: Set<Long> = emptySet()
     ): List<CalendarEvent> = runCatching {
         if (!hasCalendarPermissions(context)) return emptyList()
         val zone = ZoneId.systemDefault()
@@ -1050,7 +1123,10 @@ object AndroidSystemCalendarSyncBridge {
             CalendarContract.Events.DTEND,
             CalendarContract.Events.ALL_DAY,
             CalendarContract.Events.EVENT_LOCATION,
-            CalendarContract.Events.ACCOUNT_NAME
+            CalendarContract.Events.ACCOUNT_NAME,
+            CalendarContract.Events.ACCOUNT_TYPE,
+            CalendarContract.Events.CALENDAR_ID,
+            CalendarContract.Events.CALENDAR_DISPLAY_NAME
         )
         val selection = "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ? AND ${CalendarContract.Events.DELETED} = 0"
         val selectionArgs = arrayOf(startMillis.toString(), endMillis.toString())
@@ -1070,12 +1146,18 @@ object AndroidSystemCalendarSyncBridge {
                 val dtEnd = cursor.getLong(4).takeIf { it > dtStart } ?: (dtStart + 3_600_000L)
                 val allDay = cursor.getInt(5) == 1
                 val location = cursor.getString(6).orEmpty()
-                val accountName = cursor.getString(7).orEmpty().ifBlank { "Android CalendarContract" }
+                val accountName = cursor.getString(7).orEmpty().ifBlank { "Device Calendar" }
+                val accountType = cursor.getString(8).orEmpty()
+                val calendarId = if (!cursor.isNull(9)) cursor.getLong(9) else 0L
+                val calendarName = cursor.getString(10).orEmpty()
+                if (calendarId in disabledCalendarIds) continue
+
+                val (platform, eventColor) = resolvePlatformAndColor(accountName, accountType, calendarName)
                 val startZdt = Instant.ofEpochMilli(dtStart).atZone(zone)
                 val endZdt = Instant.ofEpochMilli(dtEnd).atZone(zone)
                 events.add(
                     CalendarEvent(
-                        id = "android-gcal-$id",
+                        id = "android-cal-$calendarId-$id",
                         title = title,
                         description = desc,
                         date = startZdt.toLocalDate(),
@@ -1083,16 +1165,22 @@ object AndroidSystemCalendarSyncBridge {
                         endTime = if (allDay) LocalTime.of(23, 59) else endZdt.toLocalTime().withSecond(0).withNano(0),
                         isAllDay = allDay,
                         location = location,
-                        platform = IntegrationPlatform.GOOGLE_CALENDAR,
-                        color = EventColor.GOOGLE_BLUE,
-                        socialHandle = accountName,
-                        tags = listOf("#google", "#device-sync")
+                        platform = platform,
+                        color = eventColor,
+                        socialHandle = calendarName.ifBlank { accountName },
+                        tags = listOf("#device-sync")
                     )
                 )
             }
         }
         events
     }.getOrDefault(emptyList())
+
+    fun queryDeviceGoogleCalendarEvents(
+        context: Context,
+        fromDate: LocalDate,
+        days: Long = 30
+    ): List<CalendarEvent> = queryDeviceCalendarEvents(context, fromDate, days)
 
     fun pushEventToDeviceCalendarIfPermitted(context: Context, event: CalendarEvent): Boolean = runCatching {
         if (context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {

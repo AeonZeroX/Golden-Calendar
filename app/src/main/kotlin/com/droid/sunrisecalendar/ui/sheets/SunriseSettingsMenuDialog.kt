@@ -103,6 +103,9 @@ import com.droid.sunrisecalendar.model.TimeZoneSyncOption
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WeatherLocationPreset
+import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
+import com.droid.sunrisecalendar.model.WidgetThemeStyle
+import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.onboarding.QrCodeCanvasView
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
@@ -124,6 +127,11 @@ fun SunriseSettingsMenuDialog(
     passkeyCredentials: List<PasskeyCredential> = emptyList(),
     icalImportSummary: ICalImportSummary = ICalImportSummary(),
     currentWeather: DailyWeather? = null,
+    widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
+    onSelectWidgetViewMode: (WidgetViewMode) -> Unit = {},
+    onSelectWidgetTheme: (WidgetThemeStyle) -> Unit = {},
+    onSelectDefaultReminderMinutes: (Int) -> Unit = {},
+    onSelectDefaultEventDurationMinutes: (Int) -> Unit = {},
     onSelectFontFamily: (AppFontFamily) -> Unit,
     onSelectThemeAccent: (AppThemeAccent) -> Unit,
     onSelectUiScale: (UiScalePreset) -> Unit,
@@ -438,6 +446,67 @@ fun SunriseSettingsMenuDialog(
                                         checked = appCustomization.startWeekOnMonday,
                                         onCheckedChange = { onToggleStartWeekOnMonday() }
                                     )
+                                }
+
+                                HorizontalDivider(color = SunriseDivider)
+
+                                Text(
+                                    text = "Default Event Reminder (${if (appCustomization.defaultReminderMinutes == 0) "At start" else "${appCustomization.defaultReminderMinutes} min before"})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextSecondary
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(0 to "At start", 10 to "10 min", 15 to "15 min", 30 to "30 min", 60 to "1 hr").forEach { (mins, label) ->
+                                        FilterChip(
+                                            selected = appCustomization.defaultReminderMinutes == mins,
+                                            onClick = { onSelectDefaultReminderMinutes(mins) },
+                                            label = { Text(label, fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Default Event Duration (${appCustomization.defaultEventDurationMinutes} min)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextSecondary
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(15, 30, 45, 60, 90).forEach { mins ->
+                                        FilterChip(
+                                            selected = appCustomization.defaultEventDurationMinutes == mins,
+                                            onClick = { onSelectDefaultEventDurationMinutes(mins) },
+                                            label = { Text("$mins min", fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = SunriseDivider)
+
+                                Text(
+                                    text = "Home Screen Widget View & Theme",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextSecondary
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    WidgetViewMode.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = widgetCustomization.widgetViewMode == mode,
+                                            onClick = { onSelectWidgetViewMode(mode) },
+                                            label = { Text(mode.label, fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    WidgetThemeStyle.entries.forEach { style ->
+                                        FilterChip(
+                                            selected = widgetCustomization.themeStyle == style,
+                                            onClick = { onSelectWidgetTheme(style) },
+                                            label = { Text(style.label, fontSize = 10.sp) }
+                                        )
+                                    }
                                 }
                             }
                         }

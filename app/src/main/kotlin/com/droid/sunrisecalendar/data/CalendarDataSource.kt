@@ -5,6 +5,7 @@ import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarAclEntry
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleContactItem
@@ -89,6 +90,10 @@ interface CalendarDataSource {
     }
     fun loadNotifiedEventKeys(): Set<String> = emptySet()
     fun saveNotifiedEventKeys(keys: Set<String>) {}
+    fun loadDisabledDeviceCalendarIds(): Set<Long> = emptySet()
+    fun saveDisabledDeviceCalendarIds(ids: Set<Long>) {}
+    fun loadDiscoveredDeviceCalendars(): List<DeviceCalendarInfo> = emptyList()
+    fun saveDiscoveredDeviceCalendars(calendars: List<DeviceCalendarInfo>) {}
     fun resetToFreshInstallation() {}
 }
 
@@ -892,6 +897,18 @@ class InMemoryCalendarDataSource(
     private val googleSyncJournal = mutableListOf<GoogleCalendarSyncJournalEntry>()
     private val aclEntries = mutableListOf<CalendarAclEntry>()
     private var notifiedKeys = emptySet<String>()
+    private var disabledDeviceCalendarIds = emptySet<Long>()
+    private var discoveredDeviceCalendars = emptyList<DeviceCalendarInfo>()
+
+    override fun loadDisabledDeviceCalendarIds(): Set<Long> = disabledDeviceCalendarIds
+    override fun saveDisabledDeviceCalendarIds(ids: Set<Long>) {
+        disabledDeviceCalendarIds = ids
+    }
+    override fun loadDiscoveredDeviceCalendars(): List<DeviceCalendarInfo> =
+        discoveredDeviceCalendars.map { it.copy(isEnabled = it.calendarId !in disabledDeviceCalendarIds) }
+    override fun saveDiscoveredDeviceCalendars(calendars: List<DeviceCalendarInfo>) {
+        discoveredDeviceCalendars = calendars
+    }
 
     override fun loadCalendarAclEntries(calendarId: String): List<CalendarAclEntry> =
         aclEntries.filter { it.calendarId == calendarId }

@@ -1006,6 +1006,7 @@ object SunriseEventNotificationEngine {
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                         .setContentTitle("🌅 Event Starting: ${alert.eventTitle}")
                         .setContentText(alert.toastMessage)
+                        .setContentIntent(SunriseReminderReceiver.buildLaunchSchedulePendingIntent(context))
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true)
                         .build()

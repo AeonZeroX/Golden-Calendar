@@ -13,6 +13,7 @@ import com.droid.sunrisecalendar.model.CalendarAclEntry
 import com.droid.sunrisecalendar.model.CalendarAclRole
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
+import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.EventAvailability
 import com.droid.sunrisecalendar.model.EventVisibility
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
@@ -498,6 +499,8 @@ class SqliteCalendarDataSource(
         val weatherLat = prefs.getString(KEY_APP_WEATHER_LAT, "37.7749")?.toDoubleOrNull() ?: 37.7749
         val weatherLon = prefs.getString(KEY_APP_WEATHER_LON, "-122.4194")?.toDoubleOrNull() ?: -122.4194
         val openWeatherKey = prefs.getString(KEY_APP_OPENWEATHER_KEY, "") ?: ""
+        val defaultReminder = prefs.getInt(KEY_APP_DEFAULT_REMINDER_MINS, 15)
+        val defaultDuration = prefs.getInt(KEY_APP_DEFAULT_DURATION_MINS, 60)
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
@@ -511,7 +514,9 @@ class SqliteCalendarDataSource(
             weatherLocationName = weatherLocation,
             weatherLatitude = weatherLat,
             weatherLongitude = weatherLon,
-            openWeatherApiKey = openWeatherKey
+            openWeatherApiKey = openWeatherKey,
+            defaultReminderMinutes = defaultReminder,
+            defaultEventDurationMinutes = defaultDuration
         )
     }
 
@@ -528,6 +533,8 @@ class SqliteCalendarDataSource(
             .putString(KEY_APP_WEATHER_LAT, config.weatherLatitude.toString())
             .putString(KEY_APP_WEATHER_LON, config.weatherLongitude.toString())
             .putString(KEY_APP_OPENWEATHER_KEY, config.openWeatherApiKey)
+            .putInt(KEY_APP_DEFAULT_REMINDER_MINS, config.defaultReminderMinutes)
+            .putInt(KEY_APP_DEFAULT_DURATION_MINS, config.defaultEventDurationMinutes)
             .commit()
     }
 
@@ -1042,6 +1049,57 @@ class SqliteCalendarDataSource(
         prefs.edit().putStringSet(KEY_NOTIFIED_KEYS, keys.toList().takeLast(300).toSet()).commit()
     }
 
+    override fun loadDisabledDeviceCalendarIds(): Set<Long> {
+        val csv = prefs.getString(KEY_DISABLED_DEVICE_CAL_IDS, "") ?: ""
+        return csv.split(",").mapNotNull { it.trim().toLongOrNull() }.toSet()
+    }
+
+    override fun saveDisabledDeviceCalendarIds(ids: Set<Long>) {
+        prefs.edit().putString(KEY_DISABLED_DEVICE_CAL_IDS, ids.sorted().joinToString(",")).commit()
+    }
+
+    override fun loadDiscoveredDeviceCalendars(): List<DeviceCalendarInfo> {
+        val raw = prefs.getString(KEY_DISCOVERED_DEVICE_CALS_JSON, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        val disabled = loadDisabledDeviceCalendarIds()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<DeviceCalendarInfo>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val calId = obj.optLong("id", -1L)
+                if (calId < 0L) continue
+                list.add(
+                    DeviceCalendarInfo(
+                        calendarId = calId,
+                        accountName = obj.optString("account_name", ""),
+                        accountType = obj.optString("account_type", ""),
+                        displayName = obj.optString("display_name", "Calendar"),
+                        colorHex = obj.optLong("color_hex", 0xFF4285F4),
+                        isEnabled = calId !in disabled
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    override fun saveDiscoveredDeviceCalendars(calendars: List<DeviceCalendarInfo>) {
+        val arr = JSONArray()
+        calendars.forEach { c ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.calendarId)
+                    put("account_name", c.accountName)
+                    put("account_type", c.accountType)
+                    put("display_name", c.displayName)
+                    put("color_hex", c.colorHex)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_DISCOVERED_DEVICE_CALS_JSON, arr.toString()).commit()
+    }
+
     override fun loadGoogleSyncSummary(): GoogleSyncSummary {
         val email = prefs.getString(KEY_GOOGLE_SYNC_EMAIL, "ivy.chen@gmail.com") ?: "ivy.chen@gmail.com"
         val loggedIn = prefs.getBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, false)
@@ -1493,6 +1551,10 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_WEATHER_LAT = "app_weather_lat"
         private const val KEY_APP_WEATHER_LON = "app_weather_lon"
         private const val KEY_APP_OPENWEATHER_KEY = "app_openweather_key"
+        private const val KEY_APP_DEFAULT_REMINDER_MINS = "app_default_reminder_mins"
+        private const val KEY_APP_DEFAULT_DURATION_MINS = "app_default_duration_mins"
+        private const val KEY_DISABLED_DEVICE_CAL_IDS = "disabled_device_cal_ids"
+        private const val KEY_DISCOVERED_DEVICE_CALS_JSON = "discovered_device_cals_json"
         private const val KEY_MSFT_SYNC_EMAIL = "msft_sync_email"
         private const val KEY_MSFT_SYNC_LOGGED_IN = "msft_sync_logged_in"
         private const val KEY_MSFT_SYNC_TIMESTAMP = "msft_sync_timestamp"

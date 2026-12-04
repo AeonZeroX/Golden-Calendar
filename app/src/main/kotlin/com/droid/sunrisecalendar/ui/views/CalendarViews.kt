@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +76,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -448,10 +450,12 @@ fun SunriseDayView(
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
-    onCreateEventOnDate: (LocalDate) -> Unit
+    onCreateEventOnDate: (LocalDate) -> Unit,
+    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onCreateEventOnDate(d) }
 ) {
     val allDayEvents = events.filter { it.isAllDay }
     val timedEvents = events.filter { !it.isAllDay }
+    val currentHour = remember { LocalTime.now().hour }
     val scrollState = rememberScrollState()
     val fullDateFormatter = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)
 
@@ -560,7 +564,8 @@ fun SunriseDayView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onCreateEventOnDate(selectedDate) }
+                        .clickable { onCreateEventAtTime(selectedDate, LocalTime.of(hour, 0)) }
+                        .testTag("day_slot_hour_$hour")
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.Top
                 ) {
@@ -581,7 +586,7 @@ fun SunriseDayView(
                             .background(Color.White)
                             .padding(6.dp)
                     ) {
-                        if (hour == 10 && selectedDate == today) {
+                        if (hour == currentHour && selectedDate == today) {
                             // Sunrise Signature Red/Coral Current-Time Line
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -683,7 +688,8 @@ fun SunriseWeekView(
     today: LocalDate,
     eventsByDate: Map<LocalDate, List<CalendarEvent>>,
     onSelectDate: (LocalDate) -> Unit,
-    onEventClick: (CalendarEvent) -> Unit
+    onEventClick: (CalendarEvent) -> Unit,
+    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onSelectDate(d) }
 ) {
     val scrollState = rememberScrollState()
     val dayOfWeekFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
@@ -830,7 +836,7 @@ fun SunriseWeekView(
                                 .background(
                                     if (date == selectedDate) Color(0xFFFFFAF7) else Color.White
                                 )
-                                .clickable { onSelectDate(date) }
+                                .clickable { onCreateEventAtTime(date, LocalTime.of(hour, 0)) }
                                 .padding(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {

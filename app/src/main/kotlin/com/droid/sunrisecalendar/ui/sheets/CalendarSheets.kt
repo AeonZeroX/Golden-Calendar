@@ -409,20 +409,28 @@ fun EventEditorDialog(
     onDismiss: () -> Unit,
     onSave: (CalendarEvent) -> Unit,
     initialEntryType: CreationEntryType = CreationEntryType.EVENT,
+    initialStartTime: LocalTime? = null,
+    defaultDurationMinutes: Int = 60,
+    defaultReminderMinutes: Int = 15,
     knownTags: List<String> = emptyList()
 ) {
+    val computedStart = editingEvent?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
+    val computedEnd = editingEvent?.endTime ?: run {
+        val candidate = computedStart.plusMinutes(defaultDurationMinutes.toLong())
+        if (candidate.isBefore(computedStart)) LocalTime.of(23, 59) else candidate
+    }
     var entryType by remember { mutableStateOf(editingEvent?.entryType ?: initialEntryType) }
     var title by remember { mutableStateOf(editingEvent?.title ?: "") }
     var description by remember { mutableStateOf(editingEvent?.description ?: "") }
     var dateIso by remember { mutableStateOf((editingEvent?.date ?: initialDate).toString()) }
-    var startText by remember { mutableStateOf((editingEvent?.startTime ?: LocalTime.of(10, 0)).toString()) }
-    var endText by remember { mutableStateOf((editingEvent?.endTime ?: LocalTime.of(11, 0)).toString()) }
+    var startText by remember { mutableStateOf(computedStart.toString()) }
+    var endText by remember { mutableStateOf(computedEnd.toString()) }
     var isAllDay by remember { mutableStateOf(editingEvent?.isAllDay ?: false) }
     var location by remember { mutableStateOf(editingEvent?.location ?: "") }
     var guestsText by remember { mutableStateOf(editingEvent?.attendees?.joinToString(", ") ?: "") }
     var meetingUrl by remember { mutableStateOf(editingEvent?.meetingUrl ?: "") }
     var socialHandle by remember { mutableStateOf(editingEvent?.socialHandle ?: "") }
-    var reminderMinutes by remember { mutableStateOf(editingEvent?.reminderMinutes ?: 10) }
+    var reminderMinutes by remember { mutableStateOf(editingEvent?.reminderMinutes ?: defaultReminderMinutes) }
     var selectedPlatform by remember {
         mutableStateOf(editingEvent?.platform ?: if (initialEntryType == CreationEntryType.TASK) IntegrationPlatform.TASKS else IntegrationPlatform.GOOGLE_CALENDAR)
     }
