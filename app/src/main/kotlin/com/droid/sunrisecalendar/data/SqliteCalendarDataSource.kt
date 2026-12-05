@@ -47,7 +47,8 @@ import org.json.JSONObject
 
 class SqliteCalendarDataSource(
     context: Context,
-    private val anchorDate: LocalDate = LocalDate.now()
+    private val anchorDate: LocalDate = LocalDate.now(),
+    private val seedSampleEvents: Boolean = false
 ) : SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION),
     CalendarDataSource {
 
@@ -58,6 +59,9 @@ class SqliteCalendarDataSource(
 
     init {
         ensureFreshInstallationState()
+        if (!seedSampleEvents) {
+            purgeLegacyDemoDataOnce()
+        }
     }
 
     private fun resolvePackageInstallTimestamp(): Long =
@@ -76,9 +80,69 @@ class SqliteCalendarDataSource(
         }
     }
 
+    private fun purgeLegacyDemoDataOnce() {
+        if (prefs.getBoolean(KEY_CLEAN_SLATE_V22, false)) return
+        val hasAnyRealOAuthToken = SsoProvider.entries.any { loadOAuthAccessToken(it).isNotBlank() }
+
+        runCatching {
+            val db = writableDatabase
+            val idPlaceholders = SunriseSeedData.LEGACY_DEMO_EVENT_IDS.joinToString(",") { "'$it'" }
+            db.execSQL("DELETE FROM $TABLE_EVENTS WHERE id IN ($idPlaceholders)")
+            SunriseSeedData.LEGACY_DEMO_EVENT_PREFIXES.forEach { prefix ->
+                db.delete(TABLE_EVENTS, "id LIKE ?", arrayOf("$prefix%"))
+            }
+            db.execSQL(
+                "DELETE FROM $TABLE_EVENTS WHERE LOWER(social_handle) LIKE '%ivy.%' OR LOWER(attendees_csv) LIKE '%ivy chen%' OR LOWER(social_handle) LIKE '%@ivy.designs%'"
+            )
+            if (!hasAnyRealOAuthToken) {
+                db.execSQL("DELETE FROM $TABLE_SOCIAL_SESSIONS")
+                db.execSQL("DELETE FROM $TABLE_GOOGLE_SYNC_JOURNAL")
+                db.execSQL("DELETE FROM $TABLE_PLATFORMS")
+                SunriseSeedData.freshPlatformAccounts().forEach { account ->
+                    db.insert(TABLE_PLATFORMS, null, account.toContentValues())
+                }
+            }
+        }
+
+        runCatching {
+            val fallbackEvents = loadEventsFromPrefsFallback().filterNot { ev ->
+                ev.id in SunriseSeedData.LEGACY_DEMO_EVENT_IDS ||
+                    SunriseSeedData.LEGACY_DEMO_EVENT_PREFIXES.any { p -> ev.id.startsWith(p) } ||
+                    ev.socialHandle.contains("ivy.", ignoreCase = true) ||
+                    ev.socialHandle.contains("@ivy.designs", ignoreCase = true) ||
+                    ev.attendees.any { it.contains("Ivy Chen", ignoreCase = true) }
+            }
+            saveEventsToPrefsFallback(fallbackEvents)
+        }
+
+        val editor = prefs.edit().putBoolean(KEY_CLEAN_SLATE_V22, true)
+        if (!hasAnyRealOAuthToken) {
+            editor
+                .remove(KEY_PROFILE_USERNAME)
+                .remove(KEY_PROFILE_DISPLAY_NAME)
+                .remove(KEY_PROFILE_EMAIL)
+                .putBoolean(KEY_PROFILE_LOGGED_IN, false)
+                .remove(KEY_PROFILE_SSO_CSV)
+                .remove(KEY_GOOGLE_SYNC_EMAIL)
+                .putBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, false)
+                .remove(KEY_GOOGLE_SYNC_TIMESTAMP)
+                .remove(KEY_MSFT_SYNC_EMAIL)
+                .putBoolean(KEY_MSFT_SYNC_LOGGED_IN, false)
+                .remove(KEY_MSFT_SYNC_TIMESTAMP)
+                .remove("social_auth_sessions_json")
+                .putBoolean(KEY_ONBOARDING_COMPLETED, false)
+            savePlatformsToPrefsFallback(SunriseSeedData.freshPlatformAccounts())
+        }
+        editor.commit()
+    }
+
     override fun resetToFreshInstallation() {
         val currentInstallTime = resolvePackageInstallTimestamp()
-        prefs.edit().clear().putLong(KEY_INSTALL_TIMESTAMP, currentInstallTime).commit()
+        prefs.edit()
+            .clear()
+            .putLong(KEY_INSTALL_TIMESTAMP, currentInstallTime)
+            .putBoolean(KEY_CLEAN_SLATE_V22, true)
+            .commit()
         try {
             val db = writableDatabase
             db.execSQL("DROP TABLE IF EXISTS $TABLE_EVENTS")
@@ -88,8 +152,8 @@ class SqliteCalendarDataSource(
             db.execSQL("DROP TABLE IF EXISTS $TABLE_CALENDAR_ACLS")
             onCreate(db)
         } catch (t: Throwable) {
-            saveEventsToPrefsFallback(SunriseSeedData.initialEvents(anchorDate))
-            savePlatformsToPrefsFallback(SunriseSeedData.defaultPlatformAccounts())
+            saveEventsToPrefsFallback(if (seedSampleEvents) SunriseSeedData.initialEvents(anchorDate) else emptyList())
+            savePlatformsToPrefsFallback(SunriseSeedData.freshPlatformAccounts())
         }
     }
 
@@ -154,11 +218,14 @@ class SqliteCalendarDataSource(
         createV4BackendTablesAndIndexes(db)
         createV5BackendTablesAndIndexes(db)
 
-        SunriseSeedData.defaultPlatformAccounts().forEach { account ->
+        val initialAccounts = if (seedSampleEvents) SunriseSeedData.defaultPlatformAccounts() else SunriseSeedData.freshPlatformAccounts()
+        initialAccounts.forEach { account ->
             db.insert(TABLE_PLATFORMS, null, account.toContentValues())
         }
-        SunriseSeedData.initialEvents(anchorDate).forEach { event ->
-            db.insert(TABLE_EVENTS, null, event.toContentValues())
+        if (seedSampleEvents) {
+            SunriseSeedData.initialEvents(anchorDate).forEach { event ->
+                db.insert(TABLE_EVENTS, null, event.toContentValues())
+            }
         }
     }
 
@@ -406,9 +473,9 @@ class SqliteCalendarDataSource(
     }
 
     override fun loadUserProfile(): SunriseUserProfile {
-        val username = prefs.getString(KEY_PROFILE_USERNAME, "ivy.sunrise") ?: "ivy.sunrise"
-        val displayName = prefs.getString(KEY_PROFILE_DISPLAY_NAME, "Ivy Chen") ?: "Ivy Chen"
-        val email = prefs.getString(KEY_PROFILE_EMAIL, "ivy.chen@sunrise.app") ?: "ivy.chen@sunrise.app"
+        val username = prefs.getString(KEY_PROFILE_USERNAME, "") ?: ""
+        val displayName = prefs.getString(KEY_PROFILE_DISPLAY_NAME, "") ?: ""
+        val email = prefs.getString(KEY_PROFILE_EMAIL, "") ?: ""
         val loggedIn = prefs.getBoolean(KEY_PROFILE_LOGGED_IN, false)
         val authRaw = prefs.getString(KEY_PROFILE_AUTH_METHOD, AuthMethod.USERNAME_PASSWORD.name)
         val authMethod = runCatching { AuthMethod.valueOf(authRaw ?: AuthMethod.USERNAME_PASSWORD.name) }
@@ -539,12 +606,14 @@ class SqliteCalendarDataSource(
     }
 
     override fun loadMicrosoftSyncSummary(): MicrosoftSyncSummary {
-        val email = prefs.getString(KEY_MSFT_SYNC_EMAIL, "ivy.chen@outlook.com") ?: "ivy.chen@outlook.com"
+        val email = prefs.getString(KEY_MSFT_SYNC_EMAIL, "") ?: ""
         val loggedIn = prefs.getBoolean(KEY_MSFT_SYNC_LOGGED_IN, false)
-        val lastTimestamp = prefs.getString(KEY_MSFT_SYNC_TIMESTAMP, "Ready to sync with Microsoft Outlook & 365")
-            ?: "Ready to sync with Microsoft Outlook & 365"
+        val lastTimestamp = prefs.getString(KEY_MSFT_SYNC_TIMESTAMP, "Not signed in · Connect Microsoft 365 to sync Outlook & To Do")
+            ?: "Not signed in · Connect Microsoft 365 to sync Outlook & To Do"
         val outlookCount = prefs.getInt(KEY_MSFT_SYNC_EVENTS_COUNT, 0)
         val teamsCount = prefs.getInt(KEY_MSFT_SYNC_TEAMS_COUNT, 0)
+        val todoCount = prefs.getInt(KEY_MSFT_SYNC_TODO_COUNT, 0)
+        val calendarsCsv = prefs.getString(KEY_MSFT_SYNC_CALENDARS_CSV, "") ?: ""
         val oneDriveCsv = prefs.getString(KEY_MSFT_SYNC_ONEDRIVE_CSV, "") ?: ""
         return MicrosoftSyncSummary(
             microsoftAccountEmail = email,
@@ -552,6 +621,8 @@ class SqliteCalendarDataSource(
             lastSyncedTimestamp = lastTimestamp,
             syncedOutlookEventsCount = outlookCount,
             syncedTeamsMeetingsCount = teamsCount,
+            syncedToDoTasksCount = todoCount,
+            syncedCalendars = if (calendarsCsv.isBlank()) emptyList() else calendarsCsv.split("|"),
             syncedOneDriveFiles = if (oneDriveCsv.isBlank()) emptyList() else oneDriveCsv.split("|")
         )
     }
@@ -563,6 +634,8 @@ class SqliteCalendarDataSource(
             .putString(KEY_MSFT_SYNC_TIMESTAMP, summary.lastSyncedTimestamp)
             .putInt(KEY_MSFT_SYNC_EVENTS_COUNT, summary.syncedOutlookEventsCount)
             .putInt(KEY_MSFT_SYNC_TEAMS_COUNT, summary.syncedTeamsMeetingsCount)
+            .putInt(KEY_MSFT_SYNC_TODO_COUNT, summary.syncedToDoTasksCount)
+            .putString(KEY_MSFT_SYNC_CALENDARS_CSV, summary.syncedCalendars.joinToString("|"))
             .putString(KEY_MSFT_SYNC_ONEDRIVE_CSV, summary.syncedOneDriveFiles.joinToString("|"))
             .commit()
     }
@@ -573,8 +646,8 @@ class SqliteCalendarDataSource(
         val secret = prefs.getString(KEY_2FA_SECRET, "JBSWY3DPEHPK3PXP") ?: "JBSWY3DPEHPK3PXP"
         val uri = prefs.getString(
             KEY_2FA_URI,
-            "otpauth://totp/SunriseRemix:ivy.sunrise?secret=$secret&issuer=SunriseRemix"
-        ) ?: "otpauth://totp/SunriseRemix:ivy.sunrise?secret=$secret&issuer=SunriseRemix"
+            "otpauth://totp/SunriseRemix:account?secret=$secret&issuer=SunriseRemix"
+        ) ?: "otpauth://totp/SunriseRemix:account?secret=$secret&issuer=SunriseRemix"
         val expectedCode = prefs.getString(KEY_2FA_EXPECTED_CODE, "482910") ?: "482910"
         val lastVerifiedAt = prefs.getString(KEY_2FA_LAST_VERIFIED, "Not verified yet") ?: "Not verified yet"
         return TwoFactorAuthState(
@@ -640,7 +713,8 @@ class SqliteCalendarDataSource(
         return ICalImportSummary(
             lastImportedFileName = lastFile,
             importedEventsCount = importedCount,
-            lastExportedFilePath = lastExport
+            lastExportedFilePath = lastExport,
+            subscribedIcalUrls = loadSubscribedIcsUrls()
         )
     }
 
@@ -683,6 +757,31 @@ class SqliteCalendarDataSource(
 
     override fun saveOAuthAccessToken(provider: SsoProvider, token: String) {
         prefs.edit().putString("oauth_token_${provider.name}", token).commit()
+    }
+
+    override fun loadOAuthRefreshToken(provider: SsoProvider): String =
+        prefs.getString("oauth_refresh_token_${provider.name}", "") ?: ""
+
+    override fun saveOAuthRefreshToken(provider: SsoProvider, refreshToken: String) {
+        prefs.edit().putString("oauth_refresh_token_${provider.name}", refreshToken).commit()
+    }
+
+    override fun loadCustomOAuthClientId(provider: SsoProvider): String =
+        prefs.getString("custom_oauth_client_id_${provider.name}", "") ?: ""
+
+    override fun saveCustomOAuthClientId(provider: SsoProvider, clientId: String) {
+        prefs.edit().putString("custom_oauth_client_id_${provider.name}", clientId.trim()).commit()
+    }
+
+    override fun loadSubscribedIcsUrls(): List<String> {
+        val raw = prefs.getString(KEY_SUBSCRIBED_ICS_URLS, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+
+    override fun saveSubscribedIcsUrls(urls: List<String>) {
+        val clean = urls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        prefs.edit().putString(KEY_SUBSCRIBED_ICS_URLS, clean.joinToString("\n")).commit()
     }
 
     override fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> {
@@ -762,7 +861,10 @@ class SqliteCalendarDataSource(
     }
 
     override fun removeSocialAuthSession(provider: SsoProvider) {
-        prefs.edit().remove("oauth_token_${provider.name}").commit()
+        prefs.edit()
+            .remove("oauth_token_${provider.name}")
+            .remove("oauth_refresh_token_${provider.name}")
+            .commit()
         val remaining = loadSocialAuthSessionsFromPrefsFallback().filterNot { it.provider == provider }
         saveSocialAuthSessionsToPrefsFallback(remaining)
         try {
@@ -1101,10 +1203,10 @@ class SqliteCalendarDataSource(
     }
 
     override fun loadGoogleSyncSummary(): GoogleSyncSummary {
-        val email = prefs.getString(KEY_GOOGLE_SYNC_EMAIL, "ivy.chen@gmail.com") ?: "ivy.chen@gmail.com"
+        val email = prefs.getString(KEY_GOOGLE_SYNC_EMAIL, "") ?: ""
         val loggedIn = prefs.getBoolean(KEY_GOOGLE_SYNC_LOGGED_IN, false)
-        val lastTimestamp = prefs.getString(KEY_GOOGLE_SYNC_TIMESTAMP, "Ready to sync with Google Account")
-            ?: "Ready to sync with Google Account"
+        val lastTimestamp = prefs.getString(KEY_GOOGLE_SYNC_TIMESTAMP, "Not signed in · Connect your Google account to sync")
+            ?: "Not signed in · Connect your Google account to sync"
         val scopesCsv = prefs.getString(KEY_GOOGLE_SYNC_SCOPES_CSV, null)
         val scopes = if (scopesCsv == null) {
             GoogleSyncScope.entries.toSet()
@@ -1115,12 +1217,12 @@ class SqliteCalendarDataSource(
         }
         val tasksCount = prefs.getInt(KEY_GOOGLE_SYNC_TASKS_COUNT, 0)
         val eventsCount = prefs.getInt(KEY_GOOGLE_SYNC_EVENTS_COUNT, 0)
-        val contacts = if (loggedIn && GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
+        val contacts = if (seedSampleEvents && loggedIn && GoogleSyncScope.GOOGLE_CONTACTS in scopes) {
             SunriseSeedData.syncedGoogleContacts(email)
         } else {
             emptyList()
         }
-        val driveFiles = if (loggedIn && GoogleSyncScope.GOOGLE_DRIVE in scopes) {
+        val driveFiles = if (seedSampleEvents && loggedIn && GoogleSyncScope.GOOGLE_DRIVE in scopes) {
             SunriseSeedData.syncedGoogleDriveAttachments(email)
         } else {
             emptyList()
@@ -1275,7 +1377,7 @@ class SqliteCalendarDataSource(
     private fun loadEventsFromPrefsFallback(): List<CalendarEvent> {
         val raw = prefs.getString(KEY_EVENTS_JSON, null)
         if (raw.isNullOrBlank()) {
-            val seeded = SunriseSeedData.initialEvents(anchorDate)
+            val seeded = if (seedSampleEvents) SunriseSeedData.initialEvents(anchorDate) else emptyList()
             saveEventsToPrefsFallback(seeded)
             return seeded
         }
@@ -1387,7 +1489,7 @@ class SqliteCalendarDataSource(
     private fun loadPlatformsFromPrefsFallback(): List<PlatformAccount> {
         val raw = prefs.getString(KEY_PLATFORMS_JSON, null)
         if (raw.isNullOrBlank()) {
-            val seeded = SunriseSeedData.defaultPlatformAccounts()
+            val seeded = if (seedSampleEvents) SunriseSeedData.defaultPlatformAccounts() else SunriseSeedData.freshPlatformAccounts()
             savePlatformsToPrefsFallback(seeded)
             return seeded
         }
@@ -1560,7 +1662,11 @@ class SqliteCalendarDataSource(
         private const val KEY_MSFT_SYNC_TIMESTAMP = "msft_sync_timestamp"
         private const val KEY_MSFT_SYNC_EVENTS_COUNT = "msft_sync_events_count"
         private const val KEY_MSFT_SYNC_TEAMS_COUNT = "msft_sync_teams_count"
+        private const val KEY_MSFT_SYNC_TODO_COUNT = "msft_sync_todo_count"
+        private const val KEY_MSFT_SYNC_CALENDARS_CSV = "msft_sync_calendars_csv"
         private const val KEY_MSFT_SYNC_ONEDRIVE_CSV = "msft_sync_onedrive_csv"
+        private const val KEY_SUBSCRIBED_ICS_URLS = "subscribed_ics_urls_list"
+        private const val KEY_CLEAN_SLATE_V22 = "clean_slate_v22_applied"
         private const val KEY_2FA_ENABLED = "two_factor_enabled"
         private const val KEY_2FA_VERIFIED = "two_factor_verified"
         private const val KEY_2FA_SECRET = "two_factor_secret"

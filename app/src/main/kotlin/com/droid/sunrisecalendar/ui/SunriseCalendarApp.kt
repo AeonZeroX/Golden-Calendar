@@ -142,6 +142,8 @@ fun SunriseCalendarApp(
     viewModel: CalendarViewModel,
     onRefreshSystemWidget: () -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
+    onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onSyncPostgresNow: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -178,6 +180,7 @@ fun SunriseCalendarApp(
                     appCustomization = state.appCustomization,
                     twoFactorAuthState = state.twoFactorAuthState,
                     deviceCalendars = state.deviceCalendars,
+                    socialAuthSessions = state.socialAuthSessions,
                     onSelectStep = { viewModel.setOnboardingStep(it) },
                     onNextStep = { viewModel.nextOnboardingStep() },
                     onPreviousStep = { viewModel.previousOnboardingStep() },
@@ -235,7 +238,12 @@ fun SunriseCalendarApp(
                 SsoSignOnDialog(
                     provider = ssoProvider,
                     activeSession = activeSession,
-                    onDismiss = { viewModel.openSsoPrompt(null) },
+                    savedClientId = state.customOAuthClientIds[ssoProvider].orEmpty(),
+                    deviceCodeChallenge = state.microsoftDeviceCodeChallenge,
+                    onDismiss = {
+                        viewModel.setMicrosoftDeviceCodeChallenge(null)
+                        viewModel.openSsoPrompt(null)
+                    },
                     onConfirmSso = { provider, handle ->
                         viewModel.authenticateSocialMediaAccount(provider, handle)
                         onRefreshSystemWidget()
@@ -248,6 +256,11 @@ fun SunriseCalendarApp(
                         viewModel.disconnectSocialMediaAccount(provider)
                         onRefreshSystemWidget()
                     },
+                    onSaveCustomClientId = { provider, cid ->
+                        viewModel.saveCustomOAuthClientId(provider, cid)
+                    },
+                    onStartMicrosoftDeviceCodeFlow = onStartMicrosoftDeviceCodeFlow,
+                    onSubscribeLiveIcsUrl = onSubscribeLiveIcsUrl,
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
                 )
             }
@@ -457,6 +470,13 @@ fun SunriseCalendarApp(
                         onRefreshSystemWidget()
                     },
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin,
+                    onStartMicrosoftDeviceCodeFlow = onStartMicrosoftDeviceCodeFlow,
+                    onSubscribeLiveIcsUrl = onSubscribeLiveIcsUrl,
+                    subscribedIcsUrls = state.subscribedIcsUrls,
+                    onRemoveSubscribedIcsUrl = { url ->
+                        viewModel.removeSubscribedIcsUrl(url)
+                        onRefreshSystemWidget()
+                    },
                     onTestStartingEventToast = {
                         val targetEvent = state.eventsForSelectedDate.firstOrNull()
                             ?: state.visibleEvents.firstOrNull()

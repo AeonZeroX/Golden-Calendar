@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge
 import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppThemeAccent
@@ -334,6 +335,7 @@ fun SunriseOnboardingScreen(
     appCustomization: AppCustomizationConfig,
     twoFactorAuthState: TwoFactorAuthState = TwoFactorAuthState(),
     deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
+    socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     onSelectStep: (OnboardingStep) -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
@@ -549,6 +551,7 @@ fun SunriseOnboardingScreen(
             when (currentStep) {
                 OnboardingStep.ACCOUNT_LOGIN -> OnboardingWelcomeAndAccountsPage(
                     userProfile = userProfile,
+                    socialAuthSessions = socialAuthSessions,
                     hasCalendarPermission = hasCalendarPermission,
                     deviceCalendarsCount = deviceCalendars.size,
                     onRequestOrSyncDeviceCalendars = requestOrSyncDeviceCalendars,
@@ -642,6 +645,7 @@ fun SunriseOnboardingScreen(
 @Composable
 private fun OnboardingWelcomeAndAccountsPage(
     userProfile: SunriseUserProfile,
+    socialAuthSessions: List<SocialAuthSessionRecord>,
     hasCalendarPermission: Boolean,
     deviceCalendarsCount: Int,
     onRequestOrSyncDeviceCalendars: () -> Unit,
@@ -760,10 +764,12 @@ private fun OnboardingWelcomeAndAccountsPage(
 
                     SsoProvider.entries.forEach { provider ->
                         val brandColor = Color(provider.brandColorHex)
-                        val isConnected = provider in userProfile.connectedSsoProviders
+                        val session = socialAuthSessions.firstOrNull { it.provider == provider && it.isConnected }
+                        val isConnected = session != null || provider in userProfile.connectedSsoProviders
+                        val connectedAccount = session?.accountHandle.orEmpty()
                         val subtitle = when (provider) {
                             SsoProvider.GOOGLE -> "Google Calendar & Google Tasks"
-                            SsoProvider.MICROSOFT -> "Outlook 365 Calendar & Teams"
+                            SsoProvider.MICROSOFT -> "Microsoft 365 Outlook, Teams & To Do"
                             SsoProvider.FACEBOOK -> "Facebook Events API"
                             SsoProvider.THREADS -> "Instagram & Threads creator events"
                         }
@@ -810,7 +816,13 @@ private fun OnboardingWelcomeAndAccountsPage(
                                             color = SunriseTextPrimary
                                         )
                                         Text(
-                                            text = if (isConnected) "Connected · ${provider.defaultAccountHandle}" else subtitle,
+                                            text = if (isConnected && connectedAccount.isNotBlank()) {
+                                                "Connected · $connectedAccount"
+                                            } else if (isConnected) {
+                                                "Connected"
+                                            } else {
+                                                subtitle
+                                            },
                                             fontSize = 11.sp,
                                             color = if (isConnected) Color(0xFF00897B) else SunriseTextSecondary
                                         )
@@ -1226,27 +1238,38 @@ private fun OnboardingChooseCalendarsPage(
 fun SsoSignOnDialog(
     provider: SsoProvider,
     activeSession: SocialAuthSessionRecord? = null,
+    savedClientId: String = "",
+    deviceCodeChallenge: MicrosoftDeviceCodeChallenge? = null,
     onDismiss: () -> Unit,
     onConfirmSso: (SsoProvider, String) -> Unit,
     onConfirmPasskeySso: (SsoProvider, String) -> Unit = { p, h -> onConfirmSso(p, h) },
     onDisconnectSso: (SsoProvider) -> Unit = {},
+    onSaveCustomClientId: (SsoProvider, String) -> Unit = { _, _ -> },
+    onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
+    onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
 ) {
     var ssoHandle by remember(provider, activeSession) {
-        mutableStateOf(activeSession?.accountHandle ?: provider.defaultAccountHandle)
+        mutableStateOf(activeSession?.accountHandle.orEmpty())
+    }
+    var clientIdInput by remember(provider, savedClientId) {
+        mutableStateOf(savedClientId)
+    }
+    var liveIcsUrlInput by remember(provider) {
+        mutableStateOf("")
     }
     val brandColor = Color(provider.brandColorHex)
     val apiEndpointName = when (provider) {
-        SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Credential Manager)"
-        SsoProvider.MICROSOFT -> "Microsoft 365 Entra ID (login.microsoftonline.com)"
+        SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Calendar v3)"
+        SsoProvider.MICROSOFT -> "Microsoft 365 Entra ID (Graph Calendar, Teams & To Do)"
         SsoProvider.FACEBOOK -> "Facebook Events API (graph.facebook.com/v19.0/me/events)"
         SsoProvider.THREADS -> "Instagram & Threads OAuth (threads.net/oauth/authorize)"
     }
-    val quickAccounts = when (provider) {
-        SsoProvider.GOOGLE -> listOf("ivy.chen@gmail.com", "alex.rivera@gmail.com")
-        SsoProvider.MICROSOFT -> listOf("ivy.chen@outlook.com", "alex.rivera@outlook.com")
-        SsoProvider.FACEBOOK -> listOf("fb.com/ivy.sunrise", "fb.com/alex.rivera")
-        SsoProvider.THREADS -> listOf("@ivy.designs", "@sunrise.remix", "@alex.creates")
+    val placeholderText = when (provider) {
+        SsoProvider.GOOGLE -> "you@gmail.com or you@workspace.com"
+        SsoProvider.MICROSOFT -> "you@outlook.com or work@company.com"
+        SsoProvider.FACEBOOK -> "your Facebook email or profile"
+        SsoProvider.THREADS -> "@your_handle"
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1257,7 +1280,11 @@ fun SsoSignOnDialog(
                 .fillMaxWidth()
                 .testTag("sso_dialog_${provider.name}")
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1271,7 +1298,7 @@ fun SsoSignOnDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "SINGLE SIGN-ON (SSO) & PASSKEY",
+                                text = "CONNECT ACCOUNT",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White.copy(alpha = 0.85f),
@@ -1331,7 +1358,7 @@ fun SsoSignOnDialog(
                     }
 
                     Text(
-                        text = "Authorize Sunrise Remix via $apiEndpointName and automatically sync ${provider.linkedPlatform.displayName}.",
+                        text = "Sign in via $apiEndpointName to sync ${provider.linkedPlatform.displayName} into Sunrise.",
                         fontSize = 12.sp,
                         color = SunriseTextSecondary,
                         lineHeight = 17.sp
@@ -1340,7 +1367,8 @@ fun SsoSignOnDialog(
                     OutlinedTextField(
                         value = ssoHandle,
                         onValueChange = { ssoHandle = it },
-                        label = { Text("${provider.providerName} Account / Handle") },
+                        label = { Text("Your ${provider.providerName} Email / Handle") },
+                        placeholder = { Text(placeholderText, fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = brandColor) },
                         singleLine = true,
                         modifier = Modifier
@@ -1348,18 +1376,35 @@ fun SsoSignOnDialog(
                             .testTag("sso_handle_input_${provider.name}")
                     )
 
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        quickAccounts.forEach { sample ->
-                            FilterChip(
-                                selected = ssoHandle == sample,
-                                onClick = { ssoHandle = sample },
-                                label = { Text(sample, fontSize = 10.sp) }
+                    OutlinedTextField(
+                        value = clientIdInput,
+                        onValueChange = {
+                            clientIdInput = it
+                            onSaveCustomClientId(provider, it)
+                        },
+                        label = {
+                            Text(
+                                when (provider) {
+                                    SsoProvider.MICROSOFT -> "Microsoft Entra App (Client) ID (for live Graph OAuth)"
+                                    SsoProvider.GOOGLE -> "Google OAuth Client ID (for live Calendar API)"
+                                    else -> "${provider.providerName} OAuth App ID (optional)"
+                                },
+                                fontSize = 11.sp
                             )
-                        }
-                    }
+                        },
+                        placeholder = { Text("Paste Client ID or leave blank for web login / ICS sync", fontSize = 11.sp) },
+                        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = brandColor) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sso_client_id_input_${provider.name}")
+                    )
 
                     Button(
-                        onClick = { onLaunchRealOAuthLogin(provider, ssoHandle) },
+                        onClick = {
+                            onSaveCustomClientId(provider, clientIdInput)
+                            onLaunchRealOAuthLogin(provider, ssoHandle)
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = brandColor),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -1373,10 +1418,107 @@ fun SsoSignOnDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${provider.buttonLabel} (OAuth)",
+                            text = "${provider.buttonLabel} (Browser OAuth)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    if (provider == SsoProvider.MICROSOFT) {
+                        OutlinedButton(
+                            onClick = {
+                                onSaveCustomClientId(SsoProvider.MICROSOFT, clientIdInput)
+                                onStartMicrosoftDeviceCodeFlow(clientIdInput)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("microsoft_device_code_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LaptopChromebook,
+                                contentDescription = null,
+                                tint = brandColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Sign in with Microsoft 365 Device Code (Laptop)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = brandColor
+                            )
+                        }
+
+                        if (deviceCodeChallenge != null && deviceCodeChallenge.isValid) {
+                            Surface(
+                                color = brandColor.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Microsoft 365 Code: ${deviceCodeChallenge.userCode}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = brandColor
+                                    )
+                                    Text(
+                                        text = "Enter this code at ${deviceCodeChallenge.verificationUri} — Sunrise will sync your Outlook 365 calendars automatically once approved.",
+                                        fontSize = 11.sp,
+                                        color = SunriseTextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (provider == SsoProvider.MICROSOFT || provider == SsoProvider.GOOGLE) {
+                        HorizontalDivider(color = SunriseDivider)
+                        Text(
+                            text = if (provider == SsoProvider.MICROSOFT) {
+                                "Direct Microsoft 365 Calendar ICS Link (No Client ID Needed)"
+                            } else {
+                                "Direct Google Calendar Secret ICS Link (No Client ID Needed)"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SunriseTextPrimary
+                        )
+                        OutlinedTextField(
+                            value = liveIcsUrlInput,
+                            onValueChange = { liveIcsUrlInput = it },
+                            label = {
+                                Text(
+                                    if (provider == SsoProvider.MICROSOFT) {
+                                        "Outlook 365 ICS URL (outlook.office365.com/.../reachcalendar.ics)"
+                                    } else {
+                                        "Google Calendar ICS URL (calendar.google.com/calendar/ical/.../basic.ics)"
+                                    },
+                                    fontSize = 10.sp
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sso_live_ics_url_input_${provider.name}")
+                        )
+                        if (liveIcsUrlInput.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    onSubscribeLiveIcsUrl(liveIcsUrlInput)
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Subscribe & Sync Calendar Feed Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
 
                     Row(
@@ -1420,7 +1562,7 @@ fun SsoSignOnDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Quick Connect",
+                                text = "Save Account",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = brandColor
@@ -1486,18 +1628,10 @@ fun PlatformLoginPromptDialog(
     onDismiss: () -> Unit,
     onConfirmLogin: (IntegrationPlatform, String) -> Unit
 ) {
-    var handleInput by remember(platform) { mutableStateOf(currentHandle) }
-    var passwordInput by remember(platform) { mutableStateOf("••••••••••••") }
-    val brandColor = Color(platform.brandColorHex)
-
-    val quickSuggestions = when (platform) {
-        IntegrationPlatform.GOOGLE_CALENDAR -> listOf("ivy.chen@gmail.com", "team@sunrise.studio")
-        IntegrationPlatform.MICROSOFT -> listOf("ivy.chen@outlook.com", "team@sunrise.onmicrosoft.com")
-        IntegrationPlatform.FACEBOOK -> listOf("fb.com/ivy.sunrise", "fb.com/bayarea.events")
-        IntegrationPlatform.THREADS -> listOf("@ivy.designs", "@sunrise.calendar", "@motion.craft")
-        IntegrationPlatform.BIRTHDAYS -> listOf("Google Contacts & Facebook Birthdays")
-        IntegrationPlatform.TASKS -> listOf("Google Tasks · Personal & Work")
+    var handleInput by remember(platform, currentHandle) {
+        mutableStateOf(if (currentHandle == "Not connected") "" else currentHandle)
     }
+    val brandColor = Color(platform.brandColorHex)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -1577,34 +1711,6 @@ fun PlatformLoginPromptDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = { passwordInput = it },
-                        label = { Text("Password / OAuth App Token") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = brandColor)
-                        },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text(
-                        text = "Quick-fill account:",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        quickSuggestions.forEach { suggestion ->
-                            FilterChip(
-                                selected = handleInput == suggestion,
-                                onClick = { handleInput = suggestion },
-                                label = { Text(suggestion, fontSize = 11.sp) }
-                            )
-                        }
-                    }
 
                     HorizontalDivider(color = SunriseDivider)
 

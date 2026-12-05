@@ -197,7 +197,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Threads Audio Room · @ivy.designs"
+                android:text="Synced Schedule"
                 android:textColor="#FF9CA3AF"
                 android:textSize="11sp" />
         </LinearLayout>

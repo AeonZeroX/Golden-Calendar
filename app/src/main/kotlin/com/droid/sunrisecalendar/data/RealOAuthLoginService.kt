@@ -10,12 +10,16 @@ import android.os.Binder
 import android.os.Bundle
 import android.provider.CalendarContract
 import com.droid.sunrisecalendar.model.CalendarEvent
+import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.DeviceCalendarInfo
+import com.droid.sunrisecalendar.model.EventAvailability
 import com.droid.sunrisecalendar.model.EventColor
+import com.droid.sunrisecalendar.model.EventVisibility
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.TaskPriority
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
@@ -326,15 +330,62 @@ object RealOAuthLoginService {
     }
 
     fun parseTokenResponse(json: String): OAuthTokenResult = runCatching {
-        val obj = JSONObject(json)
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+        fun str(key: String): String {
+            val fromObj = obj?.optString(key).orEmpty()
+            if (fromObj.isNotBlank()) return fromObj
+            return extractJsonString(json, key)
+        }
+        val expires = obj?.optLong("expires_in", 0L)?.takeIf { it > 0L }
+            ?: Regex(""""expires_in"\s*:\s*(\d+)""").find(json)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            ?: 0L
         OAuthTokenResult(
-            accessToken = obj.optString("access_token", ""),
-            refreshToken = obj.optString("refresh_token", ""),
-            idToken = obj.optString("id_token", ""),
-            expiresInSeconds = obj.optLong("expires_in", 0L),
-            error = obj.optString("error_description", obj.optString("error", ""))
+            accessToken = str("access_token"),
+            refreshToken = str("refresh_token"),
+            idToken = str("id_token"),
+            expiresInSeconds = expires,
+            error = str("error_description").ifBlank { str("error") }
         )
     }.getOrElse { OAuthTokenResult(accessToken = "", error = "Malformed token response") }
+
+    fun buildRefreshTokenRequestBody(
+        registration: OAuthClientRegistration,
+        refreshToken: String
+    ): String {
+        val params = linkedMapOf(
+            "client_id" to registration.clientId,
+            "grant_type" to "refresh_token",
+            "refresh_token" to refreshToken
+        )
+        if (registration.provider == SsoProvider.MICROSOFT) {
+            params["scope"] = scopesFor(SsoProvider.MICROSOFT).joinToString(" ")
+        }
+        if (registration.clientSecret.isNotBlank()) {
+            params["client_secret"] = registration.clientSecret
+        }
+        return params.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }
+    }
+
+    /** Exchanges a stored OAuth 2.0 refresh_token (e.g. Microsoft 365 / Google) for a fresh access_token. */
+    fun refreshAccessToken(
+        registration: OAuthClientRegistration,
+        refreshToken: String
+    ): OAuthTokenResult {
+        if (!registration.isConfigured || refreshToken.isBlank()) {
+            return OAuthTokenResult(accessToken = "", error = "Missing client_id or refresh_token")
+        }
+        val body = buildRefreshTokenRequestBody(registration, refreshToken)
+        return runCatching {
+            val response = HttpJson.request(
+                url = tokenEndpoint(registration.provider),
+                method = "POST",
+                body = body,
+                contentType = "application/x-www-form-urlencoded"
+            )
+            val parsed = parseTokenResponse(response.body)
+            if (parsed.refreshToken.isBlank()) parsed.copy(refreshToken = refreshToken) else parsed
+        }.getOrElse { OAuthTokenResult(accessToken = "", error = it.message ?: "Refresh token exchange failed") }
+    }
 
     fun parseProfileResponse(provider: SsoProvider, json: String): OAuthAccountProfile = runCatching {
         val obj = JSONObject(json)
@@ -369,6 +420,96 @@ object RealOAuthLoginService {
         val response = HttpJson.request(profileEndpoint(provider), bearerToken = accessToken)
         parseProfileResponse(provider, response.body)
     }.getOrElse { OAuthAccountProfile("", "", "") }
+}
+
+data class MicrosoftDeviceCodeChallenge(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUri: String,
+    val expiresInSeconds: Int = 900,
+    val intervalSeconds: Int = 5,
+    val message: String = "",
+    val error: String = ""
+) {
+    val isValid: Boolean get() = deviceCode.isNotBlank() && userCode.isNotBlank() && error.isBlank()
+}
+
+/**
+ * Microsoft Identity Platform OAuth 2.0 Device Authorization Grant (`devicecode`) for seamless
+ * sign-in on Android Laptops & desktops without requiring custom redirect URI registration.
+ */
+object MicrosoftDeviceCodeAuthService {
+    const val DEVICE_CODE_ENDPOINT = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode"
+    const val TOKEN_ENDPOINT = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+    const val DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
+
+    fun buildDeviceCodeRequestBody(clientId: String): String {
+        val scopes = RealOAuthLoginService.scopesFor(SsoProvider.MICROSOFT).joinToString(" ")
+        return "client_id=${URLEncoder.encode(clientId.trim(), "UTF-8")}&scope=${URLEncoder.encode(scopes, "UTF-8")}"
+    }
+
+    fun parseDeviceCodeResponse(json: String): MicrosoftDeviceCodeChallenge = runCatching {
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+        fun str(key: String): String {
+            val fromObj = obj?.optString(key).orEmpty()
+            if (fromObj.isNotBlank()) return fromObj
+            return Regex(""""$key"\s*:\s*"((?:\\.|[^"\\])*)"""").find(json)?.groupValues?.getOrNull(1).orEmpty()
+        }
+        fun num(key: String, defaultVal: Int): Int {
+            val fromObj = obj?.optInt(key, -1) ?: -1
+            if (fromObj > 0) return fromObj
+            return Regex(""""$key"\s*:\s*(\d+)""").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: defaultVal
+        }
+        val uri = str("verification_uri").ifBlank { str("verification_url") }.ifBlank { "https://microsoft.com/devicelogin" }
+        MicrosoftDeviceCodeChallenge(
+            deviceCode = str("device_code"),
+            userCode = str("user_code"),
+            verificationUri = uri,
+            expiresInSeconds = num("expires_in", 900),
+            intervalSeconds = num("interval", 5),
+            message = str("message"),
+            error = str("error_description").ifBlank { str("error") }
+        )
+    }.getOrElse { MicrosoftDeviceCodeChallenge("", "", "", error = "Invalid device code response") }
+
+    fun requestDeviceCode(clientId: String): MicrosoftDeviceCodeChallenge {
+        if (clientId.isBlank()) {
+            return MicrosoftDeviceCodeChallenge(
+                deviceCode = "",
+                userCode = "",
+                verificationUri = "https://microsoft.com/devicelogin",
+                error = "Enter your Microsoft Entra Application (client) ID first"
+            )
+        }
+        return runCatching {
+            val response = HttpJson.request(
+                url = DEVICE_CODE_ENDPOINT,
+                method = "POST",
+                body = buildDeviceCodeRequestBody(clientId),
+                contentType = "application/x-www-form-urlencoded"
+            )
+            parseDeviceCodeResponse(response.body)
+        }.getOrElse {
+            MicrosoftDeviceCodeChallenge("", "", "", error = it.message ?: "Network error requesting Microsoft device code")
+        }
+    }
+
+    fun pollTokenOnce(clientId: String, deviceCode: String): OAuthTokenResult {
+        val body = listOf(
+            "grant_type" to DEVICE_CODE_GRANT_TYPE,
+            "client_id" to clientId.trim(),
+            "device_code" to deviceCode.trim()
+        ).joinToString("&") { "${it.first}=${URLEncoder.encode(it.second, "UTF-8")}" }
+        return runCatching {
+            val response = HttpJson.request(
+                url = TOKEN_ENDPOINT,
+                method = "POST",
+                body = body,
+                contentType = "application/x-www-form-urlencoded"
+            )
+            RealOAuthLoginService.parseTokenResponse(response.body)
+        }.getOrElse { OAuthTokenResult(accessToken = "", error = it.message ?: "Network error polling token") }
+    }
 }
 
 /**
@@ -615,44 +756,363 @@ object LiveCloudCalendarFetcher {
         return result
     }
 
-    fun fetchMicrosoftCalendarEvents(accessToken: String, from: LocalDate, days: Long = 30): List<CalendarEvent> = runCatching {
-        val start = from.atStartOfDay().toString()
-        val end = from.plusDays(days).atStartOfDay().toString()
-        val url = "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=$start&endDateTime=$end&\$top=250"
-        parseMicrosoftEvents(HttpJson.request(url, bearerToken = accessToken, extraHeaders = mapOf("Prefer" to "outlook.timezone=\"UTC\"")).body)
+    fun fetchMicrosoftCalendarsList(accessToken: String): List<Pair<String, String>> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val url = "https://graph.microsoft.com/v1.0/me/calendars?\$select=id,name,canEdit,isDefaultCalendar&\$top=50"
+        val body = HttpJson.request(url, bearerToken = accessToken).body
+        parseMicrosoftCalendarsList(body)
     }.getOrDefault(emptyList())
 
-    fun parseMicrosoftEvents(json: String): List<CalendarEvent> {
-        val items = JSONObject(json).optJSONArray("value") ?: return emptyList()
+    fun parseMicrosoftCalendarsList(json: String): List<Pair<String, String>> {
+        val result = mutableListOf<Pair<String, String>>()
+        val arr = runCatching { JSONObject(json).optJSONArray("value") }.getOrNull()
+        if (arr != null && arr.length() > 0) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id")
+                val name = obj.optString("name", "Calendar")
+                if (id.isNotBlank()) result.add(id to name)
+            }
+            return result
+        }
+        val slice = extractJsonArraySlice(json, "value")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEach { objStr ->
+            val id = extractJsonStringField(objStr, "id")
+            val name = extractJsonStringField(objStr, "name").ifBlank { "Calendar" }
+            if (id.isNotBlank()) result.add(id to name)
+        }
+        return result
+    }
+
+    fun fetchMicrosoftCalendarEvents(accessToken: String, from: LocalDate, days: Long = 90): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val start = from.atStartOfDay().toString()
+        val end = from.plusDays(days).atStartOfDay().toString()
+        val headers = mapOf("Prefer" to "outlook.timezone=\"UTC\"")
+        val calendars = fetchMicrosoftCalendarsList(accessToken)
+        val collected = mutableListOf<CalendarEvent>()
+
+        fun fetchPagedCalendarView(initialUrl: String, calendarName: String) {
+            var nextUrl: String? = initialUrl
+            var pages = 0
+            while (!nextUrl.isNullOrBlank() && pages < 3) {
+                val body = HttpJson.request(nextUrl, bearerToken = accessToken, extraHeaders = headers).body
+                collected += parseMicrosoftEvents(body, calendarName = calendarName)
+                nextUrl = runCatching { JSONObject(body).optString("@odata.nextLink", "") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                pages++
+            }
+        }
+
+        if (calendars.isNotEmpty()) {
+            calendars.forEach { (calId, calName) ->
+                val encId = URLEncoder.encode(calId, "UTF-8")
+                val url = "https://graph.microsoft.com/v1.0/me/calendars/$encId/calendarView?startDateTime=$start&endDateTime=$end&\$top=250"
+                runCatching { fetchPagedCalendarView(url, calName) }
+            }
+        }
+        if (collected.isEmpty()) {
+            val fallbackUrl = "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=$start&endDateTime=$end&\$top=250"
+            fetchPagedCalendarView(fallbackUrl, "Outlook Calendar")
+        }
+        collected.distinctBy { "${it.id}_${it.date}_${it.startTime}" }
+    }.getOrDefault(emptyList())
+
+    private fun mapMicrosoftResponseStatus(raw: String): RsvpStatus = when (raw.lowercase()) {
+        "accepted", "organizer" -> RsvpStatus.GOING
+        "tentativelyaccepted" -> RsvpStatus.MAYBE
+        "declined" -> RsvpStatus.DECLINED
+        else -> RsvpStatus.INTERESTED
+    }
+
+    fun parseMicrosoftEvents(json: String, calendarName: String = ""): List<CalendarEvent> {
         val result = mutableListOf<CalendarEvent>()
-        for (i in 0 until items.length()) {
-            val item = items.getJSONObject(i)
-            val startRaw = item.optJSONObject("start")?.optString("dateTime").orEmpty()
-            val endRaw = item.optJSONObject("end")?.optString("dateTime").orEmpty()
-            if (startRaw.isBlank()) continue
+        val items = runCatching { JSONObject(json).optJSONArray("value") }.getOrNull()
+        if (items != null && items.length() > 0) {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                if (item.optBoolean("isCancelled", false)) continue
+                val startRaw = item.optJSONObject("start")?.optString("dateTime").orEmpty()
+                val endRaw = item.optJSONObject("end")?.optString("dateTime").orEmpty()
+                if (startRaw.isBlank()) continue
+                val startUtc = java.time.LocalDateTime.parse(startRaw.take(19)).atZone(ZoneId.of("UTC")).withZoneSameInstant(ZoneId.systemDefault())
+                val endUtc = if (endRaw.isBlank()) startUtc.plusHours(1) else
+                    java.time.LocalDateTime.parse(endRaw.take(19)).atZone(ZoneId.of("UTC")).withZoneSameInstant(ZoneId.systemDefault())
+                val isAllDay = item.optBoolean("isAllDay", false)
+                val joinUrl = item.optJSONObject("onlineMeeting")?.optString("joinUrl").orEmpty()
+                    .ifBlank { item.optString("onlineMeetingUrl", "") }
+                val rsvpRaw = item.optJSONObject("responseStatus")?.optString("response").orEmpty()
+                val showAs = item.optString("showAs", "busy").lowercase()
+                val sensitivity = item.optString("sensitivity", "normal").lowercase()
+                val organizerEmail = item.optJSONObject("organizer")?.optJSONObject("emailAddress")?.optString("address").orEmpty()
+                val attendeesArr = item.optJSONArray("attendees")
+                val attendees = mutableListOf<String>()
+                if (attendeesArr != null) {
+                    for (a in 0 until attendeesArr.length()) {
+                        val addr = attendeesArr.optJSONObject(a)?.optJSONObject("emailAddress")?.optString("address").orEmpty()
+                        if (addr.isNotBlank()) attendees.add(addr)
+                    }
+                }
+                val categoriesArr = item.optJSONArray("categories")
+                val categoryTags = mutableListOf("#outlook", "#microsoft365")
+                if (joinUrl.isNotBlank()) categoryTags.add("#teams")
+                if (categoriesArr != null) {
+                    for (c in 0 until categoriesArr.length()) {
+                        val cat = categoriesArr.optString(c).trim().lowercase().replace(" ", "-")
+                        if (cat.isNotBlank()) categoryTags.add("#$cat")
+                    }
+                }
+                val rawGraphId = item.optString("id")
+                result.add(
+                    CalendarEvent(
+                        id = "msft-live-${rawGraphId.takeLast(44).replace('_', '-')}",
+                        title = item.optString("subject", "(No subject)"),
+                        description = item.optString("bodyPreview", ""),
+                        date = startUtc.toLocalDate(),
+                        startTime = if (isAllDay) LocalTime.MIDNIGHT else startUtc.toLocalTime().withSecond(0).withNano(0),
+                        endTime = if (isAllDay) LocalTime.of(23, 59) else endUtc.toLocalTime().withSecond(0).withNano(0),
+                        isAllDay = isAllDay,
+                        location = item.optJSONObject("location")?.optString("displayName").orEmpty(),
+                        platform = IntegrationPlatform.MICROSOFT,
+                        color = EventColor.MICROSOFT_BLUE,
+                        rsvpStatus = mapMicrosoftResponseStatus(rsvpRaw),
+                        meetingUrl = joinUrl,
+                        socialHandle = organizerEmail.ifBlank { calendarName },
+                        attendees = attendees,
+                        reminderMinutes = item.optInt("reminderMinutesBeforeStart", 15).coerceAtLeast(0),
+                        icalUid = item.optString("iCalUId", rawGraphId),
+                        visibility = when (sensitivity) {
+                            "private", "confidential" -> EventVisibility.PRIVATE
+                            "public" -> EventVisibility.PUBLIC
+                            else -> EventVisibility.DEFAULT
+                        },
+                        availability = if (showAs == "free") EventAvailability.FREE else EventAvailability.BUSY,
+                        tags = categoryTags.distinct()
+                    )
+                )
+            }
+            return result
+        }
+
+        // Pure-JVM fallback when android.jar stub JSONObject is active in unit tests
+        val slice = extractJsonArraySlice(json, "value")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEach { objStr ->
+            if (Regex(""""isCancelled"\s*:\s*true""").containsMatchIn(objStr)) return@forEach
+            val startSlice = extractJsonObjectSlice(objStr, "start")
+            val endSlice = extractJsonObjectSlice(objStr, "end")
+            val locSlice = extractJsonObjectSlice(objStr, "location")
+            val meetingSlice = extractJsonObjectSlice(objStr, "onlineMeeting")
+            val respSlice = extractJsonObjectSlice(objStr, "responseStatus")
+            val startRaw = extractJsonStringField(startSlice, "dateTime")
+            if (startRaw.isBlank()) return@forEach
+            val endRaw = extractJsonStringField(endSlice, "dateTime")
             val startUtc = java.time.LocalDateTime.parse(startRaw.take(19)).atZone(ZoneId.of("UTC")).withZoneSameInstant(ZoneId.systemDefault())
             val endUtc = if (endRaw.isBlank()) startUtc.plusHours(1) else
                 java.time.LocalDateTime.parse(endRaw.take(19)).atZone(ZoneId.of("UTC")).withZoneSameInstant(ZoneId.systemDefault())
-            val isAllDay = item.optBoolean("isAllDay", false)
+            val isAllDay = Regex(""""isAllDay"\s*:\s*true""").containsMatchIn(objStr)
+            val topHeader = objStr.replace(startSlice, "").replace(endSlice, "").replace(locSlice, "").replace(meetingSlice, "")
+            val rawGraphId = extractJsonStringField(topHeader, "id")
+            val joinUrl = extractJsonStringField(meetingSlice, "joinUrl").ifBlank { extractJsonStringField(topHeader, "onlineMeetingUrl") }
+            val tags = mutableListOf("#outlook", "#microsoft365").apply { if (joinUrl.isNotBlank()) add("#teams") }
             result.add(
                 CalendarEvent(
-                    id = "msft-live-${item.optString("id").takeLast(40).replace('_', '-')}",
-                    title = item.optString("subject", "(No subject)"),
-                    description = item.optString("bodyPreview", ""),
+                    id = "msft-live-${rawGraphId.takeLast(44).replace('_', '-')}",
+                    title = extractJsonStringField(topHeader, "subject").ifBlank { "(No subject)" },
+                    description = extractJsonStringField(topHeader, "bodyPreview"),
                     date = startUtc.toLocalDate(),
                     startTime = if (isAllDay) LocalTime.MIDNIGHT else startUtc.toLocalTime().withSecond(0).withNano(0),
                     endTime = if (isAllDay) LocalTime.of(23, 59) else endUtc.toLocalTime().withSecond(0).withNano(0),
                     isAllDay = isAllDay,
-                    location = item.optJSONObject("location")?.optString("displayName").orEmpty(),
+                    location = extractJsonStringField(locSlice, "displayName"),
                     platform = IntegrationPlatform.MICROSOFT,
                     color = EventColor.MICROSOFT_BLUE,
-                    meetingUrl = item.optJSONObject("onlineMeeting")?.optString("joinUrl").orEmpty(),
-                    tags = listOf("#outlook")
+                    rsvpStatus = mapMicrosoftResponseStatus(extractJsonStringField(respSlice, "response")),
+                    meetingUrl = joinUrl,
+                    socialHandle = calendarName,
+                    icalUid = extractJsonStringField(topHeader, "iCalUId").ifBlank { rawGraphId },
+                    tags = tags
                 )
             )
         }
         return result
     }
+
+    /** Pulls Microsoft To Do task lists & tasks via Microsoft Graph `/v1.0/me/todo/lists`. */
+    fun fetchMicrosoftToDoTasks(accessToken: String, fallbackDate: LocalDate): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val listsBody = HttpJson.request("https://graph.microsoft.com/v1.0/me/todo/lists?\$top=20", bearerToken = accessToken).body
+        val taskLists = parseMicrosoftCalendarsList(listsBody.replace("\"displayName\"", "\"name\""))
+        val tasks = mutableListOf<CalendarEvent>()
+        taskLists.take(5).forEach { (listId, listName) ->
+            val encId = URLEncoder.encode(listId, "UTF-8")
+            val body = HttpJson.request(
+                "https://graph.microsoft.com/v1.0/me/todo/lists/$encId/tasks?\$top=100",
+                bearerToken = accessToken
+            ).body
+            tasks += parseMicrosoftToDoTasks(body, fallbackDate, listName)
+        }
+        tasks
+    }.getOrDefault(emptyList())
+
+    fun parseMicrosoftToDoTasks(
+        json: String,
+        fallbackDate: LocalDate,
+        listName: String = "Microsoft To Do"
+    ): List<CalendarEvent> {
+        val result = mutableListOf<CalendarEvent>()
+        val items = runCatching { JSONObject(json).optJSONArray("value") }.getOrNull()
+        if (items != null && items.length() > 0) {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                val title = item.optString("title", "(Untitled task)")
+                val notes = item.optJSONObject("body")?.optString("content").orEmpty()
+                val dueRaw = item.optJSONObject("dueDateTime")?.optString("dateTime").orEmpty()
+                val date = if (dueRaw.length >= 10) runCatching { LocalDate.parse(dueRaw.take(10)) }.getOrDefault(fallbackDate) else fallbackDate
+                val importance = item.optString("importance", "normal").lowercase()
+                result.add(
+                    CalendarEvent(
+                        id = "msft-todo-${id.takeLast(36).replace('_', '-')}",
+                        title = title,
+                        description = notes,
+                        date = date,
+                        startTime = LocalTime.of(9, 0),
+                        endTime = LocalTime.of(9, 30),
+                        platform = IntegrationPlatform.TASKS,
+                        color = EventColor.MICROSOFT_BLUE,
+                        entryType = CreationEntryType.TASK,
+                        isCompleted = item.optString("status") == "completed",
+                        googleTaskListName = listName,
+                        taskPriority = when (importance) {
+                            "high" -> TaskPriority.HIGH
+                            "low" -> TaskPriority.LOW
+                            else -> TaskPriority.NORMAL
+                        },
+                        socialHandle = listName,
+                        tags = listOf("#task", "#microsoft-todo")
+                    )
+                )
+            }
+            return result
+        }
+
+        val slice = extractJsonArraySlice(json, "value")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEach { objStr ->
+            val dueSlice = extractJsonObjectSlice(objStr, "dueDateTime")
+            val bodySlice = extractJsonObjectSlice(objStr, "body")
+            val top = objStr.replace(dueSlice, "").replace(bodySlice, "")
+            val id = extractJsonStringField(top, "id")
+            val title = extractJsonStringField(top, "title").ifBlank { "(Untitled task)" }
+            val dueRaw = extractJsonStringField(dueSlice, "dateTime")
+            val date = if (dueRaw.length >= 10) runCatching { LocalDate.parse(dueRaw.take(10)) }.getOrDefault(fallbackDate) else fallbackDate
+            val status = extractJsonStringField(top, "status")
+            val importance = extractJsonStringField(top, "importance").lowercase()
+            result.add(
+                CalendarEvent(
+                    id = "msft-todo-${id.takeLast(36).replace('_', '-')}",
+                    title = title,
+                    description = extractJsonStringField(bodySlice, "content"),
+                    date = date,
+                    startTime = LocalTime.of(9, 0),
+                    endTime = LocalTime.of(9, 30),
+                    platform = IntegrationPlatform.TASKS,
+                    color = EventColor.MICROSOFT_BLUE,
+                    entryType = CreationEntryType.TASK,
+                    isCompleted = status == "completed",
+                    googleTaskListName = listName,
+                    taskPriority = if (importance == "high") TaskPriority.HIGH else TaskPriority.NORMAL,
+                    socialHandle = listName,
+                    tags = listOf("#task", "#microsoft-todo")
+                )
+            )
+        }
+        return result
+    }
+
+    fun buildMicrosoftGraphEventJson(event: CalendarEvent): String {
+        val zone = runCatching { ZoneId.of(event.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
+        val startUtc = event.date.atTime(event.startTime).atZone(zone).withZoneSameInstant(ZoneId.of("UTC")).toLocalDateTime().withNano(0)
+        val endUtc = event.date.atTime(event.endTime).atZone(zone).withZoneSameInstant(ZoneId.of("UTC")).toLocalDateTime().withNano(0)
+        fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+        val attendeesJson = event.attendees
+            .filter { it.contains("@") }
+            .joinToString(",") { email ->
+                """{"emailAddress":{"address":"${esc(email.trim())}"},"type":"required"}"""
+            }
+        return if (event.isAllDay) {
+            """{"subject":"${esc(event.title)}","body":{"contentType":"text","content":"${esc(event.description)}"},"isAllDay":true,"start":{"dateTime":"${event.date}T00:00:00","timeZone":"UTC"},"end":{"dateTime":"${event.date.plusDays(1)}T00:00:00","timeZone":"UTC"},"location":{"displayName":"${esc(event.location)}"},"reminderMinutesBeforeStart":${event.reminderMinutes},"attendees":[$attendeesJson]}"""
+        } else {
+            """{"subject":"${esc(event.title)}","body":{"contentType":"text","content":"${esc(event.description)}"},"isAllDay":false,"start":{"dateTime":"$startUtc","timeZone":"UTC"},"end":{"dateTime":"$endUtc","timeZone":"UTC"},"location":{"displayName":"${esc(event.location)}"},"reminderMinutesBeforeStart":${event.reminderMinutes},"attendees":[$attendeesJson]}"""
+        }
+    }
+
+    /** Pushes a new or updated Microsoft 365 Outlook event to Microsoft Graph `/v1.0/me/events`. */
+    fun pushMicrosoftCalendarEventToCloud(accessToken: String, event: CalendarEvent): Boolean = runCatching {
+        if (accessToken.isBlank()) return false
+        val body = buildMicrosoftGraphEventJson(event)
+        val response = HttpJson.request(
+            url = "https://graph.microsoft.com/v1.0/me/events",
+            method = "POST",
+            body = body,
+            bearerToken = accessToken
+        )
+        response.code in 200..299
+    }.getOrDefault(false)
+
+    fun deleteMicrosoftCalendarEventInCloud(accessToken: String, eventId: String): Boolean = runCatching {
+        if (accessToken.isBlank()) return false
+        val cleanId = eventId.removePrefix("msft-live-")
+        if (cleanId.isBlank()) return false
+        val response = HttpJson.request(
+            url = "https://graph.microsoft.com/v1.0/me/events/${URLEncoder.encode(cleanId, "UTF-8")}",
+            method = "DELETE",
+            bearerToken = accessToken
+        )
+        response.code in 200..299 || response.code == 404
+    }.getOrDefault(false)
+
+    /**
+     * Fetches a live published `.ics` calendar feed over HTTPS (such as Outlook 365 `reachcalendar.ics`,
+     * Exchange WebDAV `.ics`, or Google Calendar `basic.ics`) and maps events to the matching platform.
+     */
+    fun fetchLiveIcsSubscriptionEvents(
+        icsUrl: String,
+        anchorDate: LocalDate,
+        defaultTimeZoneId: String = ZoneId.systemDefault().id
+    ): List<CalendarEvent> = runCatching {
+        val cleanUrl = icsUrl.trim().replaceFirst(Regex("^webcal://", RegexOption.IGNORE_CASE), "https://")
+        if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) return emptyList()
+        val response = HttpJson.request(
+            url = cleanUrl,
+            method = "GET",
+            extraHeaders = mapOf("Accept" to "text/calendar, text/plain, */*")
+        )
+        if (response.code !in 200..299 || !response.body.contains("BEGIN:VCALENDAR")) return emptyList()
+        val parsed = ICalParserAndExporter.parseIcsContent(response.body, anchorDate, defaultTimeZoneId)
+        val lower = cleanUrl.lowercase()
+        val isMicrosoftFeed = "outlook." in lower || "office365." in lower || "microsoft." in lower || "live.com" in lower
+        val isGoogleFeed = "google.com" in lower
+        parsed.map { evt ->
+            when {
+                isMicrosoftFeed -> evt.copy(
+                    platform = IntegrationPlatform.MICROSOFT,
+                    color = EventColor.MICROSOFT_BLUE,
+                    socialHandle = "Microsoft 365 ICS Feed",
+                    tags = (evt.tags + listOf("#outlook", "#microsoft365", "#ics-sync")).distinct()
+                )
+                isGoogleFeed -> evt.copy(
+                    platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                    color = EventColor.GOOGLE_BLUE,
+                    socialHandle = "Google Calendar ICS Feed",
+                    tags = (evt.tags + listOf("#google", "#ics-sync")).distinct()
+                )
+                else -> evt
+            }
+        }
+    }.getOrDefault(emptyList())
 
     private fun parseRfc3339(value: String): ZonedDateTime =
         OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault())

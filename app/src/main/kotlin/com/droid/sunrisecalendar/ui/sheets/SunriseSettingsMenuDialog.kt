@@ -172,6 +172,10 @@ fun SunriseSettingsMenuDialog(
     onAuthenticateSocialAccount: (SsoProvider, String) -> Unit = { _, _ -> },
     onDisconnectSocialAccount: (SsoProvider) -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
+    onSubscribeLiveIcsUrl: (String) -> Unit = {},
+    subscribedIcsUrls: List<String> = emptyList(),
+    onRemoveSubscribedIcsUrl: (String) -> Unit = {},
     onTestStartingEventToast: () -> Unit = {},
     onResetToFreshInstallation: () -> Unit,
     onDismiss: () -> Unit
@@ -186,7 +190,8 @@ fun SunriseSettingsMenuDialog(
     var usernameInput by remember(userProfile.username) { mutableStateOf(userProfile.username) }
     var displayNameInput by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
     var emailInput by remember(userProfile.email) { mutableStateOf(userProfile.email) }
-    var passwordInput by remember { mutableStateOf("sunrise•2026") }
+    var passwordInput by remember { mutableStateOf("") }
+    var msftIcsUrlInput by remember { mutableStateOf("") }
 
     var totpCodeInput by remember { mutableStateOf("482910") }
 
@@ -1153,7 +1158,7 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
-                                // 2) MICROSOFT 365 SIGN-IN CARD
+                                // 2) MICROSOFT 365 SIGN-IN & CALENDAR SYNC CARD
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = microsoftBlue.copy(alpha = 0.07f),
@@ -1172,20 +1177,27 @@ fun SunriseSettingsMenuDialog(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Microsoft 365 Sign-In",
+                                                    text = "Microsoft 365 Calendar & To Do Sync",
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = SunriseTextPrimary
                                                 )
                                                 Text(
                                                     text = if (msftConnected) {
-                                                        "$msftHandle · Outlook (${microsoftSyncSummary.syncedOutlookEventsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount})"
+                                                        "${msftHandle.ifBlank { "Microsoft 365" }} · Outlook (${microsoftSyncSummary.syncedOutlookEventsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount}) · To Do (${microsoftSyncSummary.syncedToDoTasksCount})"
                                                     } else {
-                                                        "Sign in with Microsoft Entra ID to sync Outlook 365 Calendar & Teams"
+                                                        "Sign in via OAuth, Laptop Device Code, or Outlook 365 ICS URL"
                                                     },
                                                     fontSize = 11.sp,
                                                     color = if (msftConnected) Color(0xFF00897B) else SunriseTextSecondary
                                                 )
+                                                if (microsoftSyncSummary.syncedCalendars.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Calendars: ${microsoftSyncSummary.syncedCalendars.joinToString(", ")}",
+                                                        fontSize = 10.sp,
+                                                        color = SunriseTextSecondary
+                                                    )
+                                                }
                                             }
                                             if (msftConnected) {
                                                 TextButton(
@@ -1202,7 +1214,7 @@ fun SunriseSettingsMenuDialog(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Button(
-                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.MICROSOFT, msftHandle) },
+                                                onClick = { onOpenSsoLogin(SsoProvider.MICROSOFT) },
                                                 colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
@@ -1213,13 +1225,13 @@ fun SunriseSettingsMenuDialog(
                                                 Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (msftConnected) "Reconnect Microsoft 365" else "Sign in with Microsoft 365",
+                                                    text = if (msftConnected) "Configure / Reconnect" else "Sign in with Microsoft 365",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
                                             OutlinedButton(
-                                                onClick = { onLoginAndSyncMicrosoftAccount(msftHandle, "oauth2-pkce") },
+                                                onClick = { onSyncPostgresNow() },
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.testTag("settings_microsoft_sync_now_button"),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
@@ -1227,11 +1239,66 @@ fun SunriseSettingsMenuDialog(
                                                 Icon(Icons.Default.Refresh, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
-                                                    text = if (msftConnected) "Sync Now" else "Quick Link",
+                                                    text = "Sync Now",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = microsoftBlue
                                                 )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = msftIcsUrlInput,
+                                                onValueChange = { msftIcsUrlInput = it },
+                                                label = { Text("Outlook 365 / Calendar Live .ics URL", fontSize = 10.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_microsoft_ics_url_input")
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    if (msftIcsUrlInput.isNotBlank()) {
+                                                        onSubscribeLiveIcsUrl(msftIcsUrlInput)
+                                                        msftIcsUrlInput = ""
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                            ) {
+                                                Text("Link ICS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+
+                                        if (subscribedIcsUrls.isNotEmpty()) {
+                                            subscribedIcsUrls.forEach { subUrl ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.White)
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = subUrl,
+                                                        fontSize = 10.sp,
+                                                        color = SunriseTextSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(onClick = { onRemoveSubscribedIcsUrl(subUrl) }) {
+                                                        Text("Remove", fontSize = 10.sp, color = Color(0xFFD32F2F))
+                                                    }
+                                                }
                                             }
                                         }
                                     }

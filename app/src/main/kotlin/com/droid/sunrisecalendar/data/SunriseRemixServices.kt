@@ -217,7 +217,7 @@ object SunriseAuthSecurityService {
         idTokenOrSecret: String = "google-oidc-token",
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
-        val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val cleanEmail = googleEmail.trim().ifBlank { "google-account" }
         val hashPreview = hashCredentialPassword(cleanEmail, idTokenOrSecret)
         val tokenSuffix = abs((cleanEmail + idTokenOrSecret).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
@@ -246,7 +246,7 @@ object SunriseAuthSecurityService {
         accessToken: String = "fb-graph-oauth-token",
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
-        val cleanHandle = facebookAccount.trim().ifBlank { "fb.com/ivy.sunrise" }
+        val cleanHandle = facebookAccount.trim().ifBlank { "facebook-account" }
         val hashPreview = hashCredentialPassword(cleanHandle, accessToken)
         val tokenSuffix = abs((cleanHandle + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
@@ -268,7 +268,7 @@ object SunriseAuthSecurityService {
         accessToken: String = "msal-oauth2-token",
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
-        val cleanEmail = microsoftEmail.trim().ifBlank { "ivy.chen@outlook.com" }
+        val cleanEmail = microsoftEmail.trim().ifBlank { "microsoft-365-account" }
         val hashPreview = hashCredentialPassword(cleanEmail, accessToken)
         val tokenSuffix = abs((cleanEmail + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
@@ -297,7 +297,7 @@ object SunriseAuthSecurityService {
         accessToken: String = "threads-ig-oauth-token",
         usePasskey: Boolean = false
     ): OAuthApiLoginSession {
-        val cleanHandle = threadsHandle.trim().ifBlank { "@ivy.designs" }
+        val cleanHandle = threadsHandle.trim().ifBlank { "@threads" }
         val hashPreview = hashCredentialPassword(cleanHandle, accessToken)
         val tokenSuffix = abs((cleanHandle + accessToken).hashCode()).toString(16).take(8)
         return OAuthApiLoginSession(
@@ -319,7 +319,7 @@ object SunriseAuthSecurityService {
         isEnabled: Boolean = true,
         isVerified: Boolean = false
     ): TwoFactorAuthState {
-        val cleanUser = username.trim().ifBlank { "ivy.sunrise" }
+        val cleanUser = username.trim().ifBlank { "account" }
         val base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
         val seed = abs(cleanUser.hashCode())
         val secret = (0 until 16).map { idx ->

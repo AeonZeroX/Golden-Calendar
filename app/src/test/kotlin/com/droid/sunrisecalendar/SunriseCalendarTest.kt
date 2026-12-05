@@ -434,10 +434,12 @@ class SunriseCalendarTest {
         viewModel.toggleGoogleSyncScope(GoogleSyncScope.GMAIL_RESERVATIONS)
         assertFalse(GoogleSyncScope.GMAIL_RESERVATIONS in viewModel.uiState.value.googleSyncSummary.enabledScopes)
 
-        // 5. Verify Reset to Fresh Installation wipes custom state back to clean defaults
+        // 5. Verify Reset to Fresh Installation wipes custom state back to clean empty defaults (no demo user)
         viewModel.resetToFreshInstallation()
         assertFalse(viewModel.uiState.value.googleSyncSummary.isGoogleLoggedIn)
-        assertEquals("ivy.sunrise", viewModel.uiState.value.userProfile.username)
+        assertEquals("", viewModel.uiState.value.userProfile.username)
+        assertEquals("", viewModel.uiState.value.userProfile.displayName)
+        assertEquals("", viewModel.uiState.value.userProfile.email)
         assertEquals(AppFontFamily.DEFAULT_SANS, viewModel.uiState.value.appCustomization.fontFamily)
     }
 
@@ -1354,5 +1356,118 @@ class SunriseCalendarTest {
         assertEquals("alarm-evt-1", alarms.first().eventId)
         val expectedTrigger = anchorDate.atTime(9, 45).atZone(zone).toInstant().toEpochMilli()
         assertEquals(expectedTrigger, alarms.first().triggerAtMillis)
+    }
+
+    @Test
+    fun microsoft365GraphCalendar_toDo_deviceCode_refreshToken_andFreshCleanSlate_workEndToEnd() {
+        // 1. Verify fresh profile & sync summaries contain zero 'Ivy' or pre-filled demo data
+        val freshProfile = com.droid.sunrisecalendar.model.SunriseUserProfile()
+        assertEquals("", freshProfile.username)
+        assertEquals("", freshProfile.displayName)
+        assertEquals("", freshProfile.email)
+        assertFalse(freshProfile.isLoggedIn)
+        assertEquals("", com.droid.sunrisecalendar.model.GoogleSyncSummary().googleAccountEmail)
+        assertEquals("", com.droid.sunrisecalendar.model.MicrosoftSyncSummary().microsoftAccountEmail)
+        SsoProvider.entries.forEach { provider ->
+            assertEquals("", provider.defaultAccountHandle)
+            assertEquals("", provider.defaultEmail)
+        }
+
+        // 2. Parse Microsoft 365 Calendars list, Outlook CalendarView (with Teams & RSVP), and Microsoft To Do tasks
+        val msCalendarsJson = """
+            {
+              "value": [
+                {"id": "AAMkAG1", "name": "Calendar", "isDefaultCalendar": true},
+                {"id": "AAMkAG2", "name": "Engineering Sprint", "isDefaultCalendar": false}
+              ]
+            }
+        """.trimIndent()
+        val parsedCals = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseMicrosoftCalendarsList(msCalendarsJson)
+        assertEquals(2, parsedCals.size)
+        assertEquals("Engineering Sprint", parsedCals[1].second)
+
+        val msEventsJson = """
+            {
+              "value": [
+                {
+                  "id": "AAMkAGEvent101",
+                  "subject": "Microsoft 365 Architecture Sync",
+                  "bodyPreview": "Quarterly Entra & Graph review",
+                  "isAllDay": false,
+                  "isCancelled": false,
+                  "start": {"dateTime": "2026-12-05T15:00:00.0000000", "timeZone": "UTC"},
+                  "end": {"dateTime": "2026-12-05T16:00:00.0000000", "timeZone": "UTC"},
+                  "location": {"displayName": "Microsoft Teams Room A"},
+                  "onlineMeeting": {"joinUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc"},
+                  "responseStatus": {"response": "accepted"},
+                  "iCalUId": "040000008200E000"
+                },
+                {
+                  "id": "AAMkAGEventCancelled",
+                  "subject": "Cancelled Sync",
+                  "isCancelled": true,
+                  "start": {"dateTime": "2026-12-05T18:00:00.0000000", "timeZone": "UTC"},
+                  "end": {"dateTime": "2026-12-05T19:00:00.0000000", "timeZone": "UTC"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedMsEvents = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseMicrosoftEvents(msEventsJson, "Engineering Sprint")
+        assertEquals(1, parsedMsEvents.size)
+        val msEvt = parsedMsEvents.first()
+        assertEquals("Microsoft 365 Architecture Sync", msEvt.title)
+        assertEquals(IntegrationPlatform.MICROSOFT, msEvt.platform)
+        assertEquals(RsvpStatus.GOING, msEvt.rsvpStatus)
+        assertTrue(msEvt.meetingUrl.startsWith("https://teams.microsoft.com/"))
+        assertTrue(msEvt.tags.contains("#teams"))
+
+        val msTodoJson = """
+            {
+              "value": [
+                {
+                  "id": "todo-ms-501",
+                  "title": "Finalize Q1 Budget Deck",
+                  "status": "notStarted",
+                  "importance": "high",
+                  "dueDateTime": {"dateTime": "2026-12-06T00:00:00.0000000", "timeZone": "UTC"},
+                  "body": {"content": "Share via OneDrive"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedTodos = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseMicrosoftToDoTasks(msTodoJson, anchorDate, "Work To Do")
+        assertEquals(1, parsedTodos.size)
+        assertEquals("Finalize Q1 Budget Deck", parsedTodos.first().title)
+        assertEquals(com.droid.sunrisecalendar.model.TaskPriority.HIGH, parsedTodos.first().taskPriority)
+        assertTrue(parsedTodos.first().tags.contains("#microsoft-todo"))
+
+        // 3. Verify two-way Microsoft Graph outbound event JSON, OAuth refresh body & Device Code parser
+        val outboundJson = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.buildMicrosoftGraphEventJson(msEvt)
+        assertTrue(outboundJson.contains("\"subject\":\"Microsoft 365 Architecture Sync\""))
+        assertTrue(outboundJson.contains("\"timeZone\":\"UTC\""))
+
+        val msReg = com.droid.sunrisecalendar.data.OAuthClientRegistration(
+            provider = SsoProvider.MICROSOFT,
+            clientId = "entra-client-id-1234",
+            redirectUri = com.droid.sunrisecalendar.data.RealOAuthLoginService.DEFAULT_REDIRECT_URI
+        )
+        val refreshBody = com.droid.sunrisecalendar.data.RealOAuthLoginService.buildRefreshTokenRequestBody(msReg, "M.R3_BAY_REFRESH")
+        assertTrue(refreshBody.contains("grant_type=refresh_token"))
+        assertTrue(refreshBody.contains("Calendars.ReadWrite"))
+
+        val deviceCodeJson = """
+            {
+              "user_code": "F7K9-M2QX",
+              "device_code": "DAQABAAEAAAD--DLA3VO7QrddgJg7Wevr",
+              "verification_uri": "https://microsoft.com/devicelogin",
+              "expires_in": 900,
+              "interval": 5,
+              "message": "To sign in, open https://microsoft.com/devicelogin and enter F7K9-M2QX"
+            }
+        """.trimIndent()
+        val challenge = com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService.parseDeviceCodeResponse(deviceCodeJson)
+        assertTrue(challenge.isValid)
+        assertEquals("F7K9-M2QX", challenge.userCode)
+        assertEquals("https://microsoft.com/devicelogin", challenge.verificationUri)
     }
 }

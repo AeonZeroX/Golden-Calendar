@@ -389,19 +389,19 @@ class CalendarRepository(
         dataSource.updatePlatformLogin(platform, accountHandle, isEnabled = true)
         when (platform) {
             IntegrationPlatform.GOOGLE_CALENDAR, IntegrationPlatform.TASKS -> {
-                val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@gmail.com" }
+                val cleanEmail = accountHandle.trim().ifBlank { "calendar@account.local" }
                 loginAndSyncGoogleAccount(googleEmail = cleanEmail)
             }
             IntegrationPlatform.MICROSOFT -> {
-                val cleanEmail = accountHandle.trim().ifBlank { "ivy.chen@outlook.com" }
+                val cleanEmail = accountHandle.trim().ifBlank { "calendar@microsoft365.local" }
                 loginAndSyncMicrosoftAccount(microsoftEmail = cleanEmail)
             }
             IntegrationPlatform.FACEBOOK -> {
-                val cleanHandle = accountHandle.trim().ifBlank { "fb.com/ivy.sunrise" }
+                val cleanHandle = accountHandle.trim().ifBlank { "facebook.com/me" }
                 loginWithFacebookLoginApi(facebookAccount = cleanHandle)
             }
             IntegrationPlatform.THREADS -> {
-                val cleanHandle = accountHandle.trim().ifBlank { "@ivy.designs" }
+                val cleanHandle = accountHandle.trim().ifBlank { "@creator" }
                 authenticateSocialMediaAccount(
                     provider = SsoProvider.THREADS,
                     accountHandle = cleanHandle
@@ -420,8 +420,8 @@ class CalendarRepository(
         password: String
     ): SunriseUserProfile {
         val current = dataSource.loadUserProfile()
-        val cleanUsername = username.trim().ifBlank { "ivy.sunrise" }
-        val cleanName = displayName.trim().ifBlank { "Ivy Chen" }
+        val cleanUsername = username.trim().ifBlank { "user" }
+        val cleanName = displayName.trim().ifBlank { "Calendar Organizer" }
         val cleanEmail = email.trim().ifBlank { "$cleanUsername@sunrise.app" }
         val updated = current.copy(
             username = cleanUsername,
@@ -768,7 +768,7 @@ class CalendarRepository(
             GoogleSyncScope.entries.toSet()
         }
     ): GoogleSyncSummary {
-        val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val cleanEmail = googleEmail.trim().ifBlank { "calendar@account.local" }
         val currentProfile = dataSource.loadUserProfile()
         val displayFromEmail = cleanEmail.substringBefore("@")
             .split(".", "_", "-")
@@ -870,7 +870,7 @@ class CalendarRepository(
         val cleanTitle = title.trim().ifBlank { "New Google Calendar Task" }
         val cleanList = taskListName.trim().ifBlank { "My Tasks" }
         val googleSummary = dataSource.loadGoogleSyncSummary()
-        val accountHandle = googleSummary.googleAccountEmail.ifBlank { "ivy.chen@gmail.com" }
+        val accountHandle = googleSummary.googleAccountEmail.ifBlank { "calendar@account.local" }
         val taskEvent = CalendarEvent(
             id = "gtask-${UUID.randomUUID()}",
             title = cleanTitle,
@@ -1064,7 +1064,7 @@ class CalendarRepository(
     private fun recordGoogleCalendarMutation(operation: String, event: CalendarEvent) {
         val currentSummary = dataSource.loadGoogleSyncSummary()
         val account = currentSummary.googleAccountEmail.ifBlank {
-            event.socialHandle.ifBlank { "ivy.chen@gmail.com" }
+            event.socialHandle.ifBlank { "calendar@account.local" }
         }
         val googleTasksCount = _rawEvents.value.count { it.platform == IntegrationPlatform.TASKS }
         val googleEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
@@ -1107,12 +1107,15 @@ class CalendarRepository(
         token: OAuthTokenResult
     ): SunriseUserProfile {
         dataSource.saveOAuthAccessToken(provider, token.accessToken)
-        val handle = profile.email.ifBlank { profile.displayName }.ifBlank { provider.defaultAccountHandle }
+        if (token.refreshToken.isNotBlank()) {
+            dataSource.saveOAuthRefreshToken(provider, token.refreshToken)
+        }
+        val handle = profile.email.ifBlank { profile.displayName }.ifBlank { provider.providerName }
         val current = dataSource.loadUserProfile()
         val updated = current.copy(
-            username = if (current.isLoggedIn) current.username else handle.substringBefore("@").removePrefix("@").ifBlank { current.username },
-            displayName = if (current.isLoggedIn) current.displayName else profile.displayName.removePrefix("@").ifBlank { current.displayName },
-            email = if (current.isLoggedIn || profile.email.isBlank()) current.email else profile.email,
+            username = handle.substringBefore("@").removePrefix("@").ifBlank { current.username },
+            displayName = profile.displayName.removePrefix("@").ifBlank { current.displayName.ifBlank { handle } },
+            email = profile.email.ifBlank { current.email },
             isLoggedIn = true,
             authMethod = when (provider) {
                 SsoProvider.GOOGLE -> AuthMethod.GOOGLE_SSO
@@ -1130,16 +1133,17 @@ class CalendarRepository(
                 dataSource.loadGoogleSyncSummary().copy(
                     googleAccountEmail = handle,
                     isGoogleLoggedIn = true,
-                    lastSyncedTimestamp = "Signed in with Google (real OAuth) as $handle"
+                    lastSyncedTimestamp = "Signed in with Google as $handle"
                 )
             )
         }
         if (provider == SsoProvider.MICROSOFT) {
+            dataSource.updatePlatformLogin(IntegrationPlatform.TASKS, "$handle (Microsoft To Do)", isEnabled = true)
             dataSource.saveMicrosoftSyncSummary(
                 dataSource.loadMicrosoftSyncSummary().copy(
                     microsoftAccountEmail = handle,
                     isMicrosoftLoggedIn = true,
-                    lastSyncedTimestamp = "Signed in with Microsoft (real OAuth) as $handle"
+                    lastSyncedTimestamp = "Signed in with Microsoft 365 as $handle"
                 )
             )
         }
@@ -1150,13 +1154,13 @@ class CalendarRepository(
                 provider = provider,
                 platform = provider.linkedPlatform,
                 accountHandle = handle,
-                email = profile.email.ifBlank { provider.defaultEmail },
+                email = profile.email,
                 displayName = profile.displayName.ifBlank { handle },
                 accessTokenPreview = token.accessToken.take(24),
                 scopes = RealOAuthLoginService.scopesFor(provider),
                 isConnected = true,
-                authModeLabel = "Real OAuth 2.0 PKCE Browser Session",
-                authenticatedAtLabel = "Authenticated via ${provider.providerName} OAuth 2.0",
+                authModeLabel = "OAuth 2.0 PKCE / Device Session",
+                authenticatedAtLabel = "Authenticated via ${provider.providerName}",
                 syncedEventsCount = syncedForProvider
             )
         )
@@ -1165,22 +1169,196 @@ class CalendarRepository(
 
     fun hasRealOAuthToken(provider: SsoProvider): Boolean = dataSource.loadOAuthAccessToken(provider).isNotBlank()
 
-    /** Blocking network sync of Google Calendar, Google Tasks, Microsoft 365 Outlook & Facebook/Instagram/Threads Events API using stored real tokens. */
-    fun syncLiveCloudCalendars(from: LocalDate = anchorDate.minusDays(7)): Int {
+    fun hasSubscribedIcsUrls(): Boolean = dataSource.loadSubscribedIcsUrls().isNotEmpty()
+
+    fun loadCustomOAuthClientId(provider: SsoProvider): String = dataSource.loadCustomOAuthClientId(provider)
+
+    fun saveCustomOAuthClientId(provider: SsoProvider, clientId: String) {
+        dataSource.saveCustomOAuthClientId(provider, clientId)
+    }
+
+    fun loadSubscribedIcsUrls(): List<String> = dataSource.loadSubscribedIcsUrls()
+
+    fun removeSubscribedIcsUrl(url: String) {
+        val remaining = dataSource.loadSubscribedIcsUrls().filterNot { it.equals(url.trim(), ignoreCase = true) }
+        dataSource.saveSubscribedIcsUrls(remaining)
+    }
+
+    /** Subscribes to a live HTTPS/webcal `.ics` feed (e.g. Microsoft 365 Outlook `reachcalendar.ics` or Google `basic.ics`) and syncs immediately. */
+    fun subscribeAndSyncIcsUrl(url: String): Int {
+        val clean = url.trim()
+        if (clean.isBlank()) return 0
+        val updatedUrls = (dataSource.loadSubscribedIcsUrls() + clean).distinct()
+        dataSource.saveSubscribedIcsUrls(updatedUrls)
+        val tz = dataSource.loadAppCustomization().timeZoneId
+        val events = LiveCloudCalendarFetcher.fetchLiveIcsSubscriptionEvents(clean, anchorDate, tz)
+        if (events.isNotEmpty()) {
+            mergeIncomingCloudEvents(events)
+            val lower = clean.lowercase()
+            if ("outlook." in lower || "office365." in lower || "microsoft." in lower || "live.com" in lower) {
+                dataSource.updatePlatformLogin(IntegrationPlatform.MICROSOFT, "Microsoft 365 ICS Feed", isEnabled = true)
+                val msSummary = dataSource.loadMicrosoftSyncSummary()
+                dataSource.saveMicrosoftSyncSummary(
+                    msSummary.copy(
+                        microsoftAccountEmail = msSummary.microsoftAccountEmail.ifBlank { "Outlook 365 ICS Subscription" },
+                        isMicrosoftLoggedIn = true,
+                        syncedOutlookEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.MICROSOFT },
+                        lastSyncedTimestamp = "Synced ${events.size} events from Microsoft 365 ICS feed"
+                    )
+                )
+            } else if ("google.com" in lower) {
+                dataSource.updatePlatformLogin(IntegrationPlatform.GOOGLE_CALENDAR, "Google Calendar ICS Feed", isEnabled = true)
+            }
+            val currentIcal = dataSource.loadICalImportSummary()
+            dataSource.saveICalImportSummary(
+                currentIcal.copy(
+                    lastImportedFileName = clean.substringAfterLast('/').take(40).ifBlank { "Live ICS Feed" },
+                    importedEventsCount = currentIcal.importedEventsCount + events.size,
+                    subscribedIcalUrls = updatedUrls
+                )
+            )
+        }
+        return events.size
+    }
+
+    private fun resolveActiveAccessToken(
+        provider: SsoProvider,
+        registrations: Map<SsoProvider, OAuthClientRegistration>
+    ): String {
+        val storedAccess = dataSource.loadOAuthAccessToken(provider)
+        val storedRefresh = dataSource.loadOAuthRefreshToken(provider)
+        val reg = registrations[provider]
+        if (storedAccess.isBlank() && storedRefresh.isNotBlank() && reg != null && reg.isConfigured) {
+            val refreshed = RealOAuthLoginService.refreshAccessToken(reg, storedRefresh)
+            if (refreshed.isSuccess) {
+                dataSource.saveOAuthAccessToken(provider, refreshed.accessToken)
+                if (refreshed.refreshToken.isNotBlank()) {
+                    dataSource.saveOAuthRefreshToken(provider, refreshed.refreshToken)
+                }
+                return refreshed.accessToken
+            }
+        }
+        return storedAccess
+    }
+
+    /**
+     * Blocking network sync of Google Calendar & Tasks, Microsoft 365 Graph Calendar, Teams & To Do,
+     * Facebook/Instagram/Threads Events API, and subscribed live `.ics` feeds.
+     */
+    fun syncLiveCloudCalendars(
+        from: LocalDate = anchorDate.minusDays(14),
+        registrations: Map<SsoProvider, OAuthClientRegistration> = emptyMap()
+    ): Int {
         val incoming = mutableListOf<CalendarEvent>()
-        dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE).takeIf { it.isNotBlank() }?.let { token ->
-            incoming += LiveCloudCalendarFetcher.fetchGoogleCalendarEvents(token, from, days = 60)
-            incoming += LiveCloudCalendarFetcher.fetchGoogleTasks(token, anchorDate)
+        var msftCalendarsNames: List<String> = emptyList()
+        var msftEventsPulled = 0
+        var msftTeamsPulled = 0
+        var msftTodoPulled = 0
+
+        resolveActiveAccessToken(SsoProvider.GOOGLE, registrations).takeIf { it.isNotBlank() }?.let { token ->
+            var gEvents = LiveCloudCalendarFetcher.fetchGoogleCalendarEvents(token, from, days = 90)
+            if (gEvents.isEmpty()) {
+                val refresh = dataSource.loadOAuthRefreshToken(SsoProvider.GOOGLE)
+                val reg = registrations[SsoProvider.GOOGLE]
+                if (refresh.isNotBlank() && reg != null && reg.isConfigured) {
+                    val renewed = RealOAuthLoginService.refreshAccessToken(reg, refresh)
+                    if (renewed.isSuccess) {
+                        dataSource.saveOAuthAccessToken(SsoProvider.GOOGLE, renewed.accessToken)
+                        gEvents = LiveCloudCalendarFetcher.fetchGoogleCalendarEvents(renewed.accessToken, from, days = 90)
+                    }
+                }
+            }
+            val activeToken = dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE).ifBlank { token }
+            val gTasks = LiveCloudCalendarFetcher.fetchGoogleTasks(activeToken, anchorDate)
+            incoming += gEvents
+            incoming += gTasks
         }
-        dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).takeIf { it.isNotBlank() }?.let { token ->
-            incoming += LiveCloudCalendarFetcher.fetchMicrosoftCalendarEvents(token, from, days = 60)
+
+        resolveActiveAccessToken(SsoProvider.MICROSOFT, registrations).takeIf { it.isNotBlank() }?.let { token ->
+            var calList = LiveCloudCalendarFetcher.fetchMicrosoftCalendarsList(token)
+            var activeMsToken = token
+            if (calList.isEmpty()) {
+                val refresh = dataSource.loadOAuthRefreshToken(SsoProvider.MICROSOFT)
+                val reg = registrations[SsoProvider.MICROSOFT]
+                if (refresh.isNotBlank() && reg != null && reg.isConfigured) {
+                    val renewed = RealOAuthLoginService.refreshAccessToken(reg, refresh)
+                    if (renewed.isSuccess) {
+                        activeMsToken = renewed.accessToken
+                        dataSource.saveOAuthAccessToken(SsoProvider.MICROSOFT, activeMsToken)
+                        if (renewed.refreshToken.isNotBlank()) {
+                            dataSource.saveOAuthRefreshToken(SsoProvider.MICROSOFT, renewed.refreshToken)
+                        }
+                        calList = LiveCloudCalendarFetcher.fetchMicrosoftCalendarsList(activeMsToken)
+                    }
+                }
+            }
+            msftCalendarsNames = calList.map { it.second }
+            val mEvents = LiveCloudCalendarFetcher.fetchMicrosoftCalendarEvents(activeMsToken, from, days = 90)
+            val mTodos = LiveCloudCalendarFetcher.fetchMicrosoftToDoTasks(activeMsToken, anchorDate)
+            msftEventsPulled = mEvents.size
+            msftTeamsPulled = mEvents.count { it.meetingUrl.isNotBlank() }
+            msftTodoPulled = mTodos.size
+            incoming += mEvents
+            incoming += mTodos
         }
+
         dataSource.loadOAuthAccessToken(SsoProvider.FACEBOOK).takeIf { it.isNotBlank() }?.let { token ->
             incoming += LiveCloudCalendarFetcher.fetchFacebookAndMetaEvents(token, from)
         }
-        if (incoming.isEmpty()) return 0
-        mergeIncomingCloudEvents(incoming)
+
+        val tz = dataSource.loadAppCustomization().timeZoneId
+        dataSource.loadSubscribedIcsUrls().forEach { url ->
+            incoming += LiveCloudCalendarFetcher.fetchLiveIcsSubscriptionEvents(url, anchorDate, tz)
+        }
+
+        if (incoming.isNotEmpty()) {
+            mergeIncomingCloudEvents(incoming.distinctBy { "${it.id}_${it.date}_${it.startTime}" })
+        }
+
+        if (dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).isNotBlank()) {
+            val currentMs = dataSource.loadMicrosoftSyncSummary()
+            dataSource.saveMicrosoftSyncSummary(
+                currentMs.copy(
+                    isMicrosoftLoggedIn = true,
+                    syncedOutlookEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.MICROSOFT },
+                    syncedTeamsMeetingsCount = msftTeamsPulled,
+                    syncedToDoTasksCount = msftTodoPulled,
+                    syncedCalendars = msftCalendarsNames.ifEmpty { currentMs.syncedCalendars },
+                    lastSyncedTimestamp = "Microsoft 365 synced · $msftEventsPulled Outlook events, $msftTeamsPulled Teams, $msftTodoPulled To Do"
+                )
+            )
+        }
         return incoming.size
+    }
+
+    /** Pushes a newly created/updated event to Microsoft 365 Graph or Google Calendar if a real OAuth token is active. */
+    fun pushEventToConnectedCloudIfAvailable(event: CalendarEvent): Boolean {
+        return when (event.platform) {
+            IntegrationPlatform.MICROSOFT -> {
+                val token = dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT)
+                if (token.isNotBlank()) LiveCloudCalendarFetcher.pushMicrosoftCalendarEventToCloud(token, event) else false
+            }
+            IntegrationPlatform.GOOGLE_CALENDAR -> {
+                val token = dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE)
+                if (token.isNotBlank()) LiveCloudCalendarFetcher.pushGoogleCalendarEventToCloud(token, event) else false
+            }
+            else -> false
+        }
+    }
+
+    /** Deletes a cloud event from Microsoft 365 Graph or Google Calendar if a real OAuth token is active. */
+    fun deleteEventFromConnectedCloudIfAvailable(eventId: String): Boolean {
+        return when {
+            eventId.startsWith("msft-live-") -> {
+                val token = dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT)
+                if (token.isNotBlank()) LiveCloudCalendarFetcher.deleteMicrosoftCalendarEventInCloud(token, eventId) else false
+            }
+            eventId.startsWith("gcal-live-") -> {
+                val token = dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE)
+                if (token.isNotBlank()) LiveCloudCalendarFetcher.deleteGoogleCalendarEventInCloud(token, eventId) else false
+            }
+            else -> false
+        }
     }
 
     /**

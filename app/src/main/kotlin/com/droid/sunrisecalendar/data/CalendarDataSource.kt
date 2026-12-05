@@ -66,6 +66,12 @@ interface CalendarDataSource {
     fun savePostgresSyncStatus(status: PostgresqlDatabaseSyncStatus) {}
     fun loadOAuthAccessToken(provider: SsoProvider): String = ""
     fun saveOAuthAccessToken(provider: SsoProvider, token: String) {}
+    fun loadOAuthRefreshToken(provider: SsoProvider): String = ""
+    fun saveOAuthRefreshToken(provider: SsoProvider, refreshToken: String) {}
+    fun loadCustomOAuthClientId(provider: SsoProvider): String = ""
+    fun saveCustomOAuthClientId(provider: SsoProvider, clientId: String) {}
+    fun loadSubscribedIcsUrls(): List<String> = emptyList()
+    fun saveSubscribedIcsUrls(urls: List<String>) {}
     fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> = emptyList()
     fun saveSocialAuthSession(session: SocialAuthSessionRecord) {}
     fun removeSocialAuthSession(provider: SsoProvider) {}
@@ -98,21 +104,51 @@ interface CalendarDataSource {
 }
 
 object SunriseSeedData {
+    val LEGACY_DEMO_EVENT_IDS: Set<String> = setOf(
+        "gcal-morning-sync",
+        "msft-q4-exec-review",
+        "threads-audio-design",
+        "fb-indie-rooftop-concert",
+        "bday-marcus-vance",
+        "task-ship-widget",
+        "gcal-design-critique",
+        "threads-creator-ama",
+        "gcal-dinner-reservation",
+        "fb-farmers-market",
+        "bday-elena-rostova",
+        "threads-sunday-sketch"
+    )
+
+    val LEGACY_DEMO_EVENT_PREFIXES: List<String> = listOf(
+        "msft-teams-",
+        "msft-onedrive-",
+        "gcal-eco-",
+        "gtask-eco-",
+        "fb-sync-",
+        "threads-sync-",
+        "ical-sample-",
+        "extra-sync-"
+    )
+
+    fun freshPlatformAccounts(): List<PlatformAccount> =
+        IntegrationPlatform.entries.map { platform ->
+            PlatformAccount(
+                platform = platform,
+                accountHandle = platform.defaultAccount,
+                isEnabled = true,
+                syncedEventCount = 0,
+                lastSyncedLabel = "Not connected · Sign in to sync"
+            )
+        }
+
     fun defaultPlatformAccounts(): List<PlatformAccount> =
         IntegrationPlatform.entries.map { platform ->
             PlatformAccount(
                 platform = platform,
                 accountHandle = platform.defaultAccount,
                 isEnabled = true,
-                syncedEventCount = when (platform) {
-                    IntegrationPlatform.GOOGLE_CALENDAR -> 6
-                    IntegrationPlatform.MICROSOFT -> 2
-                    IntegrationPlatform.FACEBOOK -> 3
-                    IntegrationPlatform.THREADS -> 3
-                    IntegrationPlatform.BIRTHDAYS -> 2
-                    IntegrationPlatform.TASKS -> 2
-                },
-                lastSyncedLabel = "Connected · Live feed"
+                syncedEventCount = 0,
+                lastSyncedLabel = "Ready to sync"
             )
         }
 
@@ -130,9 +166,9 @@ object SunriseSeedData {
             color = EventColor.GOOGLE_BLUE,
             recurrence = RecurrenceRule.DAILY,
             rsvpStatus = RsvpStatus.GOING,
-            socialHandle = "ivy.chen@gmail.com",
+            socialHandle = "calendar@account.local",
             meetingUrl = "meet.google.com/sun-morn-sync",
-            attendees = listOf("Ivy Chen", "Marcus Vance", "Elena Rostova", "Devon Brooks"),
+            attendees = listOf("Calendar Organizer", "Marcus Vance", "Elena Rostova", "Devon Brooks"),
             reminderMinutes = 10
         ),
         CalendarEvent(
@@ -148,9 +184,9 @@ object SunriseSeedData {
             color = EventColor.MICROSOFT_BLUE,
             recurrence = RecurrenceRule.NONE,
             rsvpStatus = RsvpStatus.GOING,
-            socialHandle = "ivy.chen@outlook.com",
+            socialHandle = "calendar@microsoft365.local",
             meetingUrl = "teams.microsoft.com/l/meetup-join/sunrise-remix",
-            attendees = listOf("ivy.chen@outlook.com", "elena.rostova@outlook.com"),
+            attendees = listOf("calendar@microsoft365.local", "elena.rostova@outlook.com"),
             reminderMinutes = 15,
             driveAttachments = listOf("OneDrive_Enterprise_Roadmap.pptx")
         ),
@@ -162,14 +198,14 @@ object SunriseSeedData {
             startTime = LocalTime.of(11, 30),
             endTime = LocalTime.of(12, 30),
             isAllDay = false,
-            location = "Threads Audio Room · @ivy.designs",
+            location = "Threads Audio Room · @creator",
             platform = IntegrationPlatform.THREADS,
             color = EventColor.THREADS_VIOLET,
             recurrence = RecurrenceRule.NONE,
             rsvpStatus = RsvpStatus.GOING,
-            socialHandle = "@ivy.designs",
-            meetingUrl = "threads.net/@ivy.designs/live",
-            attendees = listOf("@ivy.designs", "@motion.craft", "@compose.daily"),
+            socialHandle = "@creator",
+            meetingUrl = "threads.net/@creator/live",
+            attendees = listOf("@creator", "@motion.craft", "@compose.daily"),
             reminderMinutes = 15
         ),
         CalendarEvent(
@@ -186,7 +222,7 @@ object SunriseSeedData {
             recurrence = RecurrenceRule.NONE,
             rsvpStatus = RsvpStatus.GOING,
             socialHandle = "Google Tasks",
-            attendees = listOf("Ivy Chen"),
+            attendees = listOf("Calendar Organizer"),
             reminderMinutes = 30,
             isCompleted = false
         ),
@@ -237,9 +273,9 @@ object SunriseSeedData {
             color = EventColor.GOOGLE_BLUE,
             recurrence = RecurrenceRule.WEEKLY,
             rsvpStatus = RsvpStatus.GOING,
-            socialHandle = "ivy.chen@gmail.com",
+            socialHandle = "calendar@account.local",
             meetingUrl = "meet.google.com/gln-arch-rev",
-            attendees = listOf("Ivy Chen", "Samir Shah", "Hannah Abbott"),
+            attendees = listOf("Calendar Organizer", "Samir Shah", "Hannah Abbott"),
             reminderMinutes = 15
         ),
         CalendarEvent(
@@ -257,7 +293,7 @@ object SunriseSeedData {
             rsvpStatus = RsvpStatus.INTERESTED,
             socialHandle = "@sunrise.design",
             meetingUrl = "threads.net/@sunrise.design",
-            attendees = listOf("@sunrise.design", "@ivy.designs"),
+            attendees = listOf("@sunrise.design", "@creator"),
             reminderMinutes = 15
         ),
         CalendarEvent(
@@ -280,7 +316,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "gcal-dinner-rsvp",
             title = "Team Celebration Dinner at Nopa",
-            description = "Reservation for 6 under Ivy Chen. Celebrating the v1.0 Sunrise Calendar milestone.",
+            description = "Reservation for 6 under Calendar Organizer. Celebrating the v1.0 Sunrise Calendar milestone.",
             date = anchorDate.plusDays(2),
             startTime = LocalTime.of(19, 0),
             endTime = LocalTime.of(21, 0),
@@ -290,8 +326,8 @@ object SunriseSeedData {
             color = EventColor.AMBER_GOLD,
             recurrence = RecurrenceRule.NONE,
             rsvpStatus = RsvpStatus.GOING,
-            socialHandle = "ivy.chen@gmail.com",
-            attendees = listOf("Ivy Chen", "Marcus Vance", "Elena Rostova", "Samir Shah"),
+            socialHandle = "calendar@account.local",
+            attendees = listOf("Calendar Organizer", "Marcus Vance", "Elena Rostova", "Samir Shah"),
             reminderMinutes = 60
         ),
         CalendarEvent(
@@ -325,7 +361,7 @@ object SunriseSeedData {
             recurrence = RecurrenceRule.NONE,
             rsvpStatus = RsvpStatus.GOING,
             socialHandle = "Google Tasks",
-            attendees = listOf("Ivy Chen"),
+            attendees = listOf("Calendar Organizer"),
             reminderMinutes = 15,
             isCompleted = true
         ),
@@ -364,7 +400,7 @@ object SunriseSeedData {
             rsvpStatus = RsvpStatus.INTERESTED,
             socialHandle = "@threads.design",
             meetingUrl = "threads.net/@threads.design",
-            attendees = listOf("@threads.design", "@ivy.designs"),
+            attendees = listOf("@threads.design", "@creator"),
             reminderMinutes = 15
         ),
         CalendarEvent(
@@ -453,7 +489,7 @@ object SunriseSeedData {
         anchorDate: LocalDate,
         scopes: Set<GoogleSyncScope>
     ): List<CalendarEvent> {
-        val cleanEmail = googleEmail.trim().ifBlank { "ivy.chen@gmail.com" }
+        val cleanEmail = googleEmail.trim().ifBlank { "calendar@account.local" }
         val results = mutableListOf<CalendarEvent>()
 
         if (GoogleSyncScope.CALENDAR_EVENTS in scopes) {
@@ -626,7 +662,7 @@ object SunriseSeedData {
         microsoftEmail: String,
         anchorDate: LocalDate
     ): List<CalendarEvent> {
-        val cleanEmail = microsoftEmail.trim().ifBlank { "ivy.chen@outlook.com" }
+        val cleanEmail = microsoftEmail.trim().ifBlank { "calendar@microsoft365.local" }
         return listOf(
             CalendarEvent(
                 id = "msft-sync-teams-exec",
@@ -675,7 +711,7 @@ object SunriseSeedData {
         facebookHandle: String,
         anchorDate: LocalDate
     ): List<CalendarEvent> {
-        val cleanHandle = facebookHandle.trim().ifBlank { "fb.com/ivy.sunrise" }
+        val cleanHandle = facebookHandle.trim().ifBlank { "facebook.com/me" }
         return listOf(
             CalendarEvent(
                 id = "fb-social-sync-meetup",
@@ -722,7 +758,7 @@ object SunriseSeedData {
         threadsHandle: String,
         anchorDate: LocalDate
     ): List<CalendarEvent> {
-        val cleanHandle = threadsHandle.trim().ifBlank { "@ivy.designs" }
+        val cleanHandle = threadsHandle.trim().ifBlank { "@creator" }
             .let { if (it.startsWith("@") || it.contains("@")) it else "@$it" }
         return listOf(
             CalendarEvent(
@@ -893,6 +929,9 @@ class InMemoryCalendarDataSource(
 
     private var postgresStatus = PostgresqlDatabaseSyncStatus()
     private val oauthTokens = mutableMapOf<SsoProvider, String>()
+    private val oauthRefreshTokens = mutableMapOf<SsoProvider, String>()
+    private val customOAuthClientIds = mutableMapOf<SsoProvider, String>()
+    private var subscribedIcsUrls = emptyList<String>()
     private val socialSessions = mutableMapOf<SsoProvider, SocialAuthSessionRecord>()
     private val googleSyncJournal = mutableListOf<GoogleCalendarSyncJournalEntry>()
     private val aclEntries = mutableListOf<CalendarAclEntry>()
@@ -928,6 +967,19 @@ class InMemoryCalendarDataSource(
     override fun saveOAuthAccessToken(provider: SsoProvider, token: String) {
         oauthTokens[provider] = token
     }
+    override fun loadOAuthRefreshToken(provider: SsoProvider): String = oauthRefreshTokens[provider].orEmpty()
+    override fun saveOAuthRefreshToken(provider: SsoProvider, refreshToken: String) {
+        oauthRefreshTokens[provider] = refreshToken
+    }
+    override fun loadCustomOAuthClientId(provider: SsoProvider): String = customOAuthClientIds[provider].orEmpty()
+    override fun saveCustomOAuthClientId(provider: SsoProvider, clientId: String) {
+        if (clientId.isBlank()) customOAuthClientIds.remove(provider)
+        else customOAuthClientIds[provider] = clientId.trim()
+    }
+    override fun loadSubscribedIcsUrls(): List<String> = subscribedIcsUrls
+    override fun saveSubscribedIcsUrls(urls: List<String>) {
+        subscribedIcsUrls = urls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
     override fun loadSocialAuthSessions(): List<SocialAuthSessionRecord> =
         socialSessions.values.sortedBy { it.provider.ordinal }
     override fun saveSocialAuthSession(session: SocialAuthSessionRecord) {
@@ -936,6 +988,7 @@ class InMemoryCalendarDataSource(
     override fun removeSocialAuthSession(provider: SsoProvider) {
         socialSessions.remove(provider)
         oauthTokens.remove(provider)
+        oauthRefreshTokens.remove(provider)
     }
     override fun loadGoogleSyncJournal(): List<GoogleCalendarSyncJournalEntry> =
         googleSyncJournal.toList()
@@ -954,6 +1007,9 @@ class InMemoryCalendarDataSource(
     override fun resetToFreshInstallation() {
         postgresStatus = PostgresqlDatabaseSyncStatus()
         oauthTokens.clear()
+        oauthRefreshTokens.clear()
+        customOAuthClientIds.clear()
+        subscribedIcsUrls = emptyList()
         socialSessions.clear()
         googleSyncJournal.clear()
         aclEntries.clear()

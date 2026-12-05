@@ -128,9 +128,9 @@ data class GoogleDriveAttachment(
 )
 
 data class GoogleSyncSummary(
-    val googleAccountEmail: String = "ivy.chen@gmail.com",
+    val googleAccountEmail: String = "",
     val isGoogleLoggedIn: Boolean = false,
-    val lastSyncedTimestamp: String = "Ready to sync with Google Account",
+    val lastSyncedTimestamp: String = "Not signed in · Connect your Google account to sync",
     val enabledScopes: Set<GoogleSyncScope> = GoogleSyncScope.entries.toSet(),
     val syncedContacts: List<GoogleContactItem> = emptyList(),
     val syncedDriveFiles: List<GoogleDriveAttachment> = emptyList(),
@@ -139,11 +139,13 @@ data class GoogleSyncSummary(
 )
 
 data class MicrosoftSyncSummary(
-    val microsoftAccountEmail: String = "ivy.chen@outlook.com",
+    val microsoftAccountEmail: String = "",
     val isMicrosoftLoggedIn: Boolean = false,
-    val lastSyncedTimestamp: String = "Ready to sync with Microsoft Outlook & 365",
+    val lastSyncedTimestamp: String = "Not signed in · Connect Microsoft 365 to sync Outlook & To Do",
     val syncedOutlookEventsCount: Int = 0,
     val syncedTeamsMeetingsCount: Int = 0,
+    val syncedToDoTasksCount: Int = 0,
+    val syncedCalendars: List<String> = emptyList(),
     val syncedOneDriveFiles: List<String> = emptyList()
 ) {
     val microsoftEmail: String get() = microsoftAccountEmail
@@ -200,7 +202,7 @@ data class TwoFactorAuthState(
     val isEnabled: Boolean = false,
     val isVerified: Boolean = false,
     val totpSecretBase32: String = "JBSWY3DPEHPK3PXP",
-    val otpAuthUri: String = "otpauth://totp/SunriseRemix:ivy.sunrise?secret=JBSWY3DPEHPK3PXP&issuer=SunriseRemix",
+    val otpAuthUri: String = "otpauth://totp/SunriseRemix:account?secret=JBSWY3DPEHPK3PXP&issuer=SunriseRemix",
     val currentExpectedCode: String = "482910",
     val lastVerifiedAt: String = "Not verified yet"
 ) {
@@ -208,7 +210,7 @@ data class TwoFactorAuthState(
     val qrCodePayload: String get() = otpAuthUri
     val lastVerifiedCode: String get() = currentExpectedCode
     val issuer: String get() = "SunriseRemix"
-    val accountLabel: String get() = otpAuthUri.substringAfter("SunriseRemix:", "ivy.sunrise").substringBefore("?")
+    val accountLabel: String get() = otpAuthUri.substringAfter("SunriseRemix:", "account").substringBefore("?")
 }
 
 data class OAuthApiLoginSession(
@@ -323,10 +325,7 @@ data class ICalImportSummary(
     val lastImportedFileName: String = "None",
     val importedEventsCount: Int = 0,
     val lastExportedFilePath: String = "",
-    val subscribedIcalUrls: List<String> = listOf(
-        "https://calendar.google.com/calendar/ical/sunrise.remix/basic.ics",
-        "https://outlook.office365.com/owa/calendar/sunrise.remix/reachcalendar.ics"
-    )
+    val subscribedIcalUrls: List<String> = emptyList()
 ) {
     val lastImportStatus: String get() = "Imported $importedEventsCount events from $lastImportedFileName"
 }
@@ -396,8 +395,8 @@ enum class SsoProvider(
     GOOGLE(
         providerName = "Google",
         buttonLabel = "Sign in with Google",
-        defaultAccountHandle = "ivy.chen@gmail.com",
-        defaultEmail = "ivy.chen@gmail.com",
+        defaultAccountHandle = "",
+        defaultEmail = "",
         brandColorHex = 0xFF4285F4,
         linkedPlatform = IntegrationPlatform.GOOGLE_CALENDAR,
         realLoginPageUrl = "https://accounts.google.com/ServiceLogin?service=cl&continue=https://calendar.google.com",
@@ -406,8 +405,8 @@ enum class SsoProvider(
     MICROSOFT(
         providerName = "Microsoft 365",
         buttonLabel = "Sign in with Microsoft 365",
-        defaultAccountHandle = "ivy.chen@outlook.com",
-        defaultEmail = "ivy.chen@outlook.com",
+        defaultAccountHandle = "",
+        defaultEmail = "",
         brandColorHex = 0xFF0078D4,
         linkedPlatform = IntegrationPlatform.MICROSOFT,
         realLoginPageUrl = "https://login.microsoftonline.com/",
@@ -416,8 +415,8 @@ enum class SsoProvider(
     FACEBOOK(
         providerName = "Facebook",
         buttonLabel = "Sign in with Facebook (Events API)",
-        defaultAccountHandle = "fb.com/ivy.sunrise",
-        defaultEmail = "ivy.facebook@sunrise.app",
+        defaultAccountHandle = "",
+        defaultEmail = "",
         brandColorHex = 0xFF1877F2,
         linkedPlatform = IntegrationPlatform.FACEBOOK,
         realLoginPageUrl = "https://www.facebook.com/login.php",
@@ -426,8 +425,8 @@ enum class SsoProvider(
     THREADS(
         providerName = "Instagram / Threads",
         buttonLabel = "Connect Instagram & Threads",
-        defaultAccountHandle = "@ivy.designs",
-        defaultEmail = "ivy.threads@sunrise.app",
+        defaultAccountHandle = "",
+        defaultEmail = "",
         brandColorHex = 0xFF7C4DFF,
         linkedPlatform = IntegrationPlatform.THREADS,
         realLoginPageUrl = "https://www.threads.net/login",
@@ -445,9 +444,9 @@ enum class AuthMethod(val label: String) {
 }
 
 data class SunriseUserProfile(
-    val username: String = "ivy.sunrise",
-    val displayName: String = "Ivy Chen",
-    val email: String = "ivy.chen@sunrise.app",
+    val username: String = "",
+    val displayName: String = "",
+    val email: String = "",
     val isLoggedIn: Boolean = false,
     val authMethod: AuthMethod = AuthMethod.USERNAME_PASSWORD,
     val connectedSsoProviders: Set<SsoProvider> = emptySet(),
@@ -491,67 +490,67 @@ enum class IntegrationPlatform(
     GOOGLE_CALENDAR(
         displayName = "Google Calendar",
         subtitle = "Primary schedule, Google Meet links & workspace rooms",
-        onboardingPrompt = "Sign in with Google Login API to sync your daily meetings, Google Meet video links, Google Contacts, Drive attachments, and personal reminders automatically.",
-        loginButtonLabel = "Sign in with Google API",
+        onboardingPrompt = "Sign in with Google to sync your daily meetings, Google Meet video links, Contacts, Drive attachments, and reminders.",
+        loginButtonLabel = "Sign in with Google",
         inputLabel = "Google Email Address",
         badgeLabel = "GCal",
         brandColorHex = 0xFF4285F4,
-        defaultAccount = "ivy.chen@gmail.com",
+        defaultAccount = "Not connected",
         realLoginPageUrl = "https://accounts.google.com/ServiceLogin?service=cl&continue=https://calendar.google.com"
     ),
     MICROSOFT(
-        displayName = "Microsoft Outlook & 365",
-        subtitle = "Outlook Calendar, Microsoft Teams links & OneDrive files",
-        onboardingPrompt = "Sign in with your Microsoft 365 / Outlook account to sync Exchange calendars, Microsoft Teams video calls, and OneDrive meeting attachments.",
-        loginButtonLabel = "Sign in with Microsoft",
-        inputLabel = "Microsoft / Outlook Email",
+        displayName = "Microsoft 365 & Outlook",
+        subtitle = "Outlook 365 Calendar, Microsoft Teams links & To Do",
+        onboardingPrompt = "Sign in with your Microsoft 365 / Outlook account to sync Exchange calendars, Microsoft Teams calls, and Microsoft To Do.",
+        loginButtonLabel = "Sign in with Microsoft 365",
+        inputLabel = "Microsoft 365 / Outlook Email",
         badgeLabel = "Outlook",
         brandColorHex = 0xFF0078D4,
-        defaultAccount = "ivy.chen@outlook.com",
-        realLoginPageUrl = "https://login.live.com/login.srf"
+        defaultAccount = "Not connected",
+        realLoginPageUrl = "https://login.microsoftonline.com/"
     ),
     FACEBOOK(
         displayName = "Facebook Events",
         subtitle = "Community gatherings, concerts & friend RSVPs",
-        onboardingPrompt = "Log in with Facebook Login API so Sunrise Remix can show concerts, local events, and gatherings your friends are Going to or Interested in.",
-        loginButtonLabel = "Log in with Facebook API",
+        onboardingPrompt = "Sign in with Facebook Events API so Sunrise Remix can link events you are Going to or Interested in.",
+        loginButtonLabel = "Sign in with Facebook",
         inputLabel = "Facebook Profile or Email",
         badgeLabel = "Facebook",
         brandColorHex = 0xFF1877F2,
-        defaultAccount = "fb.com/ivy.sunrise",
+        defaultAccount = "Not connected",
         realLoginPageUrl = "https://www.facebook.com/login.php"
     ),
     THREADS(
         displayName = "Threads & Instagram",
-        subtitle = "Creator AMAs, Instagram Live rooms & community threads",
-        onboardingPrompt = "Connect your Threads / Instagram @handle to track scheduled Threads Live audio rooms, Instagram creator Q&As, and community drops in your timeline.",
-        loginButtonLabel = "Log in with Threads / Instagram",
+        subtitle = "Creator AMAs, Instagram Live rooms & community events",
+        onboardingPrompt = "Connect your Instagram / Threads @handle to link scheduled creator events into your timeline.",
+        loginButtonLabel = "Connect Instagram / Threads",
         inputLabel = "Threads / Instagram @handle",
         badgeLabel = "Threads",
         brandColorHex = 0xFF7C4DFF,
-        defaultAccount = "@ivy.designs",
+        defaultAccount = "Not connected",
         realLoginPageUrl = "https://www.threads.net/login"
     ),
     BIRTHDAYS(
         displayName = "Birthdays & Celebrations",
-        subtitle = "Sunrise birthday cards from Google Contacts & social graphs",
-        onboardingPrompt = "Enable Sunrise Birthday Cards to import friend birthdays from Google Contacts, Microsoft Outlook & Facebook with morning celebration reminders.",
+        subtitle = "Birthday reminders from device & cloud contacts",
+        onboardingPrompt = "Enable Birthday Cards to show birthdays from your connected device and cloud contacts.",
         loginButtonLabel = "Connect Birthday Feed",
-        inputLabel = "Contacts / Social Group Name",
+        inputLabel = "Contacts Group Name",
         badgeLabel = "Birthday",
         brandColorHex = 0xFFFF5A36,
-        defaultAccount = "Synced Contacts & Friends",
+        defaultAccount = "Contacts & Calendar",
         realLoginPageUrl = "https://contacts.google.com/"
     ),
     TASKS(
-        displayName = "Google Calendar Tasks",
-        subtitle = "Checkable Google Tasks, due dates & daily action items",
-        onboardingPrompt = "Connect Google Calendar Tasks & local reminders so you can check off to-dos directly inside your Agenda, Daily, and Month views.",
-        loginButtonLabel = "Sign in to Google Tasks",
-        inputLabel = "Google Tasks Account",
+        displayName = "Tasks & To Do",
+        subtitle = "Checkable Google Tasks, Microsoft To Do & action items",
+        onboardingPrompt = "Connect Google Tasks & Microsoft To Do so you can check off tasks directly in your schedule.",
+        loginButtonLabel = "Connect Tasks",
+        inputLabel = "Tasks Account",
         badgeLabel = "Task",
         brandColorHex = 0xFF00BFA5,
-        defaultAccount = "ivy.chen@gmail.com (Google Tasks)",
+        defaultAccount = "Not connected",
         realLoginPageUrl = "https://tasks.google.com/"
     )
 }

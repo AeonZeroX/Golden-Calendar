@@ -86,7 +86,7 @@ data class CalendarUiState(
     val layoutOverrideMode: LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT,
     val widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
     val appCustomization: AppCustomizationConfig = AppCustomizationConfig(),
-    val lastSyncStatus: String = "Connected · Google, Microsoft, Facebook & Threads/Instagram active",
+    val lastSyncStatus: String = "Ready · Add your accounts or phone calendars to sync",
     val widgetShowWeather: Boolean = true,
     val widgetShowSocialBadges: Boolean = true,
     val knownTags: List<String> = CalendarRepository.DEFAULT_TAG_SUGGESTIONS,
@@ -95,6 +95,9 @@ data class CalendarUiState(
     val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
     val prefilledEditorStartTime: LocalTime? = null,
     val deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
+    val customOAuthClientIds: Map<SsoProvider, String> = emptyMap(),
+    val microsoftDeviceCodeChallenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge? = null,
+    val subscribedIcsUrls: List<String> = emptyList(),
     val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
     val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
@@ -663,7 +666,7 @@ class CalendarViewModel(
 
     fun syncGoogleTasksWithGoogleAccount(): GoogleSyncSummary {
         val currentSummary = _uiState.value.googleSyncSummary
-        val targetEmail = currentSummary.googleAccountEmail.ifBlank { "ivy.chen@gmail.com" }
+        val targetEmail = currentSummary.googleAccountEmail.ifBlank { "calendar@account.local" }
         val updatedScopes = currentSummary.enabledScopes + GoogleSyncScope.GOOGLE_TASKS
         return loginAndSyncGoogleAccount(
             googleEmail = targetEmail,
@@ -961,6 +964,13 @@ class CalendarViewModel(
             isModifiedByUser = event.isModifiedByUser || isEdit
         )
         val saved = repository.saveEventWithScope(normalized, scope)
+        val hasCloudPushTarget = (saved.platform == IntegrationPlatform.MICROSOFT && repository.hasRealOAuthToken(SsoProvider.MICROSOFT)) ||
+            (saved.platform == IntegrationPlatform.GOOGLE_CALENDAR && repository.hasRealOAuthToken(SsoProvider.GOOGLE))
+        if (hasCloudPushTarget) {
+            Thread {
+                runCatching { repository.pushEventToConnectedCloudIfAvailable(saved) }
+            }.start()
+        }
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
             isEventEditorOpen = false,
@@ -1059,10 +1069,32 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(isPostgresSyncInProgress = inProgress)
     }
 
+    fun saveCustomOAuthClientId(provider: SsoProvider, clientId: String) {
+        repository.saveCustomOAuthClientId(provider, clientId)
+        recomputeState()
+    }
+
+    fun setMicrosoftDeviceCodeChallenge(challenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge?) {
+        _uiState.value = _uiState.value.copy(microsoftDeviceCodeChallenge = challenge)
+    }
+
+    fun removeSubscribedIcsUrl(url: String) {
+        repository.removeSubscribedIcsUrl(url)
+        recomputeState()
+        onWidgetChanged()
+    }
+
     fun deleteEvent(
         eventId: String,
         scope: com.droid.sunrisecalendar.model.RecurrenceEditScope = com.droid.sunrisecalendar.model.RecurrenceEditScope.ALL_INSTANCES
     ) {
+        if ((eventId.startsWith("msft-live-") && repository.hasRealOAuthToken(SsoProvider.MICROSOFT)) ||
+            (eventId.startsWith("gcal-live-") && repository.hasRealOAuthToken(SsoProvider.GOOGLE))
+        ) {
+            Thread {
+                runCatching { repository.deleteEventFromConnectedCloudIfAvailable(eventId) }
+            }.start()
+        }
         repository.deleteEventWithScope(eventId, scope)
         _uiState.value = _uiState.value.copy(
             inspectingEvent = null,
@@ -1173,6 +1205,8 @@ class CalendarViewModel(
             icalImportSummary = repository.loadICalImportSummary(),
             knownTags = repository.allKnownTags(),
             deviceCalendars = repository.loadDeviceCalendars(),
+            customOAuthClientIds = SsoProvider.entries.associateWith { repository.loadCustomOAuthClientId(it) },
+            subscribedIcsUrls = repository.loadSubscribedIcsUrls(),
             postgresSyncStatus = repository.loadPostgresSyncStatus(),
             socialAuthSessions = repository.loadSocialAuthSessions(),
             googleSyncJournal = repository.loadGoogleSyncJournal(),

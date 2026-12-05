@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
@@ -85,6 +86,12 @@ class MainActivity : ComponentActivity() {
                     onLaunchRealOAuthLogin = { provider, loginHint ->
                         launchRealProviderLogin(provider, loginHint)
                     },
+                    onStartMicrosoftDeviceCodeFlow = { clientIdOverride ->
+                        startMicrosoftDeviceCodeLogin(repository, calendarViewModel, clientIdOverride)
+                    },
+                    onSubscribeLiveIcsUrl = { url ->
+                        subscribeAndSyncLiveIcsFeed(repository, calendarViewModel, url)
+                    },
                     onSyncPostgresNow = {
                         triggerBackgroundCloudAndPostgresSync(repository, calendarViewModel, manualTrigger = true)
                     }
@@ -133,12 +140,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun registrationFor(provider: SsoProvider): OAuthClientRegistration {
-        val clientId = when (provider) {
+        val customClientId = activeRepository?.loadCustomOAuthClientId(provider).orEmpty().trim()
+        val xmlClientId = when (provider) {
             SsoProvider.GOOGLE -> getString(R.string.google_oauth_client_id)
             SsoProvider.MICROSOFT -> getString(R.string.microsoft_oauth_client_id)
             SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_id)
             SsoProvider.THREADS -> getString(R.string.threads_oauth_client_id)
         }.trim()
+        val clientId = customClientId.ifBlank { xmlClientId }
         val clientSecret = when (provider) {
             SsoProvider.THREADS -> getString(R.string.threads_oauth_client_secret).trim()
             SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_secret).trim()
@@ -150,6 +159,94 @@ class MainActivity : ComponentActivity() {
             redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI,
             clientSecret = clientSecret
         )
+    }
+
+    private fun allRegistrationsMap(): Map<SsoProvider, OAuthClientRegistration> =
+        SsoProvider.entries.associateWith { registrationFor(it) }
+
+    private fun startMicrosoftDeviceCodeLogin(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        clientIdOverride: String
+    ) {
+        val cleanOverride = clientIdOverride.trim()
+        if (cleanOverride.isNotBlank()) {
+            viewModel.saveCustomOAuthClientId(SsoProvider.MICROSOFT, cleanOverride)
+        }
+        val activeClientId = registrationFor(SsoProvider.MICROSOFT).clientId
+        lifecycleScope.launch {
+            val challenge = withContext(Dispatchers.IO) {
+                MicrosoftDeviceCodeAuthService.requestDeviceCode(activeClientId)
+            }
+            viewModel.setMicrosoftDeviceCodeChallenge(challenge)
+            if (!challenge.isValid) {
+                val err = challenge.error.ifBlank { "Unable to start Microsoft 365 Device Code sign-in" }
+                viewModel.reportStatus(err)
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, err)
+                return@launch
+            }
+            SunriseCustomTabsLauncher.launchOAuthUrl(this@MainActivity, challenge.verificationUri)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                applicationContext,
+                "Enter Microsoft 365 code ${challenge.userCode} at microsoft.com/devicelogin"
+            )
+            val pollIntervalMs = (challenge.intervalSeconds.coerceIn(3, 15)) * 1_000L
+            val deadlineMs = System.currentTimeMillis() + (challenge.expiresInSeconds * 1_000L)
+            while (isActive && System.currentTimeMillis() < deadlineMs) {
+                delay(pollIntervalMs)
+                val polled = withContext(Dispatchers.IO) {
+                    MicrosoftDeviceCodeAuthService.pollTokenOnce(activeClientId, challenge.deviceCode)
+                }
+                if (polled.isSuccess) {
+                    val syncMsg = withContext(Dispatchers.IO) {
+                        val profile = RealOAuthLoginService.fetchAccountProfile(SsoProvider.MICROSOFT, polled.accessToken)
+                        withContext(Dispatchers.Main) {
+                            viewModel.setMicrosoftDeviceCodeChallenge(null)
+                            viewModel.completeRealOAuthLogin(SsoProvider.MICROSOFT, profile, polled)
+                        }
+                        val count = repository.syncLiveCloudCalendars(registrations = allRegistrationsMap())
+                        SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
+                        "Signed in to Microsoft 365 (${profile.email.ifBlank { profile.displayName }}) · synced $count items"
+                    }
+                    viewModel.refreshFromRepository(syncMsg)
+                    SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, syncMsg)
+                    SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+                    return@launch
+                }
+                val errLower = polled.error.lowercase()
+                if ("authorization_pending" !in errLower && "slow_down" !in errLower && polled.error.isNotBlank()) {
+                    viewModel.setMicrosoftDeviceCodeChallenge(null)
+                    viewModel.reportStatus(polled.error)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun subscribeAndSyncLiveIcsFeed(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        icsUrl: String
+    ) {
+        val clean = icsUrl.trim()
+        if (clean.isBlank()) return
+        lifecycleScope.launch {
+            viewModel.setPostgresSyncInProgress(true)
+            val count = withContext(Dispatchers.IO) {
+                val imported = repository.subscribeAndSyncIcsUrl(clean)
+                SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
+                imported
+            }
+            viewModel.setPostgresSyncInProgress(false)
+            val msg = if (count > 0) {
+                "Synced $count events from live calendar ICS feed"
+            } else {
+                "Saved ICS subscription · check URL or network if 0 events appeared"
+            }
+            viewModel.refreshFromRepository(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+        }
     }
 
     private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
@@ -219,7 +316,7 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Main) {
                     activeViewModel?.completeRealOAuthLogin(pending.provider, profile, tokenResult)
                 }
-                val cloudCount = repository.syncLiveCloudCalendars()
+                val cloudCount = repository.syncLiveCloudCalendars(registrations = allRegistrationsMap())
                 if (repository.loadPostgresSyncStatus().isConfigured) {
                     repository.syncWithPostgresql()
                 }
@@ -240,15 +337,18 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val hasDeviceCalendarPerm = AndroidSystemCalendarSyncBridge.hasCalendarPermissions(applicationContext)
             val hasCloudToken = SsoProvider.entries.any { repository.hasRealOAuthToken(it) }
+            val hasIcsFeed = repository.hasSubscribedIcsUrls()
             val pgConfigured = repository.loadPostgresSyncStatus().isConfigured
-            if (!hasDeviceCalendarPerm && !hasCloudToken && !pgConfigured && !manualTrigger) return@launch
+            if (!hasDeviceCalendarPerm && !hasCloudToken && !hasIcsFeed && !pgConfigured && !manualTrigger) return@launch
 
             viewModel.setPostgresSyncInProgress(true)
             val statusMessage = withContext(Dispatchers.IO) {
                 val deviceSynced = if (hasDeviceCalendarPerm) {
                     repository.discoverAndSyncDeviceCalendars(applicationContext)
                 } else 0
-                val cloudSynced = if (hasCloudToken) repository.syncLiveCloudCalendars() else 0
+                val cloudSynced = if (hasCloudToken || hasIcsFeed) {
+                    repository.syncLiveCloudCalendars(registrations = allRegistrationsMap())
+                } else 0
                 val totalExternal = deviceSynced + cloudSynced
                 val pgStatus = if (pgConfigured) repository.syncWithPostgresql() else repository.loadPostgresSyncStatus()
                 SunriseAlarmScheduler.scheduleUpcomingReminders(

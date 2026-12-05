@@ -73,10 +73,12 @@ class SunriseSqliteAndWidgetIntegrationTest {
     fun sqliteDataSource_persistsEventsProfileSsoAndWidgetAppCustomizations() {
         val dbSource = SqliteCalendarDataSource(context, anchorDate = anchorDate)
 
+        // Fresh install has zero fake/demo events and blank user profile
         val initialEvents = dbSource.loadEvents()
-        assertTrue(initialEvents.isNotEmpty())
-        assertTrue(initialEvents.any { it.platform == IntegrationPlatform.FACEBOOK })
-        assertTrue(initialEvents.any { it.platform == IntegrationPlatform.THREADS })
+        assertTrue(initialEvents.isEmpty())
+        assertEquals("", dbSource.loadUserProfile().username)
+        assertEquals("", dbSource.loadUserProfile().displayName)
+        assertEquals("", dbSource.loadUserProfile().email)
 
         val customEvent = CalendarEvent(
             id = "sqlite-test-event",
@@ -562,6 +564,14 @@ class SunriseSqliteAndWidgetIntegrationTest {
             events = repo4.rawEvents.value
         )
         assertTrue(scheduledCount >= 0)
+
+        // Verify v2.2.0 custom OAuth Client ID, OAuth refresh token & live ICS subscription persistence
+        dataSource4.saveCustomOAuthClientId(SsoProvider.MICROSOFT, "entra-laptop-client-999")
+        dataSource4.saveOAuthRefreshToken(SsoProvider.MICROSOFT, "msft-refresh-token-xyz")
+        dataSource4.saveSubscribedIcsUrls(listOf("https://outlook.office365.com/owa/calendar/me/reachcalendar.ics"))
+        assertEquals("entra-laptop-client-999", dataSource4.loadCustomOAuthClientId(SsoProvider.MICROSOFT))
+        assertEquals("msft-refresh-token-xyz", dataSource4.loadOAuthRefreshToken(SsoProvider.MICROSOFT))
+        assertEquals(1, dataSource4.loadSubscribedIcsUrls().size)
         dataSource4.close()
     }
 }
