@@ -28,6 +28,7 @@ import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
+import com.droid.sunrisecalendar.model.OutlookContactItem
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RecurrenceRule
@@ -615,6 +616,29 @@ class SqliteCalendarDataSource(
         val todoCount = prefs.getInt(KEY_MSFT_SYNC_TODO_COUNT, 0)
         val calendarsCsv = prefs.getString(KEY_MSFT_SYNC_CALENDARS_CSV, "") ?: ""
         val oneDriveCsv = prefs.getString(KEY_MSFT_SYNC_ONEDRIVE_CSV, "") ?: ""
+        val contactsRaw = prefs.getString(KEY_MSFT_SYNC_CONTACTS_JSON, "") ?: ""
+        val contacts = if (contactsRaw.isBlank()) {
+            emptyList()
+        } else {
+            runCatching {
+                val arr = JSONArray(contactsRaw)
+                val list = mutableListOf<OutlookContactItem>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    list.add(
+                        OutlookContactItem(
+                            id = obj.optString("id", ""),
+                            displayName = obj.optString("display_name", ""),
+                            email = obj.optString("email", ""),
+                            phone = obj.optString("phone", ""),
+                            jobTitleAndCompany = obj.optString("job_company", ""),
+                            birthdayIso = obj.optString("birthday_iso", "")
+                        )
+                    )
+                }
+                list
+            }.getOrDefault(emptyList())
+        }
         return MicrosoftSyncSummary(
             microsoftAccountEmail = email,
             isMicrosoftLoggedIn = loggedIn,
@@ -622,12 +646,26 @@ class SqliteCalendarDataSource(
             syncedOutlookEventsCount = outlookCount,
             syncedTeamsMeetingsCount = teamsCount,
             syncedToDoTasksCount = todoCount,
+            syncedContacts = contacts,
             syncedCalendars = if (calendarsCsv.isBlank()) emptyList() else calendarsCsv.split("|"),
             syncedOneDriveFiles = if (oneDriveCsv.isBlank()) emptyList() else oneDriveCsv.split("|")
         )
     }
 
     override fun saveMicrosoftSyncSummary(summary: MicrosoftSyncSummary) {
+        val contactsArr = JSONArray()
+        summary.syncedContacts.take(300).forEach { c ->
+            contactsArr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("display_name", c.displayName)
+                    put("email", c.email)
+                    put("phone", c.phone)
+                    put("job_company", c.jobTitleAndCompany)
+                    put("birthday_iso", c.birthdayIso)
+                }
+            )
+        }
         prefs.edit()
             .putString(KEY_MSFT_SYNC_EMAIL, summary.microsoftAccountEmail)
             .putBoolean(KEY_MSFT_SYNC_LOGGED_IN, summary.isMicrosoftLoggedIn)
@@ -635,6 +673,7 @@ class SqliteCalendarDataSource(
             .putInt(KEY_MSFT_SYNC_EVENTS_COUNT, summary.syncedOutlookEventsCount)
             .putInt(KEY_MSFT_SYNC_TEAMS_COUNT, summary.syncedTeamsMeetingsCount)
             .putInt(KEY_MSFT_SYNC_TODO_COUNT, summary.syncedToDoTasksCount)
+            .putString(KEY_MSFT_SYNC_CONTACTS_JSON, contactsArr.toString())
             .putString(KEY_MSFT_SYNC_CALENDARS_CSV, summary.syncedCalendars.joinToString("|"))
             .putString(KEY_MSFT_SYNC_ONEDRIVE_CSV, summary.syncedOneDriveFiles.joinToString("|"))
             .commit()
@@ -1663,6 +1702,7 @@ class SqliteCalendarDataSource(
         private const val KEY_MSFT_SYNC_EVENTS_COUNT = "msft_sync_events_count"
         private const val KEY_MSFT_SYNC_TEAMS_COUNT = "msft_sync_teams_count"
         private const val KEY_MSFT_SYNC_TODO_COUNT = "msft_sync_todo_count"
+        private const val KEY_MSFT_SYNC_CONTACTS_JSON = "msft_sync_contacts_json"
         private const val KEY_MSFT_SYNC_CALENDARS_CSV = "msft_sync_calendars_csv"
         private const val KEY_MSFT_SYNC_ONEDRIVE_CSV = "msft_sync_onedrive_csv"
         private const val KEY_SUBSCRIBED_ICS_URLS = "subscribed_ics_urls_list"

@@ -1,0 +1,325 @@
+package com.droid.sunrisecalendar.ui.sheets
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
+import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
+import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
+
+/**
+ * In-app login & calendar sync modal for Facebook (Facebook Events Calendar) and Microsoft 365 / Outlook.
+ *
+ * - Intercepts OAuth 2.0 redirects (`com.droid.sunrisecalendar:/oauth2redirect`, `fb*://authorize`) right inside the app.
+ * - Intercepts Facebook `webcal://` / `/events/ical/` / `/ical/u.php` export links clicked on Facebook Events Calendar.
+ * - Provides a one-tap **Sync My Facebook Events** action that extracts upcoming & RSVP'd events directly from
+ *   the authenticated `facebook.com/events/calendar` session into Sunrise Calendar.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun InAppWebViewAuthDialog(
+    provider: SsoProvider,
+    initialUrl: String,
+    onOAuthRedirectCaptured: (String) -> Unit,
+    onSubscribeIcsUrlCaptured: (String) -> Unit,
+    onFacebookWebPayloadExtracted: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val brandColor = Color(provider.brandColorHex)
+    var currentUrl by remember { mutableStateOf(initialUrl) }
+    var isLoading by remember { mutableStateOf(true) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                webViewRef?.stopLoading()
+                webViewRef?.destroy()
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxWidth(0.96f)
+                .fillMaxHeight(0.92f)
+                .testTag("in_app_webview_auth_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header Bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(brandColor)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = if (provider == SsoProvider.FACEBOOK) {
+                                        "Facebook Login & Events Calendar"
+                                    } else {
+                                        "${provider.providerName} In-App Sign-In"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = currentUrl,
+                                    fontSize = 10.sp,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { webViewRef?.reload() },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("close_in_app_webview_button")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                            }
+                        }
+                    }
+                }
+
+                // Facebook Events Calendar Action Bar
+                if (provider == SsoProvider.FACEBOOK) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF5F8FF))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = "events/calendar" in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL)
+                                    },
+                                    label = { Text("Events Calendar", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = "m.facebook.com/events" in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(FacebookEventsCalendarExtractor.FACEBOOK_MOBILE_EVENTS_URL)
+                                    },
+                                    label = { Text("My Events", fontSize = 11.sp) }
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    val wv = webViewRef
+                                    if (wv != null) {
+                                        wv.evaluateJavascript(FacebookEventsCalendarExtractor.DOM_EXTRACTION_JAVASCRIPT) { jsonResult ->
+                                            onFacebookWebPayloadExtracted(jsonResult.orEmpty())
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("sync_facebook_events_from_webview_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EventAvailable,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Sync My Facebook Events",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Sign into Facebook below, open your Events Calendar (or tap 'Add to Calendar'), then tap 'Sync My Facebook Events'.",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary
+                        )
+                    }
+                    HorizontalDivider(color = SunriseDivider)
+                }
+
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        color = brandColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                    )
+                }
+
+                // Embedded In-App WebView
+                AndroidView(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewRef = this
+                            runCatching {
+                                val cm = CookieManager.getInstance()
+                                cm.setAcceptCookie(true)
+                                cm.setAcceptThirdPartyCookies(this, true)
+                            }
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                loadWithOverviewMode = true
+                                useWideViewPort = true
+                                builtInZoomControls = true
+                                displayZoomControls = false
+                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            }
+                            webViewClient = object : WebViewClient() {
+                                private fun interceptUrl(targetUrl: String): Boolean {
+                                    val trimmed = targetUrl.trim()
+                                    if (trimmed.startsWith("com.droid.sunrisecalendar:") ||
+                                        (trimmed.startsWith("fb") && trimmed.contains("://authorize"))
+                                    ) {
+                                        onOAuthRedirectCaptured(trimmed)
+                                        return true
+                                    }
+                                    val lower = trimmed.lowercase()
+                                    if (lower.startsWith("webcal://") ||
+                                        lower.contains("facebook.com/events/ical/") ||
+                                        lower.contains("facebook.com/ical/u.php") ||
+                                        lower.endsWith(".ics")
+                                    ) {
+                                        onSubscribeIcsUrlCaptured(trimmed)
+                                        return true
+                                    }
+                                    return false
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val u = request?.url?.toString() ?: return false
+                                    return interceptUrl(u)
+                                }
+
+                                @Deprecated("Deprecated in Java")
+                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                    val u = url ?: return false
+                                    return interceptUrl(u)
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    super.onPageStarted(view, url, favicon)
+                                    isLoading = true
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    isLoading = false
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                }
+                            }
+                            loadUrl(initialUrl)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}

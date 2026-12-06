@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
 import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
@@ -86,10 +87,21 @@ class MainActivity : ComponentActivity() {
                     onLaunchRealOAuthLogin = { provider, loginHint ->
                         launchRealProviderLogin(provider, loginHint)
                     },
+                    onLaunchInAppLogin = { provider, loginHint ->
+                        launchInAppProviderLogin(calendarViewModel, provider, loginHint)
+                    },
+                    onOAuthRedirectCapturedInApp = { redirectUri ->
+                        calendarViewModel.closeInAppWebViewAuth()
+                        handleOAuthRedirectUriString(redirectUri)
+                    },
+                    onExtractFacebookWebPayload = { rawBridgeJson ->
+                        syncFacebookEventsFromInAppWebView(repository, calendarViewModel, rawBridgeJson)
+                    },
                     onStartMicrosoftDeviceCodeFlow = { clientIdOverride ->
                         startMicrosoftDeviceCodeLogin(repository, calendarViewModel, clientIdOverride)
                     },
                     onSubscribeLiveIcsUrl = { url ->
+                        calendarViewModel.closeInAppWebViewAuth()
                         subscribeAndSyncLiveIcsFeed(repository, calendarViewModel, url)
                     },
                     onSyncPostgresNow = {
@@ -249,7 +261,55 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchInAppProviderLogin(
+        viewModel: CalendarViewModel,
+        provider: SsoProvider,
+        loginHint: String
+    ) {
+        val registration = registrationFor(provider)
+        val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
+        savePendingOAuthRequest(request)
+        val targetUrl = when {
+            request.usesRealOAuth -> request.authorizationUrl
+            provider == SsoProvider.FACEBOOK -> FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL
+            provider == SsoProvider.MICROSOFT -> "https://outlook.live.com/calendar/"
+            else -> request.authorizationUrl
+        }
+        viewModel.openInAppWebViewAuth(provider, targetUrl)
+    }
+
+    private fun syncFacebookEventsFromInAppWebView(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        rawBridgeJson: String
+    ) {
+        lifecycleScope.launch {
+            viewModel.setPostgresSyncInProgress(true)
+            val imported = withContext(Dispatchers.IO) {
+                val count = repository.syncFacebookEventsCalendarFromWebPayload(rawBridgeJson)
+                SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
+                count
+            }
+            viewModel.setPostgresSyncInProgress(false)
+            viewModel.closeInAppWebViewAuth()
+            val msg = if (imported > 0) {
+                "Synced $imported events from Facebook Events Calendar"
+            } else {
+                "Connected to Facebook Events Calendar · tap 'Add to Calendar' or open your Upcoming Events list to import"
+            }
+            viewModel.refreshFromRepository(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+        }
+    }
+
     private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
+        if (provider == SsoProvider.FACEBOOK) {
+            activeViewModel?.let { vm ->
+                launchInAppProviderLogin(vm, provider, loginHint)
+                return
+            }
+        }
         val registration = registrationFor(provider)
         val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
         savePendingOAuthRequest(request)
@@ -268,14 +328,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleOAuthRedirectIntent(intent: Intent?) {
-        val data = intent?.data ?: return
+        val uriStr = intent?.data?.toString() ?: return
+        handleOAuthRedirectUriString(uriStr)
+    }
+
+    private fun handleOAuthRedirectUriString(rawUriString: String) {
+        val data = runCatching { Uri.parse(rawUriString) }.getOrNull() ?: return
         val isAppRedirect = data.scheme == "com.droid.sunrisecalendar" && data.path == "/oauth2redirect"
         val isFbRedirect = data.scheme?.startsWith("fb") == true && data.host == "authorize"
         if (!isAppRedirect && !isFbRedirect) return
         val pending = loadPendingOAuthRequest() ?: return
         clearPendingOAuthRequest()
 
-        val codeResult = RealOAuthLoginService.parseAuthorizationRedirect(data.toString(), pending.state)
+        val codeResult = RealOAuthLoginService.parseAuthorizationRedirect(rawUriString, pending.state)
         if (codeResult.isFailure) {
             val errMsg = codeResult.exceptionOrNull()?.message ?: "OAuth login cancelled"
             activeViewModel?.reportStatus(errMsg)
@@ -336,16 +401,20 @@ class MainActivity : ComponentActivity() {
     ) {
         lifecycleScope.launch {
             val hasDeviceCalendarPerm = AndroidSystemCalendarSyncBridge.hasCalendarPermissions(applicationContext)
+            val hasContactsPerm = AndroidSystemCalendarSyncBridge.hasContactsPermission(applicationContext)
             val hasCloudToken = SsoProvider.entries.any { repository.hasRealOAuthToken(it) }
             val hasIcsFeed = repository.hasSubscribedIcsUrls()
             val pgConfigured = repository.loadPostgresSyncStatus().isConfigured
-            if (!hasDeviceCalendarPerm && !hasCloudToken && !hasIcsFeed && !pgConfigured && !manualTrigger) return@launch
+            if (!hasDeviceCalendarPerm && !hasContactsPerm && !hasCloudToken && !hasIcsFeed && !pgConfigured && !manualTrigger) return@launch
 
             viewModel.setPostgresSyncInProgress(true)
             val statusMessage = withContext(Dispatchers.IO) {
                 val deviceSynced = if (hasDeviceCalendarPerm) {
                     repository.discoverAndSyncDeviceCalendars(applicationContext)
                 } else 0
+                if (hasContactsPerm) {
+                    repository.syncDeviceOutlookAndSystemContacts(applicationContext)
+                }
                 val cloudSynced = if (hasCloudToken || hasIcsFeed) {
                     repository.syncLiveCloudCalendars(registrations = allRegistrationsMap())
                 } else 0

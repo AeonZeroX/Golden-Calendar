@@ -1,7 +1,10 @@
 package com.droid.sunrisecalendar.ui.sheets
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -153,6 +156,9 @@ fun SunriseSettingsMenuDialog(
     onCreateGoogleTask: (String, String, String) -> Unit,
     onToggleTaskCompleted: (String) -> Unit,
     onLoginAndSyncMicrosoftAccount: (String, String) -> Unit = { _, _ -> },
+    onSyncDeviceContacts: () -> Unit = {},
+    onCreateOutlookTask: (String, String) -> Unit = { _, _ -> },
+    onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onSelectWeatherLocationPreset: (WeatherLocationPreset) -> Unit = {},
     onUpdateCustomWeatherLocation: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
     onRefreshLiveWeather: () -> Unit = {},
@@ -192,6 +198,16 @@ fun SunriseSettingsMenuDialog(
     var emailInput by remember(userProfile.email) { mutableStateOf(userProfile.email) }
     var passwordInput by remember { mutableStateOf("") }
     var msftIcsUrlInput by remember { mutableStateOf("") }
+    var msftTaskTitleInput by remember { mutableStateOf("") }
+    var fbIcsUrlInput by remember { mutableStateOf("") }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onSyncDeviceContacts()
+        }
+    }
 
     var totpCodeInput by remember { mutableStateOf("482910") }
 
@@ -1158,7 +1174,7 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
-                                // 2) MICROSOFT 365 SIGN-IN & CALENDAR SYNC CARD
+                                // 2) MICROSOFT 365 SIGN-IN, CONTACTS, CALENDAR, EVENTS & TO DO SYNC CARD
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = microsoftBlue.copy(alpha = 0.07f),
@@ -1177,19 +1193,19 @@ fun SunriseSettingsMenuDialog(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Microsoft 365 Calendar & To Do Sync",
+                                                    text = "Microsoft 365 / Outlook (Calendar, Events, Contacts & Tasks)",
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = SunriseTextPrimary
                                                 )
                                                 Text(
-                                                    text = if (msftConnected) {
-                                                        "${msftHandle.ifBlank { "Microsoft 365" }} · Outlook (${microsoftSyncSummary.syncedOutlookEventsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount}) · To Do (${microsoftSyncSummary.syncedToDoTasksCount})"
+                                                    text = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) {
+                                                        "${msftHandle.ifBlank { "Outlook Account" }} · Events (${microsoftSyncSummary.syncedOutlookEventsCount}) · Contacts (${microsoftSyncSummary.syncedContactsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount}) · To Do (${microsoftSyncSummary.syncedToDoTasksCount})"
                                                     } else {
-                                                        "Sign in via OAuth, Laptop Device Code, or Outlook 365 ICS URL"
+                                                        "Sync Outlook Calendar, Events, Contacts, Birthdays & Microsoft To Do Tasks"
                                                     },
                                                     fontSize = 11.sp,
-                                                    color = if (msftConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                                    color = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) Color(0xFF00897B) else SunriseTextSecondary
                                                 )
                                                 if (microsoftSyncSummary.syncedCalendars.isNotEmpty()) {
                                                     Text(
@@ -1225,7 +1241,7 @@ fun SunriseSettingsMenuDialog(
                                                 Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (msftConnected) "Configure / Reconnect" else "Sign in with Microsoft 365",
+                                                    text = if (msftConnected) "Configure / Reconnect" else "Sign in with Outlook",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1239,11 +1255,124 @@ fun SunriseSettingsMenuDialog(
                                                 Icon(Icons.Default.Refresh, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
-                                                    text = "Sync Now",
+                                                    text = "Sync All",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = microsoftBlue
                                                 )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val hasPerm = runCatching {
+                                                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                                                            PackageManager.PERMISSION_GRANTED
+                                                    }.getOrDefault(false)
+                                                    if (hasPerm) {
+                                                        onSyncDeviceContacts()
+                                                    } else {
+                                                        runCatching { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_sync_outlook_contacts_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(Icons.Default.Contacts, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Sync Outlook Contacts (${microsoftSyncSummary.syncedContactsCount})",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = microsoftBlue
+                                                )
+                                            }
+
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchInAppLogin(SsoProvider.MICROSOFT, msftHandle)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.testTag("settings_in_app_login_microsoft_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "In-App Web",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = microsoftBlue
+                                                )
+                                            }
+                                        }
+
+                                        if (microsoftSyncSummary.syncedContacts.isNotEmpty()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.White)
+                                                    .padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Synced Outlook Contacts & Birthdays (${microsoftSyncSummary.syncedContactsCount})",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = microsoftBlue
+                                                )
+                                                microsoftSyncSummary.syncedContacts.take(5).forEach { contact ->
+                                                    val details = listOfNotNull(
+                                                        contact.email.takeIf { it.isNotBlank() },
+                                                        contact.jobTitleAndCompany.takeIf { it.isNotBlank() },
+                                                        contact.birthdayIso.takeIf { it.isNotBlank() }?.let { "🎂 $it" }
+                                                    ).joinToString(" · ")
+                                                    Text(
+                                                        text = "• ${contact.displayName}${if (details.isNotBlank()) " — $details" else ""}",
+                                                        fontSize = 10.sp,
+                                                        color = SunriseTextSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = msftTaskTitleInput,
+                                                onValueChange = { msftTaskTitleInput = it },
+                                                label = { Text("Quick Outlook To Do Task", fontSize = 10.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_outlook_task_title_input")
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    onCreateOutlookTask(
+                                                        msftTaskTitleInput.ifBlank { "Outlook Follow-Up Task" },
+                                                        "Synced with Microsoft To Do"
+                                                    )
+                                                    msftTaskTitleInput = ""
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                modifier = Modifier.testTag("settings_add_outlook_task_button")
+                                            ) {
+                                                Text("Add To Do", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
 
@@ -1361,7 +1490,10 @@ fun SunriseSettingsMenuDialog(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Button(
-                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.FACEBOOK, fbHandle) },
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchInAppLogin(SsoProvider.FACEBOOK, fbHandle)
+                                                },
                                                 colors = ButtonDefaults.buttonColors(containerColor = facebookBlue),
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
@@ -1369,10 +1501,10 @@ fun SunriseSettingsMenuDialog(
                                                     .testTag("settings_real_oauth_facebook_button"),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                             ) {
-                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (fbConnected) "Reconnect Facebook" else "Facebook Events API",
+                                                    text = if (fbConnected) "Facebook Events (In-App)" else "Log in to Facebook In-App",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1392,6 +1524,36 @@ fun SunriseSettingsMenuDialog(
                                                     fontWeight = FontWeight.Bold,
                                                     color = threadsViolet
                                                 )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = fbIcsUrlInput,
+                                                onValueChange = { fbIcsUrlInput = it },
+                                                label = { Text("Facebook Events Calendar .ics / webcal:// URL", fontSize = 10.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_facebook_ics_url_input")
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    if (fbIcsUrlInput.isNotBlank()) {
+                                                        onSubscribeLiveIcsUrl(fbIcsUrlInput)
+                                                        fbIcsUrlInput = ""
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = facebookBlue),
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                modifier = Modifier.testTag("settings_facebook_link_ics_button")
+                                            ) {
+                                                Text("Link Events", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
 

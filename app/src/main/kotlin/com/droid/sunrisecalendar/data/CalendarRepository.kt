@@ -18,6 +18,7 @@ import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.OAuthApiLoginSession
+import com.droid.sunrisecalendar.model.OutlookContactItem
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
@@ -1195,7 +1196,31 @@ class CalendarRepository(
         if (events.isNotEmpty()) {
             mergeIncomingCloudEvents(events)
             val lower = clean.lowercase()
-            if ("outlook." in lower || "office365." in lower || "microsoft." in lower || "live.com" in lower) {
+            if ("facebook.com" in lower || "fb.com" in lower || "fbcdn.net" in lower) {
+                dataSource.updatePlatformLogin(IntegrationPlatform.FACEBOOK, "Facebook Events Calendar", isEnabled = true)
+                val currentProfile = dataSource.loadUserProfile()
+                dataSource.saveUserProfile(
+                    currentProfile.copy(
+                        isLoggedIn = true,
+                        connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.FACEBOOK
+                    )
+                )
+                dataSource.saveSocialAuthSession(
+                    SocialAuthSessionRecord(
+                        provider = SsoProvider.FACEBOOK,
+                        platform = IntegrationPlatform.FACEBOOK,
+                        accountHandle = "Facebook Events Calendar",
+                        email = "",
+                        displayName = "Facebook Events",
+                        accessTokenPreview = "fb-ical-feed",
+                        scopes = listOf("user_events", "events_calendar_ical"),
+                        isConnected = true,
+                        authModeLabel = "Facebook Events Calendar Live .ics",
+                        authenticatedAtLabel = "Synced ${events.size} Facebook events",
+                        syncedEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.FACEBOOK }
+                    )
+                )
+            } else if ("outlook." in lower || "office365." in lower || "microsoft." in lower || "live.com" in lower) {
                 dataSource.updatePlatformLogin(IntegrationPlatform.MICROSOFT, "Microsoft 365 ICS Feed", isEnabled = true)
                 val msSummary = dataSource.loadMicrosoftSyncSummary()
                 dataSource.saveMicrosoftSyncSummary(
@@ -1254,6 +1279,7 @@ class CalendarRepository(
         var msftEventsPulled = 0
         var msftTeamsPulled = 0
         var msftTodoPulled = 0
+        var msftContactsPulled: List<OutlookContactItem> = emptyList()
 
         resolveActiveAccessToken(SsoProvider.GOOGLE, registrations).takeIf { it.isNotBlank() }?.let { token ->
             var gEvents = LiveCloudCalendarFetcher.fetchGoogleCalendarEvents(token, from, days = 90)
@@ -1295,11 +1321,15 @@ class CalendarRepository(
             msftCalendarsNames = calList.map { it.second }
             val mEvents = LiveCloudCalendarFetcher.fetchMicrosoftCalendarEvents(activeMsToken, from, days = 90)
             val mTodos = LiveCloudCalendarFetcher.fetchMicrosoftToDoTasks(activeMsToken, anchorDate)
+            val mContacts = LiveCloudCalendarFetcher.fetchMicrosoftContacts(activeMsToken)
+            val mBirthdays = LiveCloudCalendarFetcher.convertOutlookContactsToBirthdayEvents(mContacts, anchorDate)
             msftEventsPulled = mEvents.size
             msftTeamsPulled = mEvents.count { it.meetingUrl.isNotBlank() }
             msftTodoPulled = mTodos.size
+            msftContactsPulled = mContacts
             incoming += mEvents
             incoming += mTodos
+            incoming += mBirthdays
         }
 
         dataSource.loadOAuthAccessToken(SsoProvider.FACEBOOK).takeIf { it.isNotBlank() }?.let { token ->
@@ -1317,28 +1347,137 @@ class CalendarRepository(
 
         if (dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).isNotBlank()) {
             val currentMs = dataSource.loadMicrosoftSyncSummary()
+            val mergedContacts = (msftContactsPulled + currentMs.syncedContacts)
+                .distinctBy { it.id.ifBlank { "${it.displayName}_${it.email}" } }
             dataSource.saveMicrosoftSyncSummary(
                 currentMs.copy(
                     isMicrosoftLoggedIn = true,
                     syncedOutlookEventsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.MICROSOFT },
                     syncedTeamsMeetingsCount = msftTeamsPulled,
                     syncedToDoTasksCount = msftTodoPulled,
+                    syncedContacts = mergedContacts,
                     syncedCalendars = msftCalendarsNames.ifEmpty { currentMs.syncedCalendars },
-                    lastSyncedTimestamp = "Microsoft 365 synced · $msftEventsPulled Outlook events, $msftTeamsPulled Teams, $msftTodoPulled To Do"
+                    lastSyncedTimestamp = "Outlook synced · $msftEventsPulled events, ${mergedContacts.size} contacts, $msftTodoPulled tasks"
                 )
             )
         }
         return incoming.size
     }
 
-    /** Pushes a newly created/updated event to Microsoft 365 Graph or Google Calendar if a real OAuth token is active. */
+    /**
+     * Syncs Outlook / Exchange / system contacts from Android's `ContactsContract` into [MicrosoftSyncSummary]
+     * and generates recurring Birthday calendar events for any contacts with birthdays.
+     */
+    fun syncDeviceOutlookAndSystemContacts(context: android.content.Context): Int {
+        val contacts = AndroidSystemCalendarSyncBridge.queryDeviceOutlookAndSystemContacts(context)
+        if (contacts.isEmpty()) return 0
+        val birthdays = LiveCloudCalendarFetcher.convertOutlookContactsToBirthdayEvents(contacts, anchorDate)
+        if (birthdays.isNotEmpty()) {
+            mergeIncomingCloudEvents(birthdays)
+        }
+        val currentMs = dataSource.loadMicrosoftSyncSummary()
+        val merged = (contacts + currentMs.syncedContacts)
+            .distinctBy { "${it.displayName.lowercase()}_${it.email.lowercase()}" }
+        dataSource.saveMicrosoftSyncSummary(
+            currentMs.copy(
+                syncedContacts = merged,
+                lastSyncedTimestamp = "Synced ${merged.size} Outlook & device contacts (${birthdays.size} birthdays)"
+            )
+        )
+        return contacts.size
+    }
+
+    /**
+     * Processes the JSON payload extracted from the In-App Facebook Login & Events Calendar WebView:
+     * subscribes to any discovered Facebook `.ics` export URLs and merges extracted Facebook Events into SQLite.
+     */
+    fun syncFacebookEventsCalendarFromWebPayload(rawBridgeJson: String): Int {
+        val payload = FacebookEventsCalendarExtractor.parseExtractedWebPayload(rawBridgeJson, anchorDate)
+        var totalImported = 0
+        payload.icsSubscriptionUrls.forEach { icsUrl ->
+            totalImported += subscribeAndSyncIcsUrl(icsUrl)
+        }
+        if (payload.extractedEvents.isNotEmpty()) {
+            mergeIncomingCloudEvents(payload.extractedEvents)
+            totalImported += payload.extractedEvents.size
+        }
+        val handle = payload.profileName.ifBlank { "Facebook Events Calendar" }
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                isLoggedIn = true,
+                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.FACEBOOK
+            )
+        )
+        dataSource.updatePlatformLogin(IntegrationPlatform.FACEBOOK, handle, isEnabled = true)
+        val totalFbEvents = _rawEvents.value.count { it.platform == IntegrationPlatform.FACEBOOK }
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.FACEBOOK,
+                platform = IntegrationPlatform.FACEBOOK,
+                accountHandle = handle,
+                email = "",
+                displayName = handle,
+                accessTokenPreview = "in-app-fb-events-session",
+                scopes = listOf("user_events", "events_calendar"),
+                isConnected = true,
+                authModeLabel = "In-App Facebook Events Calendar",
+                authenticatedAtLabel = "Connected · $totalFbEvents Facebook events synced",
+                syncedEventsCount = totalFbEvents
+            )
+        )
+        refreshState()
+        return totalImported
+    }
+
+    /** Creates an Outlook / Microsoft To Do task locally and pushes it to Microsoft Graph To Do if signed in. */
+    fun createOutlookToDoTask(
+        title: String,
+        notes: String = "",
+        dueDate: LocalDate = anchorDate,
+        listName: String = "Microsoft To Do"
+    ): CalendarEvent {
+        val cleanTitle = title.trim().ifBlank { "New Outlook Task" }
+        val msSummary = dataSource.loadMicrosoftSyncSummary()
+        val task = CalendarEvent(
+            id = "msft-todo-${UUID.randomUUID()}",
+            title = cleanTitle,
+            description = notes.trim(),
+            date = dueDate,
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(9, 30),
+            platform = IntegrationPlatform.TASKS,
+            color = EventColor.MICROSOFT_BLUE,
+            entryType = CreationEntryType.TASK,
+            googleTaskListName = listName.ifBlank { "Microsoft To Do" },
+            socialHandle = msSummary.microsoftAccountEmail.ifBlank { "Microsoft To Do" },
+            tags = listOf("#task", "#microsoft-todo")
+        )
+        dataSource.upsertEvent(task)
+        refreshState()
+        dataSource.saveMicrosoftSyncSummary(
+            msSummary.copy(
+                syncedToDoTasksCount = _rawEvents.value.count { "#microsoft-todo" in it.tags }
+            )
+        )
+        return task
+    }
+
+    /** Pushes a newly created/updated event or task to Microsoft 365 Graph or Google Calendar if a real OAuth token is active. */
     fun pushEventToConnectedCloudIfAvailable(event: CalendarEvent): Boolean {
-        return when (event.platform) {
-            IntegrationPlatform.MICROSOFT -> {
+        return when {
+            event.platform == IntegrationPlatform.MICROSOFT -> {
                 val token = dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT)
                 if (token.isNotBlank()) LiveCloudCalendarFetcher.pushMicrosoftCalendarEventToCloud(token, event) else false
             }
-            IntegrationPlatform.GOOGLE_CALENDAR -> {
+            (event.platform == IntegrationPlatform.TASKS || event.entryType == CreationEntryType.TASK) &&
+                dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT).isNotBlank() -> {
+                LiveCloudCalendarFetcher.pushMicrosoftToDoTaskToCloud(
+                    dataSource.loadOAuthAccessToken(SsoProvider.MICROSOFT),
+                    event
+                )
+            }
+            event.platform == IntegrationPlatform.GOOGLE_CALENDAR -> {
                 val token = dataSource.loadOAuthAccessToken(SsoProvider.GOOGLE)
                 if (token.isNotBlank()) LiveCloudCalendarFetcher.pushGoogleCalendarEventToCloud(token, event) else false
             }

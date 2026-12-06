@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.model.DeviceCalendarInfo
@@ -17,6 +18,8 @@ import com.droid.sunrisecalendar.model.EventColor
 import com.droid.sunrisecalendar.model.EventVisibility
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.OutlookContactItem
+import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.TaskPriority
@@ -92,7 +95,16 @@ object RealOAuthLoginService {
             "https://www.googleapis.com/auth/calendar",
             "https://www.googleapis.com/auth/tasks"
         )
-        SsoProvider.MICROSOFT -> listOf("openid", "email", "profile", "offline_access", "User.Read", "Calendars.ReadWrite", "Tasks.ReadWrite")
+        SsoProvider.MICROSOFT -> listOf(
+            "openid",
+            "email",
+            "profile",
+            "offline_access",
+            "User.Read",
+            "Calendars.ReadWrite",
+            "Tasks.ReadWrite",
+            "Contacts.Read"
+        )
         SsoProvider.FACEBOOK -> listOf(
             "public_profile",
             "email",
@@ -1074,9 +1086,157 @@ object LiveCloudCalendarFetcher {
         response.code in 200..299 || response.code == 404
     }.getOrDefault(false)
 
+    /** Pulls Outlook / Microsoft 365 Contacts via `GET https://graph.microsoft.com/v1.0/me/contacts` (`Contacts.Read`). */
+    fun fetchMicrosoftContacts(accessToken: String): List<OutlookContactItem> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val collected = mutableListOf<OutlookContactItem>()
+        var nextUrl: String? =
+            "https://graph.microsoft.com/v1.0/me/contacts?\$select=id,displayName,emailAddresses,mobilePhone,businessPhones,birthday,companyName,jobTitle&\$top=200"
+        var pages = 0
+        while (!nextUrl.isNullOrBlank() && pages < 3) {
+            val body = HttpJson.request(nextUrl, bearerToken = accessToken).body
+            collected += parseMicrosoftContacts(body)
+            nextUrl = runCatching { JSONObject(body).optString("@odata.nextLink", "") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+            pages++
+        }
+        collected.distinctBy { it.id.ifBlank { "${it.displayName}_${it.email}" } }
+    }.getOrDefault(emptyList())
+
+    fun parseMicrosoftContacts(json: String): List<OutlookContactItem> {
+        val result = mutableListOf<OutlookContactItem>()
+        val items = runCatching { JSONObject(json).optJSONArray("value") }.getOrNull()
+        if (items != null && items.length() > 0) {
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                val id = obj.optString("id")
+                val name = obj.optString("displayName").trim()
+                val emailsArr = obj.optJSONArray("emailAddresses")
+                var primaryEmail = ""
+                if (emailsArr != null && emailsArr.length() > 0) {
+                    primaryEmail = emailsArr.optJSONObject(0)?.optString("address").orEmpty().trim()
+                }
+                val mobile = obj.optString("mobilePhone").trim()
+                val bizPhone = obj.optJSONArray("businessPhones")?.optString(0).orEmpty().trim()
+                val phone = mobile.ifBlank { bizPhone }
+                val job = obj.optString("jobTitle").trim()
+                val company = obj.optString("companyName").trim()
+                val jobCompany = listOf(job, company).filter { it.isNotBlank() }.joinToString(" · ")
+                val bdayRaw = obj.optString("birthday").trim().take(10)
+                if (name.isBlank() && primaryEmail.isBlank()) continue
+                result.add(
+                    OutlookContactItem(
+                        id = id.ifBlank { "ms-contact-$i" },
+                        displayName = name.ifBlank { primaryEmail },
+                        email = primaryEmail,
+                        phone = phone,
+                        jobTitleAndCompany = jobCompany,
+                        birthdayIso = if (bdayRaw.length == 10 && !bdayRaw.startsWith("0001")) bdayRaw else ""
+                    )
+                )
+            }
+            return result
+        }
+
+        // Pure-JVM fallback for unit tests
+        val slice = extractJsonArraySlice(json, "value")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEachIndexed { idx, objStr ->
+            val emailsSlice = extractJsonArraySlice(objStr, "emailAddresses")
+            val firstEmailObj = extractTopLevelJsonObjects(emailsSlice).firstOrNull().orEmpty()
+            val primaryEmail = extractJsonStringField(firstEmailObj, "address")
+            val top = objStr.replace(emailsSlice, "")
+            val id = extractJsonStringField(top, "id").ifBlank { "ms-contact-$idx" }
+            val name = extractJsonStringField(top, "displayName")
+            val mobile = extractJsonStringField(top, "mobilePhone")
+            val job = extractJsonStringField(top, "jobTitle")
+            val company = extractJsonStringField(top, "companyName")
+            val jobCompany = listOf(job, company).filter { it.isNotBlank() }.joinToString(" · ")
+            val bdayRaw = extractJsonStringField(top, "birthday").take(10)
+            if (name.isBlank() && primaryEmail.isBlank()) return@forEachIndexed
+            result.add(
+                OutlookContactItem(
+                    id = id,
+                    displayName = name.ifBlank { primaryEmail },
+                    email = primaryEmail,
+                    phone = mobile,
+                    jobTitleAndCompany = jobCompany,
+                    birthdayIso = if (bdayRaw.length == 10 && !bdayRaw.startsWith("0001")) bdayRaw else ""
+                )
+            )
+        }
+        return result
+    }
+
+    /** Converts synced Outlook contacts that have a birthday into yearly recurring Sunrise Birthday events. */
+    fun convertOutlookContactsToBirthdayEvents(
+        contacts: List<OutlookContactItem>,
+        anchorDate: LocalDate
+    ): List<CalendarEvent> {
+        return contacts.mapNotNull { contact ->
+            val raw = contact.birthdayIso.trim()
+            if (raw.length < 5) return@mapNotNull null
+            val monthDayPart = if (raw.length >= 10) raw.substring(5, 10) else raw.takeLast(5)
+            val parts = monthDayPart.split("-")
+            if (parts.size != 2) return@mapNotNull null
+            val month = parts[0].toIntOrNull()?.takeIf { it in 1..12 } ?: return@mapNotNull null
+            val day = parts[1].toIntOrNull()?.takeIf { it in 1..31 } ?: return@mapNotNull null
+            val safeDate = runCatching { LocalDate.of(anchorDate.year, month, day) }
+                .getOrElse { runCatching { LocalDate.of(anchorDate.year, month, 28) }.getOrNull() }
+                ?: return@mapNotNull null
+            CalendarEvent(
+                id = "msft-bday-${contact.id.takeLast(32).replace('_', '-')}",
+                title = "🎂 ${contact.displayName}'s Birthday",
+                description = buildString {
+                    append("Synced from Outlook Contacts")
+                    if (contact.email.isNotBlank()) append(" · ${contact.email}")
+                    if (contact.jobTitleAndCompany.isNotBlank()) append(" (${contact.jobTitleAndCompany})")
+                },
+                date = safeDate,
+                startTime = LocalTime.MIDNIGHT,
+                endTime = LocalTime.of(23, 59),
+                isAllDay = true,
+                platform = IntegrationPlatform.BIRTHDAYS,
+                color = EventColor.SUNRISE_CORAL,
+                recurrence = RecurrenceRule.YEARLY,
+                entryType = CreationEntryType.SERIES,
+                socialHandle = contact.email.ifBlank { "Outlook Contacts" },
+                attendees = listOfNotNull(contact.email.takeIf { it.isNotBlank() }),
+                tags = listOf("#birthday", "#outlook-contacts")
+            )
+        }
+    }
+
+    fun buildMicrosoftToDoTaskJson(task: CalendarEvent): String {
+        fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+        val importance = when (task.taskPriority) {
+            TaskPriority.HIGH -> "high"
+            TaskPriority.LOW -> "low"
+            else -> "normal"
+        }
+        val status = if (task.isCompleted) "completed" else "notStarted"
+        return """{"title":"${esc(task.title)}","status":"$status","importance":"$importance","body":{"contentType":"text","content":"${esc(task.description)}"},"dueDateTime":{"dateTime":"${task.date}T09:00:00","timeZone":"UTC"}}"""
+    }
+
+    /** Creates a new task in the user's primary Microsoft To Do list (`POST /v1.0/me/todo/lists/{id}/tasks`). */
+    fun pushMicrosoftToDoTaskToCloud(accessToken: String, task: CalendarEvent): Boolean = runCatching {
+        if (accessToken.isBlank()) return false
+        val listsBody = HttpJson.request("https://graph.microsoft.com/v1.0/me/todo/lists?\$top=10", bearerToken = accessToken).body
+        val firstListId = parseMicrosoftCalendarsList(listsBody.replace("\"displayName\"", "\"name\""))
+            .firstOrNull()?.first ?: return false
+        val encList = URLEncoder.encode(firstListId, "UTF-8")
+        val response = HttpJson.request(
+            url = "https://graph.microsoft.com/v1.0/me/todo/lists/$encList/tasks",
+            method = "POST",
+            body = buildMicrosoftToDoTaskJson(task),
+            bearerToken = accessToken
+        )
+        response.code in 200..299
+    }.getOrDefault(false)
+
     /**
      * Fetches a live published `.ics` calendar feed over HTTPS (such as Outlook 365 `reachcalendar.ics`,
-     * Exchange WebDAV `.ics`, or Google Calendar `basic.ics`) and maps events to the matching platform.
+     * Facebook Events Calendar `facebook.com/events/ical/upcoming`, or Google Calendar `basic.ics`).
      */
     fun fetchLiveIcsSubscriptionEvents(
         icsUrl: String,
@@ -1093,10 +1253,21 @@ object LiveCloudCalendarFetcher {
         if (response.code !in 200..299 || !response.body.contains("BEGIN:VCALENDAR")) return emptyList()
         val parsed = ICalParserAndExporter.parseIcsContent(response.body, anchorDate, defaultTimeZoneId)
         val lower = cleanUrl.lowercase()
+        val isFacebookFeed = "facebook.com" in lower || "fb.com" in lower || "fbcdn.net" in lower
         val isMicrosoftFeed = "outlook." in lower || "office365." in lower || "microsoft." in lower || "live.com" in lower
         val isGoogleFeed = "google.com" in lower
         parsed.map { evt ->
             when {
+                isFacebookFeed -> {
+                    val isBday = evt.title.contains("birthday", ignoreCase = true)
+                    evt.copy(
+                        id = "fb-ical-${evt.icalUid.ifBlank { evt.id }.takeLast(40).replace(Regex("[^a-zA-Z0-9-]"), "-")}",
+                        platform = if (isBday) IntegrationPlatform.BIRTHDAYS else IntegrationPlatform.FACEBOOK,
+                        color = if (isBday) EventColor.SUNRISE_CORAL else EventColor.FACEBOOK_BLUE,
+                        socialHandle = "Facebook Events Calendar",
+                        tags = (evt.tags + listOf("#facebook", "#facebook-events", "#ics-sync")).distinct()
+                    )
+                }
                 isMicrosoftFeed -> evt.copy(
                     platform = IntegrationPlatform.MICROSOFT,
                     color = EventColor.MICROSOFT_BLUE,
@@ -1676,6 +1847,326 @@ object AndroidSystemCalendarSyncBridge {
         }
         context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) != null
     }.getOrDefault(false)
+
+    fun hasContactsPermission(context: Context): Boolean = runCatching {
+        context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+
+    /**
+     * Queries contacts synced to Android's system `ContactsContract` (including Outlook, Exchange,
+     * and Google contacts on this device) along with any birthday dates.
+     */
+    fun queryDeviceOutlookAndSystemContacts(context: Context): List<OutlookContactItem> = runCatching {
+        if (!hasContactsPermission(context)) return emptyList()
+        val birthdayByContactId = mutableMapOf<Long, String>()
+        val bdayProjection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Event.START_DATE
+        )
+        val bdaySelection = "${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.CommonDataKinds.Event.TYPE} = ?"
+        val bdayArgs = arrayOf(
+            ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY.toString()
+        )
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            bdayProjection,
+            bdaySelection,
+            bdayArgs,
+            null
+        )?.use { bCursor ->
+            while (bCursor.moveToNext()) {
+                val cid = bCursor.getLong(0)
+                val bday = bCursor.getString(1).orEmpty().trim()
+                if (bday.isNotBlank()) birthdayByContactId[cid] = bday
+            }
+        }
+
+        val emailProjection = arrayOf(
+            ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY,
+            ContactsContract.CommonDataKinds.Email.ADDRESS
+        )
+        val contacts = mutableListOf<OutlookContactItem>()
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+            emailProjection,
+            null,
+            null,
+            "${ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY} ASC"
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val cid = cursor.getLong(0)
+                val name = cursor.getString(1).orEmpty().trim()
+                val email = cursor.getString(2).orEmpty().trim()
+                if (name.isBlank() && email.isBlank()) continue
+                contacts.add(
+                    OutlookContactItem(
+                        id = "device-contact-$cid",
+                        displayName = name.ifBlank { email },
+                        email = email,
+                        jobTitleAndCompany = "Device Synced Contact",
+                        birthdayIso = birthdayByContactId[cid].orEmpty()
+                    )
+                )
+            }
+        }
+        contacts.distinctBy { "${it.displayName.lowercase()}_${it.email.lowercase()}" }
+    }.getOrDefault(emptyList())
+}
+
+/**
+ * Extracts Facebook Events Calendar `.ics` export links and structured event items from an authenticated
+ * in-app Facebook Events Calendar (`facebook.com/events/calendar`) session.
+ */
+object FacebookEventsCalendarExtractor {
+    const val FACEBOOK_EVENTS_CALENDAR_URL = "https://www.facebook.com/events/calendar"
+    const val FACEBOOK_MOBILE_EVENTS_URL = "https://m.facebook.com/events"
+
+    data class ExtractedFacebookCalendarPayload(
+        val profileName: String,
+        val icsSubscriptionUrls: List<String>,
+        val extractedEvents: List<CalendarEvent>
+    )
+
+    /** JavaScript snippet evaluated inside the authenticated in-app Facebook Events Calendar WebView. */
+    val DOM_EXTRACTION_JAVASCRIPT: String = """
+        (function() {
+            var icsUrls = [];
+            var anchors = document.querySelectorAll('a[href]');
+            for (var i = 0; i < anchors.length; i++) {
+                var h = anchors[i].getAttribute('href') || '';
+                if (h.indexOf('/events/ical/') !== -1 || h.indexOf('/ical/u.php') !== -1 || h.indexOf('webcal://') === 0) {
+                    if (h.indexOf('/') === 0) h = 'https://www.facebook.com' + h;
+                    icsUrls.push(h);
+                }
+            }
+            var html = document.documentElement ? document.documentElement.innerHTML : '';
+            var icalRegex = /(?:webcal|https):\/\/(?:www\.)?facebook\.com\/(?:events\/ical\/upcoming|ical\/u\.php)[^"'\s<>\\]+/gi;
+            var m;
+            while ((m = icalRegex.exec(html)) !== null) {
+                icsUrls.push(m[0].replace(/&amp;/g, '&'));
+            }
+            var events = [];
+            var ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
+            for (var j = 0; j < ldScripts.length; j++) {
+                try {
+                    var parsed = JSON.parse(ldScripts[j].textContent || '{}');
+                    var arr = Array.isArray(parsed) ? parsed : [parsed];
+                    for (var k = 0; k < arr.length; k++) {
+                        var it = arr[k];
+                        if (it && (it['@type'] === 'Event' || it['@type'] === 'SocialEvent') && it.name && it.startDate) {
+                            events.push({
+                                id: String(it.url || it.name).replace(/[^a-zA-Z0-9]/g, '').slice(-28),
+                                title: String(it.name),
+                                startIso: String(it.startDate),
+                                endIso: String(it.endDate || ''),
+                                location: (it.location && it.location.name) ? String(it.location.name) : '',
+                                url: String(it.url || ''),
+                                rsvp: 'GOING'
+                            });
+                        }
+                    }
+                } catch (e) {}
+            }
+            var eventLinks = document.querySelectorAll('a[href*="/events/"]');
+            for (var eIdx = 0; eIdx < eventLinks.length && events.length < 60; eIdx++) {
+                var el = eventLinks[eIdx];
+                var href = el.getAttribute('href') || '';
+                var idMatch = href.match(/\/events\/(\d{6,25})/);
+                if (!idMatch) continue;
+                var evId = idMatch[1];
+                var text = (el.innerText || el.textContent || '').trim();
+                if (!text || text.length < 3 || text.toLowerCase() === 'events') continue;
+                var lines = text.split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
+                var titleCandidate = lines.length > 1 ? lines[lines.length - 1] : lines[0];
+                if (titleCandidate.length > 2) {
+                    events.push({
+                        id: evId,
+                        title: titleCandidate.slice(0, 120),
+                        startIso: lines.length > 1 ? lines[0] : '',
+                        endIso: '',
+                        location: lines.length > 2 ? lines[1] : '',
+                        url: 'https://www.facebook.com/events/' + evId,
+                        rsvp: text.toLowerCase().indexOf('interested') !== -1 ? 'INTERESTED' : 'GOING'
+                    });
+                }
+            }
+            var profile = '';
+            var titleTag = document.title || '';
+            var ariaProfile = document.querySelector('[aria-label*="Account"], [aria-label*="Profile"]');
+            if (ariaProfile && ariaProfile.getAttribute('aria-label')) {
+                profile = ariaProfile.getAttribute('aria-label');
+            }
+            return JSON.stringify({
+                profileName: profile || titleTag || 'Facebook Account',
+                icsUrls: icsUrls,
+                events: events
+            });
+        })();
+    """.trimIndent()
+
+    /** Extracts `webcal://` or `https://...facebook.com/...ical...` URLs from raw HTML or text. */
+    fun extractFacebookIcsUrlsFromHtml(htmlOrText: String): List<String> {
+        val unescaped = htmlOrText
+            .replace("\\/", "/")
+            .replace("&amp;", "&")
+        val regex = Regex("""(?:webcal|https)://(?:www\.|m\.)?facebook\.com/(?:events/ical/[^\s"'<>\\]+|ical/u\.php\?[^\s"'<>\\]+)""", RegexOption.IGNORE_CASE)
+        return regex.findAll(unescaped)
+            .map { it.value.trim().replaceFirst(Regex("^webcal://", RegexOption.IGNORE_CASE), "https://") }
+            .distinct()
+            .toList()
+    }
+
+    /** Parses the JSON bridge payload returned from [DOM_EXTRACTION_JAVASCRIPT] into Sunrise [CalendarEvent]s. */
+    fun parseExtractedWebPayload(
+        rawBridgeJson: String,
+        anchorDate: LocalDate
+    ): ExtractedFacebookCalendarPayload {
+        val unwrapped = rawBridgeJson.trim().let { raw ->
+            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length >= 2) {
+                raw.substring(1, raw.length - 1)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\n", "\n")
+            } else raw
+        }
+
+        val icsUrls = mutableListOf<String>()
+        icsUrls += extractFacebookIcsUrlsFromHtml(unwrapped)
+
+        var profileName = "Facebook Events Calendar"
+        val events = mutableListOf<CalendarEvent>()
+
+        val root = runCatching { JSONObject(unwrapped) }.getOrNull()
+        if (root != null && (root.has("events") || root.has("icsUrls") || root.has("profileName"))) {
+            profileName = root.optString("profileName").ifBlank { profileName }
+            val uArr = root.optJSONArray("icsUrls")
+            if (uArr != null) {
+                for (i in 0 until uArr.length()) {
+                    val u = uArr.optString(i).trim()
+                    if (u.isNotBlank()) icsUrls.add(u)
+                }
+            }
+            val eArr = root.optJSONArray("events")
+            if (eArr != null) {
+                for (i in 0 until eArr.length()) {
+                    val item = eArr.optJSONObject(i) ?: continue
+                    val parsed = buildFacebookWebExtractedEvent(
+                        rawId = item.optString("id"),
+                        title = item.optString("title"),
+                        startRaw = item.optString("startIso"),
+                        endRaw = item.optString("endIso"),
+                        location = item.optString("location"),
+                        url = item.optString("url"),
+                        rsvpRaw = item.optString("rsvp"),
+                        anchorDate = anchorDate
+                    )
+                    if (parsed != null) events.add(parsed)
+                }
+            }
+            return ExtractedFacebookCalendarPayload(
+                profileName = profileName,
+                icsSubscriptionUrls = icsUrls.distinct(),
+                extractedEvents = events.distinctBy { it.id }
+            )
+        }
+
+        // Pure-JVM fallback parser for unit tests
+        val pMatch = Regex(""""profileName"\s*:\s*"([^"]*)"""").find(unwrapped)
+        if (pMatch != null && pMatch.groupValues[1].isNotBlank()) {
+            profileName = pMatch.groupValues[1]
+        }
+        val eventsSliceMatch = Regex(""""events"\s*:\s*\[(.*)]""", RegexOption.DOT_MATCHES_ALL).find(unwrapped)
+        if (eventsSliceMatch != null) {
+            val content = eventsSliceMatch.groupValues[1]
+            val objRegex = Regex("""\{[^{}]*\}""")
+            objRegex.findAll(content).forEach { m ->
+                val block = m.value
+                fun f(key: String): String =
+                    Regex(""""$key"\s*:\s*"([^"]*)"""").find(block)?.groupValues?.getOrNull(1).orEmpty()
+                val parsed = buildFacebookWebExtractedEvent(
+                    rawId = f("id"),
+                    title = f("title"),
+                    startRaw = f("startIso"),
+                    endRaw = f("endIso"),
+                    location = f("location"),
+                    url = f("url"),
+                    rsvpRaw = f("rsvp"),
+                    anchorDate = anchorDate
+                )
+                if (parsed != null) events.add(parsed)
+            }
+        }
+        return ExtractedFacebookCalendarPayload(
+            profileName = profileName,
+            icsSubscriptionUrls = icsUrls.distinct(),
+            extractedEvents = events.distinctBy { it.id }
+        )
+    }
+
+    private fun buildFacebookWebExtractedEvent(
+        rawId: String,
+        title: String,
+        startRaw: String,
+        endRaw: String,
+        location: String,
+        url: String,
+        rsvpRaw: String,
+        anchorDate: LocalDate
+    ): CalendarEvent? {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return null
+        val safeId = rawId.trim().ifBlank { cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), "-").take(28) }
+        val parsedStart = LiveCloudCalendarFetcher.parseFacebookTimestamp(startRaw)
+        val date = parsedStart?.first?.toLocalDate() ?: parseHumanFacebookDateHint(startRaw, anchorDate) ?: anchorDate
+        val isAllDay = parsedStart?.second ?: false
+        val startTime = if (isAllDay) LocalTime.MIDNIGHT else parsedStart?.first?.toLocalTime()?.withSecond(0)?.withNano(0) ?: LocalTime.of(18, 0)
+        val parsedEnd = LiveCloudCalendarFetcher.parseFacebookTimestamp(endRaw)?.first?.toLocalTime()?.withSecond(0)?.withNano(0)
+        val endTime = if (isAllDay) LocalTime.of(23, 59) else parsedEnd ?: startTime.plusHours(2)
+        val rsvp = when (rsvpRaw.uppercase()) {
+            "INTERESTED" -> RsvpStatus.INTERESTED
+            "MAYBE" -> RsvpStatus.MAYBE
+            "DECLINED" -> RsvpStatus.DECLINED
+            else -> RsvpStatus.GOING
+        }
+        return CalendarEvent(
+            id = "fb-cal-${safeId.replace('_', '-')}",
+            title = cleanTitle,
+            description = "Synced from Facebook Events Calendar",
+            date = date,
+            startTime = startTime,
+            endTime = if (endTime.isBefore(startTime)) LocalTime.of(23, 59) else endTime,
+            isAllDay = isAllDay,
+            location = location.trim(),
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            rsvpStatus = rsvp,
+            meetingUrl = url.ifBlank { "https://www.facebook.com/events/$safeId" },
+            socialHandle = "Facebook Events Calendar",
+            tags = listOf("#facebook", "#facebook-events")
+        )
+    }
+
+    private fun parseHumanFacebookDateHint(hint: String, anchorDate: LocalDate): LocalDate? {
+        val lower = hint.trim().lowercase()
+        if (lower.isBlank()) return null
+        if ("today" in lower) return anchorDate
+        if ("tomorrow" in lower) return anchorDate.plusDays(1)
+        val months = mapOf(
+            "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
+            "jul" to 7, "aug" to 8, "sep" to 9, "oct" to 10, "nov" to 11, "dec" to 12
+        )
+        for ((abbr, monthNum) in months) {
+            val m = Regex("""\b$abbr[a-z]*\s+(\d{1,2})\b""").find(lower)
+            if (m != null) {
+                val day = m.groupValues[1].toIntOrNull() ?: continue
+                val candidate = runCatching { LocalDate.of(anchorDate.year, monthNum, day) }.getOrNull() ?: continue
+                return if (candidate.isBefore(anchorDate.minusDays(30))) candidate.plusYears(1) else candidate
+            }
+        }
+        return null
+    }
 }
 
 /** Tiny dependency-free HTTP helper. Blocking — call from a background dispatcher. */

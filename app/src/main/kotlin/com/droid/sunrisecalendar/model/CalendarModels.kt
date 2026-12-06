@@ -138,18 +138,29 @@ data class GoogleSyncSummary(
     val syncedEventsCount: Int = 0
 )
 
+data class OutlookContactItem(
+    val id: String,
+    val displayName: String,
+    val email: String,
+    val phone: String = "",
+    val jobTitleAndCompany: String = "",
+    val birthdayIso: String = ""
+)
+
 data class MicrosoftSyncSummary(
     val microsoftAccountEmail: String = "",
     val isMicrosoftLoggedIn: Boolean = false,
-    val lastSyncedTimestamp: String = "Not signed in · Connect Microsoft 365 to sync Outlook & To Do",
+    val lastSyncedTimestamp: String = "Not signed in · Connect Microsoft 365 to sync Outlook, Contacts & To Do",
     val syncedOutlookEventsCount: Int = 0,
     val syncedTeamsMeetingsCount: Int = 0,
     val syncedToDoTasksCount: Int = 0,
+    val syncedContacts: List<OutlookContactItem> = emptyList(),
     val syncedCalendars: List<String> = emptyList(),
     val syncedOneDriveFiles: List<String> = emptyList()
 ) {
     val microsoftEmail: String get() = microsoftAccountEmail
     val syncedOneDriveFilesCount: Int get() = syncedOneDriveFiles.size
+    val syncedContactsCount: Int get() = syncedContacts.size
 }
 
 enum class WeatherLocationPreset(

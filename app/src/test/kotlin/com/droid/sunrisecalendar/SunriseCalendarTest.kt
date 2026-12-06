@@ -48,6 +48,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1469,5 +1470,118 @@ class SunriseCalendarTest {
         assertTrue(challenge.isValid)
         assertEquals("F7K9-M2QX", challenge.userCode)
         assertEquals("https://microsoft.com/devicelogin", challenge.verificationUri)
+    }
+
+    @Test
+    fun outlookContactsAndTasksSync_andInAppFacebookEventsCalendarExtractor_workEndToEnd() {
+        // 1. Verify Microsoft 365 OAuth scopes request Outlook Contacts, Calendar Events & To Do Tasks
+        val msScopes = com.droid.sunrisecalendar.data.RealOAuthLoginService.scopesFor(SsoProvider.MICROSOFT)
+        assertTrue(msScopes.contains("Contacts.Read"))
+        assertTrue(msScopes.contains("Calendars.ReadWrite"))
+        assertTrue(msScopes.contains("Tasks.ReadWrite"))
+
+        // 2. Parse Microsoft Graph /v1.0/me/contacts JSON & project birthdays onto BIRTHDAYS calendar
+        val outlookContactsJson = """
+            {
+              "value": [
+                {
+                  "id": "AAMkContact01",
+                  "displayName": "Alex Rivera",
+                  "jobTitle": "Staff Product Lead",
+                  "companyName": "Contoso Cloud",
+                  "birthday": "1992-12-08T00:00:00Z",
+                  "businessPhones": ["+1-415-555-0192"],
+                  "emailAddresses": [
+                    {"address": "alex.rivera@contoso.com", "name": "Alex Rivera"}
+                  ]
+                },
+                {
+                  "id": "AAMkContact02",
+                  "displayName": "Samira Patel",
+                  "jobTitle": "Engineering Director",
+                  "companyName": "Fabrikam",
+                  "emailAddresses": [
+                    {"address": "samira.patel@fabrikam.com", "name": "Samira Patel"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val contacts = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseMicrosoftContacts(outlookContactsJson)
+        assertEquals(2, contacts.size)
+        assertEquals("Alex Rivera", contacts[0].displayName)
+        assertEquals("alex.rivera@contoso.com", contacts[0].email)
+        assertEquals("1992-12-08", contacts[0].birthdayIso)
+
+        val birthdayEvents = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.convertOutlookContactsToBirthdayEvents(
+            contacts = contacts,
+            anchorDate = anchorDate
+        )
+        assertEquals(1, birthdayEvents.size)
+        assertEquals(IntegrationPlatform.BIRTHDAYS, birthdayEvents.first().platform)
+        assertEquals(RecurrenceRule.YEARLY, birthdayEvents.first().recurrence)
+        assertTrue(birthdayEvents.first().title.contains("Alex Rivera"))
+
+        // 3. Create Outlook To Do task & verify outbound Microsoft Graph To Do payload
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val createdTask = vm.createOutlookToDoTask(
+            title = "Send Q1 Roadmap to Outlook Contacts",
+            notes = "Include Alex & Samira",
+            dueDate = anchorDate
+        )
+        assertEquals(IntegrationPlatform.TASKS, createdTask.platform)
+        assertTrue(createdTask.tags.contains("#microsoft-todo"))
+        val todoJson = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.buildMicrosoftToDoTaskJson(createdTask)
+        assertTrue(todoJson.contains("\"title\":\"Send Q1 Roadmap to Outlook Contacts\""))
+
+        // 4. Verify In-App Facebook Login WebView state & Facebook Events Calendar DOM/JSON-LD extraction
+        vm.openInAppWebViewAuth(
+            provider = SsoProvider.FACEBOOK,
+            url = com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL
+        )
+        assertNotNull(vm.uiState.value.inAppWebViewSession)
+        assertEquals(SsoProvider.FACEBOOK, vm.uiState.value.inAppWebViewSession!!.first)
+
+        val fbHtmlWithIcs = """
+            <html><body>
+            <a href="webcal://www.facebook.com/events/ical/upcoming/?uid=10001&amp;key=secretKeyAbc">Export to Calendar</a>
+            </body></html>
+        """.trimIndent()
+        val extractedIcs = com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor.extractFacebookIcsUrlsFromHtml(fbHtmlWithIcs)
+        assertEquals(1, extractedIcs.size)
+        assertEquals("https://www.facebook.com/events/ical/upcoming/?uid=10001&key=secretKeyAbc", extractedIcs.first())
+
+        val webPayloadJson = """
+            {
+              "profileName": "Jordan Taylor",
+              "icsUrls": ["https://www.facebook.com/events/ical/upcoming/?uid=10001&key=abc"],
+              "events": [
+                {
+                  "id": "fbcal-88990011",
+                  "title": "Winter Night Market & Vinyl Swap",
+                  "startIso": "2026-12-10T18:30:00",
+                  "endIso": "2026-12-10T21:30:00",
+                  "location": "Mission Dolores Park",
+                  "url": "https://www.facebook.com/events/88990011",
+                  "rsvp": "Going"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedWebPayload = com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor.parseExtractedWebPayload(
+            rawBridgeJson = webPayloadJson,
+            anchorDate = anchorDate
+        )
+        assertEquals("Jordan Taylor", parsedWebPayload.profileName)
+        assertEquals(1, parsedWebPayload.extractedEvents.size)
+        assertEquals("Winter Night Market & Vinyl Swap", parsedWebPayload.extractedEvents.first().title)
+        assertEquals(IntegrationPlatform.FACEBOOK, parsedWebPayload.extractedEvents.first().platform)
+        assertEquals(RsvpStatus.GOING, parsedWebPayload.extractedEvents.first().rsvpStatus)
+
+        val syncedFbCount = vm.syncFacebookEventsFromWebPayload(webPayloadJson)
+        assertEquals(1, syncedFbCount)
+        assertNull(vm.uiState.value.inAppWebViewSession)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.FACEBOOK))
     }
 }

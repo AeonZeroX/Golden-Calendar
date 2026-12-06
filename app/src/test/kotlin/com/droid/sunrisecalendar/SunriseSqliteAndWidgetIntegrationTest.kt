@@ -257,7 +257,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.loginWithUsernamePassword("ivy.sunrise", "Ivy Chen", "ivy@sunrise.app", "sunrise2026")
         composeTestRule.waitForIdle()
 
-        // Exercise SSO dialog for Google, Facebook & Threads
+        // Exercise SSO dialog for Google, Facebook (In-App Login button) & Threads
+        viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sso_dialog_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("in_app_login_button_FACEBOOK").assertExists()
         viewModel.openSsoPrompt(SsoProvider.GOOGLE)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_GOOGLE").assertExists()
@@ -572,6 +576,38 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals("entra-laptop-client-999", dataSource4.loadCustomOAuthClientId(SsoProvider.MICROSOFT))
         assertEquals("msft-refresh-token-xyz", dataSource4.loadOAuthRefreshToken(SsoProvider.MICROSOFT))
         assertEquals(1, dataSource4.loadSubscribedIcsUrls().size)
+
+        // Verify v2.3.0 Outlook Contacts persistence in MicrosoftSyncSummary & Facebook Events Calendar sync
+        val outlookSummaryWithContacts = dataSource4.loadMicrosoftSyncSummary().copy(
+            microsoftAccountEmail = "alex.rivera@outlook.com",
+            isMicrosoftLoggedIn = true,
+            syncedContacts = listOf(
+                com.droid.sunrisecalendar.model.OutlookContactItem(
+                    id = "ms-contact-1",
+                    displayName = "Alex Rivera",
+                    email = "alex.rivera@contoso.com",
+                    phone = "+1-415-555-0192",
+                    jobTitleAndCompany = "Product Lead · Contoso",
+                    birthdayIso = "1992-12-08"
+                )
+            )
+        )
+        dataSource4.saveMicrosoftSyncSummary(outlookSummaryWithContacts)
         dataSource4.close()
+
+        val dataSource5 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val reloadedMsSummary = dataSource5.loadMicrosoftSyncSummary()
+        assertEquals(1, reloadedMsSummary.syncedContactsCount)
+        assertEquals("Alex Rivera", reloadedMsSummary.syncedContacts.first().displayName)
+        assertEquals("alex.rivera@contoso.com", reloadedMsSummary.syncedContacts.first().email)
+        assertEquals("1992-12-08", reloadedMsSummary.syncedContacts.first().birthdayIso)
+
+        val repo5 = CalendarRepository(dataSource5, anchorDate = anchorDate)
+        val fbWebCount = repo5.syncFacebookEventsCalendarFromWebPayload(
+            """{"profileName":"Jordan Taylor","events":[{"id":"fbw-1","title":"Facebook Rooftop Meetup","startIso":"2026-11-18T19:00:00","rsvp":"Going"}]}"""
+        )
+        assertEquals(1, fbWebCount)
+        assertTrue(repo5.rawEvents.value.any { it.title == "Facebook Rooftop Meetup" && it.platform == IntegrationPlatform.FACEBOOK })
+        dataSource5.close()
     }
 }

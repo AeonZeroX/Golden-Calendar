@@ -98,6 +98,7 @@ data class CalendarUiState(
     val customOAuthClientIds: Map<SsoProvider, String> = emptyMap(),
     val microsoftDeviceCodeChallenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge? = null,
     val subscribedIcsUrls: List<String> = emptyList(),
+    val inAppWebViewSession: Pair<SsoProvider, String>? = null,
     val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
     val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
@@ -1082,6 +1083,70 @@ class CalendarViewModel(
         repository.removeSubscribedIcsUrl(url)
         recomputeState()
         onWidgetChanged()
+    }
+
+    fun openInAppWebViewAuth(provider: SsoProvider, url: String) {
+        _uiState.value = _uiState.value.copy(
+            inAppWebViewSession = provider to url,
+            ssoPromptProvider = null,
+            loginPromptPlatform = null
+        )
+    }
+
+    fun closeInAppWebViewAuth() {
+        _uiState.value = _uiState.value.copy(inAppWebViewSession = null)
+    }
+
+    fun syncDeviceOutlookContactsFromContext(context: android.content.Context): Int {
+        val count = repository.syncDeviceOutlookAndSystemContacts(context)
+        _uiState.value = _uiState.value.copy(
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            lastSyncStatus = if (count > 0) {
+                "Synced $count Outlook & device contacts (birthdays added to calendar)"
+            } else {
+                "Contacts access active · 0 device contacts found"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+        return count
+    }
+
+    fun createOutlookToDoTask(
+        title: String,
+        notes: String = "",
+        dueDate: LocalDate = _uiState.value.selectedDate,
+        listName: String = "Microsoft To Do"
+    ): CalendarEvent {
+        val created = repository.createOutlookToDoTask(title, notes, dueDate, listName)
+        if (repository.hasRealOAuthToken(SsoProvider.MICROSOFT)) {
+            Thread {
+                runCatching { repository.pushEventToConnectedCloudIfAvailable(created) }
+            }.start()
+        }
+        _uiState.value = _uiState.value.copy(
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            lastSyncStatus = "Created Outlook To Do task \"${created.title}\""
+        )
+        recomputeState()
+        onWidgetChanged()
+        return created
+    }
+
+    fun syncFacebookEventsFromWebPayload(rawBridgeJson: String): Int {
+        val imported = repository.syncFacebookEventsCalendarFromWebPayload(rawBridgeJson)
+        _uiState.value = _uiState.value.copy(
+            inAppWebViewSession = null,
+            userProfile = repository.loadUserProfile(),
+            lastSyncStatus = if (imported > 0) {
+                "Synced $imported events from Facebook Events Calendar"
+            } else {
+                "Connected to Facebook Events Calendar · open an event or click 'Add to Calendar' to import"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
     }
 
     fun deleteEvent(

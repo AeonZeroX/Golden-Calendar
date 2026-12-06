@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Fingerprint
@@ -356,6 +357,8 @@ fun SunriseOnboardingScreen(
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
     onSyncDeviceCalendars: () -> Unit = {},
+    onSyncDeviceContacts: () -> Unit = {},
+    syncedOutlookContactsCount: Int = 0,
     onToggleDeviceCalendar: (Long) -> Unit = {},
     onSelectDefaultReminderMinutes: (Int) -> Unit = {},
     onReplaySplashIntro: () -> Unit,
@@ -366,6 +369,14 @@ fun SunriseOnboardingScreen(
         mutableStateOf(
             runCatching {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+                    PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+        )
+    }
+    var hasContactsPermission by remember {
+        mutableStateOf(
+            runCatching {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
                     PackageManager.PERMISSION_GRANTED
             }.getOrDefault(false)
         )
@@ -393,6 +404,15 @@ fun SunriseOnboardingScreen(
         }
     }
 
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasContactsPermission = granted
+        if (granted) {
+            onSyncDeviceContacts()
+        }
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -407,6 +427,16 @@ fun SunriseOnboardingScreen(
                 calendarPermLauncher.launch(
                     arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
                 )
+            }
+        }
+    }
+
+    val requestOrSyncDeviceContacts: () -> Unit = {
+        if (hasContactsPermission) {
+            onSyncDeviceContacts()
+        } else {
+            runCatching {
+                contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
             }
         }
     }
@@ -560,10 +590,13 @@ fun SunriseOnboardingScreen(
                 )
                 OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingPermissionsAndRemindersPage(
                     hasCalendarPermission = hasCalendarPermission,
+                    hasContactsPermission = hasContactsPermission,
                     hasNotificationPermission = hasNotificationPermission,
                     deviceCalendarsCount = deviceCalendars.size,
+                    syncedOutlookContactsCount = syncedOutlookContactsCount,
                     defaultReminderMinutes = appCustomization.defaultReminderMinutes,
                     onRequestCalendarPermission = requestOrSyncDeviceCalendars,
+                    onRequestContactsPermission = requestOrSyncDeviceContacts,
                     onRequestNotificationPermission = requestNotifications,
                     onSelectDefaultReminderMinutes = onSelectDefaultReminderMinutes
                 )
@@ -875,10 +908,13 @@ private fun OnboardingWelcomeAndAccountsPage(
 @Composable
 private fun OnboardingPermissionsAndRemindersPage(
     hasCalendarPermission: Boolean,
+    hasContactsPermission: Boolean,
     hasNotificationPermission: Boolean,
     deviceCalendarsCount: Int,
+    syncedOutlookContactsCount: Int,
     defaultReminderMinutes: Int,
     onRequestCalendarPermission: () -> Unit,
+    onRequestContactsPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onSelectDefaultReminderMinutes: (Int) -> Unit
 ) {
@@ -948,6 +984,63 @@ private fun OnboardingPermissionsAndRemindersPage(
                             text = if (hasCalendarPermission) "Calendar Access Allowed ✓" else "Allow Calendar Access",
                             fontWeight = FontWeight.Bold,
                             color = if (hasCalendarPermission) Color(0xFF00897B) else Color(0xFF4285F4)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Card 1B: Outlook & Device Contacts + Birthdays Sync
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Contacts,
+                            contentDescription = null,
+                            tint = Color(0xFF0078D4),
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Outlook & Device Contacts Sync",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
+                            )
+                            Text(
+                                text = if (hasContactsPermission) {
+                                    "Allowed ✓ · ${if (syncedOutlookContactsCount > 0) "$syncedOutlookContactsCount contact(s) & birthdays synced" else "Ready to sync Outlook & phone contacts"}"
+                                } else {
+                                    "Sync Outlook, Exchange & device contacts for guest autocomplete and automatic contact birthdays."
+                                },
+                                fontSize = 12.sp,
+                                color = if (hasContactsPermission) Color(0xFF00897B) else SunriseTextSecondary
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onRequestContactsPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_grant_contacts_permission_button")
+                    ) {
+                        Text(
+                            text = if (hasContactsPermission) "Contacts Synced ✓" else "Allow Outlook & Contacts Sync",
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasContactsPermission) Color(0xFF00897B) else Color(0xFF0078D4)
                         )
                     }
                 }
@@ -1247,6 +1340,7 @@ fun SsoSignOnDialog(
     onSaveCustomClientId: (SsoProvider, String) -> Unit = { _, _ -> },
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
+    onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
 ) {
     var ssoHandle by remember(provider, activeSession) {
@@ -1261,8 +1355,8 @@ fun SsoSignOnDialog(
     val brandColor = Color(provider.brandColorHex)
     val apiEndpointName = when (provider) {
         SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Calendar v3)"
-        SsoProvider.MICROSOFT -> "Microsoft 365 Entra ID (Graph Calendar, Teams & To Do)"
-        SsoProvider.FACEBOOK -> "Facebook Events API (graph.facebook.com/v19.0/me/events)"
+        SsoProvider.MICROSOFT -> "Microsoft 365 / Outlook (Calendar, Events, Contacts & To Do Tasks)"
+        SsoProvider.FACEBOOK -> "In-App Facebook Login & Facebook Events Calendar (plus Graph Events API)"
         SsoProvider.THREADS -> "Instagram & Threads OAuth (threads.net/oauth/authorize)"
     }
     val placeholderText = when (provider) {
@@ -1400,12 +1494,44 @@ fun SsoSignOnDialog(
                             .testTag("sso_client_id_input_${provider.name}")
                     )
 
+                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT) {
+                        Button(
+                            onClick = {
+                                onSaveCustomClientId(provider, clientIdInput)
+                                onLaunchInAppLogin(provider, ssoHandle)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = brandColor),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("in_app_login_button_${provider.name}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (provider == SsoProvider.FACEBOOK) {
+                                    "Log in to Facebook In-App & Sync Events Calendar"
+                                } else {
+                                    "Sign in to Outlook In-App (Calendar, Contacts & Tasks)"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = {
                             onSaveCustomClientId(provider, clientIdInput)
                             onLaunchRealOAuthLogin(provider, ssoHandle)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = brandColor),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (provider == SsoProvider.FACEBOOK) brandColor.copy(alpha = 0.85f) else brandColor
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1418,7 +1544,11 @@ fun SsoSignOnDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${provider.buttonLabel} (Browser OAuth)",
+                            text = if (provider == SsoProvider.FACEBOOK) {
+                                "Open Facebook Login & Events Calendar"
+                            } else {
+                                "${provider.buttonLabel} (Browser OAuth)"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1476,13 +1606,13 @@ fun SsoSignOnDialog(
                         }
                     }
 
-                    if (provider == SsoProvider.MICROSOFT || provider == SsoProvider.GOOGLE) {
+                    if (provider == SsoProvider.MICROSOFT || provider == SsoProvider.GOOGLE || provider == SsoProvider.FACEBOOK) {
                         HorizontalDivider(color = SunriseDivider)
                         Text(
-                            text = if (provider == SsoProvider.MICROSOFT) {
-                                "Direct Microsoft 365 Calendar ICS Link (No Client ID Needed)"
-                            } else {
-                                "Direct Google Calendar Secret ICS Link (No Client ID Needed)"
+                            text = when (provider) {
+                                SsoProvider.MICROSOFT -> "Direct Microsoft 365 Calendar ICS Link (No Client ID Needed)"
+                                SsoProvider.FACEBOOK -> "Direct Facebook Events Calendar ICS Link (webcal:// or https://)"
+                                else -> "Direct Google Calendar Secret ICS Link (No Client ID Needed)"
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -1493,10 +1623,10 @@ fun SsoSignOnDialog(
                             onValueChange = { liveIcsUrlInput = it },
                             label = {
                                 Text(
-                                    if (provider == SsoProvider.MICROSOFT) {
-                                        "Outlook 365 ICS URL (outlook.office365.com/.../reachcalendar.ics)"
-                                    } else {
-                                        "Google Calendar ICS URL (calendar.google.com/calendar/ical/.../basic.ics)"
+                                    when (provider) {
+                                        SsoProvider.MICROSOFT -> "Outlook 365 ICS URL (outlook.office365.com/.../reachcalendar.ics)"
+                                        SsoProvider.FACEBOOK -> "Facebook Events ICS URL (webcal://www.facebook.com/events/ical/upcoming?...)"
+                                        else -> "Google Calendar ICS URL (calendar.google.com/calendar/ical/.../basic.ics)"
                                     },
                                     fontSize = 10.sp
                                 )

@@ -412,7 +412,8 @@ fun EventEditorDialog(
     initialStartTime: LocalTime? = null,
     defaultDurationMinutes: Int = 60,
     defaultReminderMinutes: Int = 15,
-    knownTags: List<String> = emptyList()
+    knownTags: List<String> = emptyList(),
+    suggestedContacts: List<String> = emptyList()
 ) {
     val computedStart = editingEvent?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
     val computedEnd = editingEvent?.endTime ?: run {
@@ -680,8 +681,28 @@ fun EventEditorDialog(
                         value = guestsText,
                         onValueChange = { guestsText = it },
                         label = { Text("Guests (comma-separated emails or names)") },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("editor_guests_input")
                     )
+                    val currentGuests = guestsText.split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+                    val availableContacts = suggestedContacts.filter { it.trim().lowercase(Locale.US) !in currentGuests }.take(8)
+                    if (availableContacts.isNotEmpty()) {
+                        Text(
+                            text = "Synced Outlook & Google Contacts (tap to invite)",
+                            fontSize = 10.sp,
+                            color = SunriseTextSecondary
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            availableContacts.forEach { contact ->
+                                AssistChip(
+                                    onClick = {
+                                        guestsText = if (guestsText.isBlank()) contact else "${guestsText.trim().trimEnd(',')}, $contact"
+                                    },
+                                    label = { Text("+ $contact", fontSize = 10.sp) },
+                                    modifier = Modifier.testTag("editor_contact_chip_$contact")
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = location,
                         onValueChange = { location = it },

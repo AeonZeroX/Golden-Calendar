@@ -119,6 +119,7 @@ import com.droid.sunrisecalendar.ui.onboarding.SunriseSplashScreen
 import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
 import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
 import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
+import com.droid.sunrisecalendar.ui.sheets.InAppWebViewAuthDialog
 import com.droid.sunrisecalendar.ui.sheets.SunriseSettingsMenuDialog
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
@@ -142,6 +143,9 @@ fun SunriseCalendarApp(
     viewModel: CalendarViewModel,
     onRefreshSystemWidget: () -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onOAuthRedirectCapturedInApp: (String) -> Unit = {},
+    onExtractFacebookWebPayload: (String) -> Unit = {},
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onSyncPostgresNow: () -> Unit = {}
@@ -213,6 +217,11 @@ fun SunriseCalendarApp(
                         viewModel.syncDeviceCalendarsFromContext(context)
                         onRefreshSystemWidget()
                     },
+                    onSyncDeviceContacts = {
+                        viewModel.syncDeviceOutlookContactsFromContext(context)
+                        onRefreshSystemWidget()
+                    },
+                    syncedOutlookContactsCount = state.microsoftSyncSummary.syncedContactsCount,
                     onToggleDeviceCalendar = { calendarId ->
                         viewModel.toggleDeviceCalendar(calendarId)
                         onRefreshSystemWidget()
@@ -261,7 +270,20 @@ fun SunriseCalendarApp(
                     },
                     onStartMicrosoftDeviceCodeFlow = onStartMicrosoftDeviceCodeFlow,
                     onSubscribeLiveIcsUrl = onSubscribeLiveIcsUrl,
+                    onLaunchInAppLogin = onLaunchInAppLogin,
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
+                )
+            }
+
+            // In-App Embedded WebView Login & Facebook Events Calendar Sync Modal
+            state.inAppWebViewSession?.let { (webProvider, webUrl) ->
+                InAppWebViewAuthDialog(
+                    provider = webProvider,
+                    initialUrl = webUrl,
+                    onOAuthRedirectCaptured = onOAuthRedirectCapturedInApp,
+                    onSubscribeIcsUrlCaptured = onSubscribeLiveIcsUrl,
+                    onFacebookWebPayloadExtracted = onExtractFacebookWebPayload,
+                    onDismiss = { viewModel.closeInAppWebViewAuth() }
                 )
             }
 
@@ -417,6 +439,19 @@ fun SunriseCalendarApp(
                         viewModel.loginAndSyncMicrosoftAccount(email, token)
                         onRefreshSystemWidget()
                     },
+                    onSyncDeviceContacts = {
+                        viewModel.syncDeviceOutlookContactsFromContext(context)
+                        onRefreshSystemWidget()
+                    },
+                    onCreateOutlookTask = { title, notes ->
+                        viewModel.createOutlookToDoTask(
+                            title = title,
+                            notes = notes,
+                            dueDate = state.selectedDate
+                        )
+                        onRefreshSystemWidget()
+                    },
+                    onLaunchInAppLogin = onLaunchInAppLogin,
                     onSelectWeatherLocationPreset = { preset ->
                         viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
                         onRefreshSystemWidget()
@@ -984,6 +1019,13 @@ private fun SunriseAdaptiveWorkspace(
 
     // Create / Edit Event Modal
     if (state.isEventEditorOpen) {
+        val suggestedContacts = (
+            state.microsoftSyncSummary.syncedContacts.mapNotNull { c ->
+                c.email.trim().ifBlank { c.displayName.trim() }.takeIf { it.isNotBlank() }
+            } + state.googleSyncSummary.syncedContacts.mapNotNull { c ->
+                c.email.trim().ifBlank { c.name.trim() }.takeIf { it.isNotBlank() }
+            }
+        ).distinct()
         EventEditorDialog(
             initialDate = state.selectedDate,
             editingEvent = state.editingEvent,
@@ -996,7 +1038,8 @@ private fun SunriseAdaptiveWorkspace(
             initialStartTime = state.prefilledEditorStartTime,
             defaultDurationMinutes = state.appCustomization.defaultEventDurationMinutes,
             defaultReminderMinutes = state.appCustomization.defaultReminderMinutes,
-            knownTags = state.knownTags
+            knownTags = state.knownTags,
+            suggestedContacts = suggestedContacts
         )
     }
 
