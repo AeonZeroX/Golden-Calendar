@@ -54,6 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
+import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
@@ -75,6 +76,7 @@ fun InAppWebViewAuthDialog(
     onOAuthRedirectCaptured: (String) -> Unit,
     onSubscribeIcsUrlCaptured: (String) -> Unit,
     onFacebookWebPayloadExtracted: (String) -> Unit,
+    onThreadsWebPayloadExtracted: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val brandColor = Color(provider.brandColorHex)
@@ -129,10 +131,10 @@ fun InAppWebViewAuthDialog(
                             )
                             Column {
                                 Text(
-                                    text = if (provider == SsoProvider.FACEBOOK) {
-                                        "Facebook Login & Events Calendar"
-                                    } else {
-                                        "${provider.providerName} In-App Sign-In"
+                                    text = when (provider) {
+                                        SsoProvider.FACEBOOK -> "Facebook Login & FB Events Calendar"
+                                        SsoProvider.THREADS -> "Threads SSO Login & Event Sync"
+                                        else -> "${provider.providerName} In-App Sign-In"
                                     },
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -230,6 +232,74 @@ fun InAppWebViewAuthDialog(
 
                         Text(
                             text = "Sign into Facebook below, open your Events Calendar (or tap 'Add to Calendar'), then tap 'Sync My Facebook Events'.",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary
+                        )
+                    }
+                    HorizontalDivider(color = SunriseDivider)
+                }
+
+                // Threads SSO Action Bar
+                if (provider == SsoProvider.THREADS) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF5F1FF))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = "login" in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(ThreadsWebSessionExtractor.THREADS_LOGIN_URL)
+                                    },
+                                    label = { Text("Threads Login", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = "threads.net" in currentUrl && "login" !in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(ThreadsWebSessionExtractor.THREADS_HOME_URL)
+                                    },
+                                    label = { Text("Feed / Profile", fontSize = 11.sp) }
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    val wv = webViewRef
+                                    if (wv != null) {
+                                        wv.evaluateJavascript(ThreadsWebSessionExtractor.DOM_EXTRACTION_JAVASCRIPT) { jsonResult ->
+                                            onThreadsWebPayloadExtracted(jsonResult.orEmpty())
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("sync_threads_events_from_webview_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EventAvailable,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Complete Threads SSO",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Sign in to Threads below, then tap 'Complete Threads SSO' to link your @handle and Threads events across Sunrise Calendar.",
                             fontSize = 11.sp,
                             color = SunriseTextSecondary
                         )

@@ -1511,7 +1511,10 @@ fun SunriseSettingsMenuDialog(
                                             }
 
                                             OutlinedButton(
-                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.THREADS, threadsHandle) },
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchInAppLogin(SsoProvider.THREADS, threadsHandle)
+                                                },
                                                 shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -1519,7 +1522,7 @@ fun SunriseSettingsMenuDialog(
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                             ) {
                                                 Text(
-                                                    text = if (threadsConnected) "Instagram / Threads ✓" else "Instagram / Threads",
+                                                    text = if (threadsConnected) "Threads SSO ✓" else "Threads SSO (In-App)",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = threadsViolet

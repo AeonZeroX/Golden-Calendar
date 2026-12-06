@@ -93,6 +93,7 @@ data class CalendarUiState(
     val postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
     val isPostgresSyncInProgress: Boolean = false,
     val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
+    val editorInitialPlatform: IntegrationPlatform? = null,
     val prefilledEditorStartTime: LocalTime? = null,
     val deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
     val customOAuthClientIds: Map<SsoProvider, String> = emptyMap(),
@@ -915,7 +916,8 @@ class CalendarViewModel(
     fun openCreateEvent(
         defaultDate: LocalDate = _uiState.value.selectedDate,
         entryType: CreationEntryType = CreationEntryType.EVENT,
-        startTime: LocalTime? = null
+        startTime: LocalTime? = null,
+        initialPlatform: IntegrationPlatform? = null
     ) {
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
@@ -923,6 +925,7 @@ class CalendarViewModel(
             isEventEditorOpen = true,
             inspectingEvent = null,
             editorEntryType = entryType,
+            editorInitialPlatform = initialPlatform,
             prefilledEditorStartTime = startTime
         )
     }
@@ -933,6 +936,7 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(
             editingEvent = baseEvent,
             editorEntryType = baseEvent.entryType,
+            editorInitialPlatform = baseEvent.platform,
             prefilledEditorStartTime = null,
             isEventEditorOpen = true,
             inspectingEvent = null
@@ -942,6 +946,7 @@ class CalendarViewModel(
     fun closeEventEditor() {
         _uiState.value = _uiState.value.copy(
             editingEvent = null,
+            editorInitialPlatform = null,
             prefilledEditorStartTime = null,
             isEventEditorOpen = false
         )
@@ -1147,6 +1152,45 @@ class CalendarViewModel(
         recomputeState()
         onWidgetChanged()
         return imported
+    }
+
+    fun syncThreadsFromWebPayload(rawBridgeJson: String): Int {
+        val (handle, imported) = repository.syncThreadsFromWebPayload(rawBridgeJson)
+        _uiState.value = _uiState.value.copy(
+            inAppWebViewSession = null,
+            userProfile = repository.loadUserProfile(),
+            lastSyncStatus = if (imported > 0) {
+                "Signed in with Threads SSO ($handle) · synced $imported Threads events"
+            } else {
+                "Signed in with Threads SSO ($handle) · accessible across Sunrise Calendar"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
+    }
+
+    fun addFacebookEventFromUrl(
+        eventUrl: String,
+        titleHint: String = "",
+        date: LocalDate = _uiState.value.selectedDate,
+        location: String = ""
+    ): CalendarEvent {
+        val added = repository.addFacebookEventFromUrl(
+            eventUrl = eventUrl,
+            titleHint = titleHint,
+            date = date,
+            location = location
+        )
+        _uiState.value = _uiState.value.copy(
+            ssoPromptProvider = null,
+            inspectingEvent = added,
+            selectedDate = added.date,
+            lastSyncStatus = "Added FB Event \"${added.title}\" to calendar"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return added
     }
 
     fun deleteEvent(

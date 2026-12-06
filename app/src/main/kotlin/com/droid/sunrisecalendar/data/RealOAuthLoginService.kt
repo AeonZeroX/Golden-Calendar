@@ -1351,6 +1351,88 @@ object LiveCloudCalendarFetcher {
         return (userEvents + pageEvents).distinctBy { it.id }
     }
 
+    /**
+     * Fetches the authenticated user's Threads posts via Threads Graph API (`GET /v1.0/me/threads`)
+     * and converts event/meetup/live announcements (or posts containing Google Maps / event links)
+     * into [IntegrationPlatform.THREADS] calendar events.
+     */
+    fun fetchThreadsScheduledEvents(accessToken: String, anchorDate: LocalDate): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val fields = URLEncoder.encode("id,text,timestamp,permalink,username", "UTF-8")
+        val body = HttpJson.request(
+            url = "https://graph.threads.net/v1.0/me/threads?fields=$fields&limit=25",
+            bearerToken = accessToken
+        ).body
+        parseThreadsPostsAsEvents(body, anchorDate)
+    }.getOrDefault(emptyList())
+
+    fun parseThreadsPostsAsEvents(json: String, anchorDate: LocalDate): List<CalendarEvent> {
+        val events = mutableListOf<CalendarEvent>()
+        val keywords = listOf("event", "live", "meetup", "ama", "workshop", "stream", "hangout", "rsvp", "maps.google", "maps.app.goo.gl", "google.com/maps", "#event", "#live")
+
+        fun buildFromFields(id: String, text: String, timestamp: String, permalink: String, username: String): CalendarEvent? {
+            val cleanText = text.trim()
+            if (cleanText.isBlank()) return null
+            val lower = cleanText.lowercase()
+            if (keywords.none { it in lower }) return null
+
+            val parsedTs = parseFacebookTimestamp(timestamp)
+            val date = parsedTs?.first?.toLocalDate() ?: anchorDate
+            val startTime = parsedTs?.first?.toLocalTime()?.withSecond(0)?.withNano(0) ?: LocalTime.of(18, 0)
+            val endTime = startTime.plusHours(1).let { if (it.isBefore(startTime)) LocalTime.of(23, 59) else it }
+            val firstLine = cleanText.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val title = firstLine.take(72).ifBlank { "Threads Live Event" }
+            val mapsUrl = Regex("""https?://(?:www\.|m\.)?(?:google\.[a-z.]+/maps[^\s<>")']*|maps\.google\.[a-z.]+/[^\s<>")']*|maps\.app\.goo\.gl/[^\s<>")']*|goo\.gl/maps/[^\s<>")']*)""", RegexOption.IGNORE_CASE)
+                .find(cleanText)?.value.orEmpty()
+            val handle = username.trim().let { if (it.isBlank()) "@threads" else if (it.startsWith("@")) it else "@$it" }
+
+            return CalendarEvent(
+                id = "threads-live-${id.ifBlank { title.hashCode().toString() }}",
+                title = title,
+                description = cleanText,
+                date = date,
+                startTime = startTime,
+                endTime = endTime,
+                location = mapsUrl.ifBlank { "Threads Live ($handle)" },
+                platform = IntegrationPlatform.THREADS,
+                color = EventColor.THREADS_VIOLET,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = handle,
+                meetingUrl = permalink.ifBlank { "https://www.threads.net/$handle" },
+                tags = listOf("#threads", "#social-event")
+            )
+        }
+
+        val items = runCatching { JSONObject(json).optJSONArray("data") }.getOrNull()
+        if (items != null && items.length() > 0) {
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                buildFromFields(
+                    id = obj.optString("id"),
+                    text = obj.optString("text"),
+                    timestamp = obj.optString("timestamp"),
+                    permalink = obj.optString("permalink"),
+                    username = obj.optString("username")
+                )?.let { events.add(it) }
+            }
+            return events.distinctBy { it.id }
+        }
+
+        // Pure-JVM fallback for unit tests
+        val slice = extractJsonArraySlice(json, "data")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEach { objStr ->
+            buildFromFields(
+                id = extractJsonStringField(objStr, "id"),
+                text = extractJsonStringField(objStr, "text"),
+                timestamp = extractJsonStringField(objStr, "timestamp"),
+                permalink = extractJsonStringField(objStr, "permalink"),
+                username = extractJsonStringField(objStr, "username")
+            )?.let { events.add(it) }
+        }
+        return events.distinctBy { it.id }
+    }
+
     private fun mapFacebookRsvpStatus(raw: String): RsvpStatus = when (raw.lowercase()) {
         "attending" -> RsvpStatus.GOING
         "interested" -> RsvpStatus.INTERESTED
@@ -2148,6 +2230,42 @@ object FacebookEventsCalendarExtractor {
         )
     }
 
+    /** Creates a [CalendarEvent] directly from a pasted Facebook Event URL (`facebook.com/events/<id>` or `fb.me/e/<id>`). */
+    fun buildEventFromFacebookUrl(
+        eventUrl: String,
+        titleHint: String = "",
+        date: LocalDate = LocalDate.now(),
+        startTime: LocalTime = LocalTime.of(19, 0),
+        endTime: LocalTime = LocalTime.of(21, 0),
+        location: String = "",
+        rsvpStatus: RsvpStatus = RsvpStatus.GOING
+    ): CalendarEvent {
+        val cleanUrl = eventUrl.trim()
+        val idMatch = Regex("""(?:facebook\.com/events/|fb\.me/e/)([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE).find(cleanUrl)
+        val fbEventId = idMatch?.groupValues?.getOrNull(1).orEmpty().ifBlank { System.currentTimeMillis().toString() }
+        val normalizedUrl = if (cleanUrl.startsWith("http://", true) || cleanUrl.startsWith("https://", true)) {
+            cleanUrl
+        } else {
+            "https://www.facebook.com/events/$fbEventId"
+        }
+        val cleanTitle = titleHint.trim().ifBlank { "Facebook Event #$fbEventId" }
+        return CalendarEvent(
+            id = "fb-url-$fbEventId",
+            title = cleanTitle,
+            description = "Linked from Facebook Events · $normalizedUrl",
+            date = date,
+            startTime = startTime,
+            endTime = if (endTime.isBefore(startTime)) LocalTime.of(23, 59) else endTime,
+            location = location.trim().ifBlank { "Facebook Events" },
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE,
+            rsvpStatus = rsvpStatus,
+            meetingUrl = normalizedUrl,
+            socialHandle = "Facebook Events",
+            tags = listOf("#facebook", "#facebook-events")
+        )
+    }
+
     private fun parseHumanFacebookDateHint(hint: String, anchorDate: LocalDate): LocalDate? {
         val lower = hint.trim().lowercase()
         if (lower.isBlank()) return null
@@ -2166,6 +2284,95 @@ object FacebookEventsCalendarExtractor {
             }
         }
         return null
+    }
+}
+
+data class ExtractedThreadsSessionPayload(
+    val username: String,
+    val extractedEvents: List<CalendarEvent>
+)
+
+/**
+ * In-App Threads SSO & Event Post Extractor for `threads.net` embedded WebView login.
+ * Extracts the authenticated `@username` and any event/meetup/live Threads posts (including Google Maps links).
+ */
+object ThreadsWebSessionExtractor {
+    const val THREADS_LOGIN_URL = "https://www.threads.net/login"
+    const val THREADS_HOME_URL = "https://www.threads.net/"
+
+    val DOM_EXTRACTION_JAVASCRIPT = """
+        (function() {
+            var username = '';
+            var pathMatch = (window.location.pathname || '').match(/^\/@([A-Za-z0-9._]+)/);
+            if (pathMatch) { username = '@' + pathMatch[1]; }
+            if (!username) {
+                var profileLink = document.querySelector('a[href^="/@"]');
+                if (profileLink) {
+                    var hm = (profileLink.getAttribute('href') || '').match(/^\/@([A-Za-z0-9._]+)/);
+                    if (hm) username = '@' + hm[1];
+                }
+            }
+            var posts = [];
+            var seen = {};
+            var articles = document.querySelectorAll('article, [data-pressable-container="true"]');
+            for (var i = 0; i < articles.length && posts.length < 20; i++) {
+                var el = articles[i];
+                var text = (el.innerText || '').trim();
+                if (!text || text.length < 12) continue;
+                var lower = text.toLowerCase();
+                if (lower.indexOf('event') === -1 && lower.indexOf('live') === -1 &&
+                    lower.indexOf('meetup') === -1 && lower.indexOf('ama') === -1 &&
+                    lower.indexOf('maps.google') === -1 && lower.indexOf('maps.app.goo.gl') === -1 &&
+                    lower.indexOf('google.com/maps') === -1) continue;
+                var linkEl = el.querySelector('a[href*="/post/"]');
+                var href = linkEl ? (linkEl.href || '') : window.location.href;
+                var key = href + '|' + text.slice(0, 40);
+                if (seen[key]) continue;
+                seen[key] = true;
+                var timeEl = el.querySelector('time');
+                posts.push({
+                    id: 'th-web-' + (i + 1),
+                    text: text.slice(0, 280),
+                    timestamp: timeEl ? (timeEl.getAttribute('datetime') || '') : '',
+                    permalink: href,
+                    username: username || '@threads'
+                });
+            }
+            return JSON.stringify({
+                username: username || '@threads_user',
+                data: posts
+            });
+        })();
+    """.trimIndent()
+
+    fun parseExtractedWebPayload(
+        rawBridgeJson: String,
+        anchorDate: LocalDate
+    ): ExtractedThreadsSessionPayload {
+        val unwrapped = rawBridgeJson.trim().let { raw ->
+            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length >= 2) {
+                raw.substring(1, raw.length - 1)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\n", "\n")
+            } else raw
+        }
+        val root = runCatching { JSONObject(unwrapped) }.getOrNull()
+        val parsedUsername = root?.optString("username")?.trim().orEmpty().ifBlank {
+            Regex(""""username"\s*:\s*"([^"]*)"""").find(unwrapped)?.groupValues?.getOrNull(1).orEmpty()
+        }.let { raw ->
+            val clean = raw.trim()
+            when {
+                clean.isBlank() -> "@threads_user"
+                clean.startsWith("@") -> clean
+                else -> "@$clean"
+            }
+        }
+        val events = LiveCloudCalendarFetcher.parseThreadsPostsAsEvents(unwrapped, anchorDate)
+        return ExtractedThreadsSessionPayload(
+            username = parsedUsername,
+            extractedEvents = events
+        )
     }
 }
 

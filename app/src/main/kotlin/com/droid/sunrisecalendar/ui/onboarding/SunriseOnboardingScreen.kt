@@ -1340,6 +1340,7 @@ fun SsoSignOnDialog(
     onSaveCustomClientId: (SsoProvider, String) -> Unit = { _, _ -> },
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
+    onAddFacebookEventFromUrl: (String, String, String) -> Unit = { _, _, _ -> },
     onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
 ) {
@@ -1352,6 +1353,9 @@ fun SsoSignOnDialog(
     var liveIcsUrlInput by remember(provider) {
         mutableStateOf("")
     }
+    var fbQuickEventUrl by remember(provider) { mutableStateOf("") }
+    var fbQuickEventTitle by remember(provider) { mutableStateOf("") }
+    var fbQuickEventLocation by remember(provider) { mutableStateOf("") }
     val brandColor = Color(provider.brandColorHex)
     val apiEndpointName = when (provider) {
         SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Calendar v3)"
@@ -1494,7 +1498,7 @@ fun SsoSignOnDialog(
                             .testTag("sso_client_id_input_${provider.name}")
                     )
 
-                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT) {
+                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT || provider == SsoProvider.THREADS) {
                         Button(
                             onClick = {
                                 onSaveCustomClientId(provider, clientIdInput)
@@ -1513,10 +1517,10 @@ fun SsoSignOnDialog(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (provider == SsoProvider.FACEBOOK) {
-                                    "Log in to Facebook In-App & Sync Events Calendar"
-                                } else {
-                                    "Sign in to Outlook In-App (Calendar, Contacts & Tasks)"
+                                text = when (provider) {
+                                    SsoProvider.FACEBOOK -> "Log in to Facebook In-App & Sync FB Events"
+                                    SsoProvider.THREADS -> "Sign in with Threads SSO (In-App)"
+                                    else -> "Sign in to Outlook In-App (Calendar, Contacts & Tasks)"
                                 },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
@@ -1647,6 +1651,58 @@ fun SsoSignOnDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Subscribe & Sync Calendar Feed Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (provider == SsoProvider.FACEBOOK) {
+                        HorizontalDivider(color = SunriseDivider)
+                        Text(
+                            text = "Add a Facebook Event Directly to Calendar",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SunriseTextPrimary
+                        )
+                        OutlinedTextField(
+                            value = fbQuickEventUrl,
+                            onValueChange = { fbQuickEventUrl = it },
+                            label = { Text("Facebook Event URL (facebook.com/events/...)", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sso_fb_event_url_input")
+                        )
+                        OutlinedTextField(
+                            value = fbQuickEventTitle,
+                            onValueChange = { fbQuickEventTitle = it },
+                            label = { Text("Event Name (optional)", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sso_fb_event_title_input")
+                        )
+                        OutlinedTextField(
+                            value = fbQuickEventLocation,
+                            onValueChange = { fbQuickEventLocation = it },
+                            label = { Text("Venue or Google Maps Link (auto-renders Mini Map)", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sso_fb_event_location_input")
+                        )
+                        if (fbQuickEventUrl.isNotBlank() || fbQuickEventTitle.isNotBlank()) {
+                            Button(
+                                onClick = {
+                                    onAddFacebookEventFromUrl(fbQuickEventUrl, fbQuickEventTitle, fbQuickEventLocation)
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = brandColor),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sso_add_fb_event_button")
+                            ) {
+                                Text("Add FB Event to Calendar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

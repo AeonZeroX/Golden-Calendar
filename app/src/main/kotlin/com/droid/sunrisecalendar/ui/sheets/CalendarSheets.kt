@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
+import com.droid.sunrisecalendar.ui.views.EventMiniMapCard
 import com.droid.sunrisecalendar.ui.views.PlatformBadgePill
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -89,8 +91,11 @@ fun EventDetailDialog(
     onUpdateRsvp: (String, RsvpStatus) -> Unit,
     onSaveTagsAndNotes: (String, List<String>, String) -> Unit = { _, _, _ -> },
     onTagClick: (String) -> Unit = {},
-    knownTags: List<String> = emptyList()
+    knownTags: List<String> = emptyList(),
+    connectedThreadsHandle: String = "",
+    onOpenThreadsSso: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val accentColor = Color(event.color.hex)
     var editableTags by remember(event.id, event.tags) { mutableStateOf(event.tags) }
     var editableNotes by remember(event.id, event.customUserNotes) { mutableStateOf(event.customUserNotes) }
@@ -101,9 +106,13 @@ fun EventDetailDialog(
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = Color.White,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().testTag("event_detail_dialog")
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 // Sunrise Event Color Banner
                 Box(
                     modifier = Modifier
@@ -195,6 +204,9 @@ fun EventDetailDialog(
                         }
                     }
 
+                    // Auto-magically resolves any Google Maps link in the event into a live Mini Map
+                    EventMiniMapCard(event = event)
+
                     if (event.meetingUrl.isNotBlank() || event.socialHandle.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -211,6 +223,42 @@ fun EventDetailDialog(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(event.platform.brandColorHex)
+                            )
+                        }
+                    }
+
+                    // Threads SSO & FB Event Direct Action Chips
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (connectedThreadsHandle.isBlank()) {
+                                    onOpenThreadsSso()
+                                } else {
+                                    runCatching {
+                                        val encoded = java.net.URLEncoder.encode(
+                                            "${event.title} · ${event.date} ${event.location}".trim(),
+                                            "UTF-8"
+                                        )
+                                        val intent = android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://www.threads.net/intent/post?text=$encoded")
+                                        ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("detail_threads_sso_button")
+                        ) {
+                            Text(
+                                text = if (connectedThreadsHandle.isBlank()) "Sign in with Threads SSO" else "Share on Threads ($connectedThreadsHandle)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF7C4DFF)
                             )
                         }
                     }
@@ -409,16 +457,32 @@ fun EventEditorDialog(
     onDismiss: () -> Unit,
     onSave: (CalendarEvent) -> Unit,
     initialEntryType: CreationEntryType = CreationEntryType.EVENT,
+    initialPlatform: IntegrationPlatform? = null,
     initialStartTime: LocalTime? = null,
     defaultDurationMinutes: Int = 60,
     defaultReminderMinutes: Int = 15,
     knownTags: List<String> = emptyList(),
-    suggestedContacts: List<String> = emptyList()
+    suggestedContacts: List<String> = emptyList(),
+    connectedThreadsHandle: String = "",
+    connectedFacebookHandle: String = "",
+    onOpenThreadsSso: () -> Unit = {},
+    onOpenFacebookEventsSync: () -> Unit = {}
 ) {
     val computedStart = editingEvent?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
     val computedEnd = editingEvent?.endTime ?: run {
         val candidate = computedStart.plusMinutes(defaultDurationMinutes.toLong())
         if (candidate.isBefore(computedStart)) LocalTime.of(23, 59) else candidate
+    }
+    val resolvedPlatform = editingEvent?.platform
+        ?: initialPlatform
+        ?: if (initialEntryType == CreationEntryType.TASK) IntegrationPlatform.TASKS else IntegrationPlatform.GOOGLE_CALENDAR
+    val resolvedColor = editingEvent?.color ?: when (resolvedPlatform) {
+        IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
+        IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
+        IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
+        IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
+        IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
+        IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
     }
     var entryType by remember { mutableStateOf(editingEvent?.entryType ?: initialEntryType) }
     var title by remember { mutableStateOf(editingEvent?.title ?: "") }
@@ -430,14 +494,18 @@ fun EventEditorDialog(
     var location by remember { mutableStateOf(editingEvent?.location ?: "") }
     var guestsText by remember { mutableStateOf(editingEvent?.attendees?.joinToString(", ") ?: "") }
     var meetingUrl by remember { mutableStateOf(editingEvent?.meetingUrl ?: "") }
-    var socialHandle by remember { mutableStateOf(editingEvent?.socialHandle ?: "") }
+    var socialHandle by remember {
+        mutableStateOf(
+            editingEvent?.socialHandle ?: when (resolvedPlatform) {
+                IntegrationPlatform.THREADS -> connectedThreadsHandle
+                IntegrationPlatform.FACEBOOK -> connectedFacebookHandle
+                else -> ""
+            }
+        )
+    }
     var reminderMinutes by remember { mutableStateOf(editingEvent?.reminderMinutes ?: defaultReminderMinutes) }
-    var selectedPlatform by remember {
-        mutableStateOf(editingEvent?.platform ?: if (initialEntryType == CreationEntryType.TASK) IntegrationPlatform.TASKS else IntegrationPlatform.GOOGLE_CALENDAR)
-    }
-    var selectedColor by remember {
-        mutableStateOf(editingEvent?.color ?: if (initialEntryType == CreationEntryType.TASK) EventColor.EMERALD_TEAL else EventColor.SUNRISE_CORAL)
-    }
+    var selectedPlatform by remember { mutableStateOf(resolvedPlatform) }
+    var selectedColor by remember { mutableStateOf(resolvedColor) }
     var selectedRecurrence by remember {
         mutableStateOf(editingEvent?.recurrence ?: if (initialEntryType == CreationEntryType.SERIES) RecurrenceRule.WEEKLY else RecurrenceRule.NONE)
     }
@@ -450,7 +518,15 @@ fun EventEditorDialog(
     var availability by remember { mutableStateOf(editingEvent?.availability ?: EventAvailability.BUSY) }
     var taskList by remember { mutableStateOf(editingEvent?.googleTaskListName ?: "My Tasks") }
     var taskPriority by remember { mutableStateOf(editingEvent?.taskPriority ?: TaskPriority.NORMAL) }
-    var tags by remember { mutableStateOf(editingEvent?.tags ?: emptyList()) }
+    var tags by remember {
+        mutableStateOf(
+            editingEvent?.tags ?: when (resolvedPlatform) {
+                IntegrationPlatform.FACEBOOK -> listOf("#facebook-events")
+                IntegrationPlatform.THREADS -> listOf("#threads")
+                else -> emptyList()
+            }
+        )
+    }
     var tagInput by remember { mutableStateOf("") }
     var customNotes by remember { mutableStateOf(editingEvent?.customUserNotes ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -552,9 +628,87 @@ fun EventEditorDialog(
                                         IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
                                         IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
                                     }
+                                    if (platform == IntegrationPlatform.THREADS && socialHandle.isBlank() && connectedThreadsHandle.isNotBlank()) {
+                                        socialHandle = connectedThreadsHandle
+                                    } else if (platform == IntegrationPlatform.FACEBOOK && socialHandle.isBlank() && connectedFacebookHandle.isNotBlank()) {
+                                        socialHandle = connectedFacebookHandle
+                                    }
                                 },
-                                label = { Text(platform.badgeLabel, fontSize = 11.sp) }
+                                label = { Text(if (platform == IntegrationPlatform.FACEBOOK) "FB Events" else platform.badgeLabel, fontSize = 11.sp) }
                             )
+                        }
+                    }
+
+                    // Contextual Threads SSO / FB Events plumbing right inside the Event Editor
+                    if (selectedPlatform == IntegrationPlatform.THREADS) {
+                        Surface(
+                            color = Color(0xFFF3EEFF),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (connectedThreadsHandle.isNotBlank()) {
+                                        "Threads SSO Active · $connectedThreadsHandle"
+                                    } else {
+                                        "Sign in with Threads SSO to link your @handle"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF5E35B1),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onOpenThreadsSso,
+                                    modifier = Modifier.testTag("editor_connect_threads_sso_button")
+                                ) {
+                                    Text(
+                                        text = if (connectedThreadsHandle.isNotBlank()) "Manage" else "Threads SSO",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF7C4DFF)
+                                    )
+                                }
+                            }
+                        }
+                    } else if (selectedPlatform == IntegrationPlatform.FACEBOOK) {
+                        Surface(
+                            color = Color(0xFFE7F0FE),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (connectedFacebookHandle.isNotBlank()) {
+                                        "FB Events Linked · $connectedFacebookHandle"
+                                    } else {
+                                        "Log into Facebook in-app to sync your FB Events Calendar"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF1565C0),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onOpenFacebookEventsSync,
+                                    modifier = Modifier.testTag("editor_connect_fb_events_button")
+                                ) {
+                                    Text(
+                                        text = "Sync FB Events",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1877F2)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -706,9 +860,9 @@ fun EventEditorDialog(
                     OutlinedTextField(
                         value = location,
                         onValueChange = { location = it },
-                        label = { Text("Location or room") },
+                        label = { Text("Location or Google Maps link (auto-renders mini map)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("editor_location_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(

@@ -25,6 +25,7 @@ import com.droid.sunrisecalendar.data.SunriseAlarmScheduler
 import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
+import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
@@ -96,6 +97,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onExtractFacebookWebPayload = { rawBridgeJson ->
                         syncFacebookEventsFromInAppWebView(repository, calendarViewModel, rawBridgeJson)
+                    },
+                    onExtractThreadsWebPayload = { rawBridgeJson ->
+                        syncThreadsFromInAppWebView(repository, calendarViewModel, rawBridgeJson)
                     },
                     onStartMicrosoftDeviceCodeFlow = { clientIdOverride ->
                         startMicrosoftDeviceCodeLogin(repository, calendarViewModel, clientIdOverride)
@@ -272,10 +276,36 @@ class MainActivity : ComponentActivity() {
         val targetUrl = when {
             request.usesRealOAuth -> request.authorizationUrl
             provider == SsoProvider.FACEBOOK -> FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL
+            provider == SsoProvider.THREADS -> ThreadsWebSessionExtractor.THREADS_LOGIN_URL
             provider == SsoProvider.MICROSOFT -> "https://outlook.live.com/calendar/"
             else -> request.authorizationUrl
         }
         viewModel.openInAppWebViewAuth(provider, targetUrl)
+    }
+
+    private fun syncThreadsFromInAppWebView(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        rawBridgeJson: String
+    ) {
+        lifecycleScope.launch {
+            viewModel.setPostgresSyncInProgress(true)
+            val (handle, imported) = withContext(Dispatchers.IO) {
+                val res = repository.syncThreadsFromWebPayload(rawBridgeJson)
+                SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
+                res
+            }
+            viewModel.setPostgresSyncInProgress(false)
+            viewModel.closeInAppWebViewAuth()
+            val msg = if (imported > 0) {
+                "Threads SSO active ($handle) · synced $imported Threads events"
+            } else {
+                "Threads SSO active ($handle) · ready across Sunrise Calendar"
+            }
+            viewModel.refreshFromRepository(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+        }
     }
 
     private fun syncFacebookEventsFromInAppWebView(
@@ -304,13 +334,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
-        if (provider == SsoProvider.FACEBOOK) {
+        val registration = registrationFor(provider)
+        if (provider == SsoProvider.FACEBOOK || (provider == SsoProvider.THREADS && !registration.isConfigured)) {
             activeViewModel?.let { vm ->
                 launchInAppProviderLogin(vm, provider, loginHint)
                 return
             }
         }
-        val registration = registrationFor(provider)
         val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
         savePendingOAuthRequest(request)
         val launched = SunriseCustomTabsLauncher.launchOAuthUrl(this, request.authorizationUrl)

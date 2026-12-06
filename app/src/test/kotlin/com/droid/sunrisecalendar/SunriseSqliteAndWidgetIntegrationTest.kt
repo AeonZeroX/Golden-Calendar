@@ -257,11 +257,15 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.loginWithUsernamePassword("ivy.sunrise", "Ivy Chen", "ivy@sunrise.app", "sunrise2026")
         composeTestRule.waitForIdle()
 
-        // Exercise SSO dialog for Google, Facebook (In-App Login button) & Threads
+        // Exercise SSO dialog for Google, Facebook (In-App Login button) & Threads (In-App SSO button)
         viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_FACEBOOK").assertExists()
         composeTestRule.onNodeWithTag("in_app_login_button_FACEBOOK").assertExists()
+        viewModel.openSsoPrompt(SsoProvider.THREADS)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sso_dialog_THREADS").assertExists()
+        composeTestRule.onNodeWithTag("in_app_login_button_THREADS").assertExists()
         viewModel.openSsoPrompt(SsoProvider.GOOGLE)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_GOOGLE").assertExists()
@@ -284,12 +288,17 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.completeOnboarding()
         composeTestRule.waitForIdle()
 
-        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer opens
+        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer with Threads SSO & FB Events opens
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
+        composeTestRule.onNodeWithTag("filter_strip_threads_sso_button").assertExists()
+        composeTestRule.onNodeWithTag("filter_strip_fb_events_button").assertExists()
+        composeTestRule.onNodeWithTag("quick_create_FB_EVENT").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_navigation_drawer").assertExists()
+        composeTestRule.onNodeWithTag("drawer_threads_sso_button").assertExists()
+        composeTestRule.onNodeWithTag("drawer_fb_events_button").assertExists()
 
         // Exercise EventDetailDialog, EventEditorDialog, ConnectedIntegrationsDialog, DisplayScalingDialog
         val sampleEvent = viewModel.uiState.value.visibleEvents.first()
@@ -358,6 +367,19 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("EVENT INSPECTOR").assertExists()
+
+        // Verify Side Pane automatically resolves Google Maps links into a live Mini Map for FB Events
+        viewModel.addFacebookEventFromUrl(
+            eventUrl = "https://www.facebook.com/events/240240240",
+            titleHint = "FB Rooftop Concert",
+            date = anchorDate,
+            location = "https://www.google.com/maps/place/Golden+Gate+Bridge/@37.8199,-122.4783,16z"
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sunrise_side_pane_inspector").assertExists()
+        composeTestRule.onNodeWithTag("event_mini_map_card").assertExists()
+        composeTestRule.onNodeWithTag("event_mini_map_label", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("event_mini_map_coords", useUnmergedTree = true).assertExists()
 
         // 8. Exercise Weather Location & Live API Dialog
         viewModel.setWeatherLocationDialogOpen(true)
@@ -608,6 +630,25 @@ class SunriseSqliteAndWidgetIntegrationTest {
         )
         assertEquals(1, fbWebCount)
         assertTrue(repo5.rawEvents.value.any { it.title == "Facebook Rooftop Meetup" && it.platform == IntegrationPlatform.FACEBOOK })
+
+        // Verify v2.4.0 Threads SSO web session & FB Event URL persistence across SQLite reopen
+        val (threadsHandle, threadsCount) = repo5.syncThreadsFromWebPayload(
+            """{"username":"@sunrise_dev","data":[{"id":"th-99","text":"Live Threads Q&A event at https://maps.google.com/?q=37.7749,-122.4194","timestamp":"2026-11-19T18:00:00+0000","username":"sunrise_dev"}]}"""
+        )
+        assertEquals("@sunrise_dev", threadsHandle)
+        assertEquals(1, threadsCount)
+        repo5.addFacebookEventFromUrl(
+            eventUrl = "https://www.facebook.com/events/99887766",
+            titleHint = "FB Live Art Night",
+            date = anchorDate,
+            location = "https://www.google.com/maps/place/Mission+Dolores+Park/@37.7596,-122.4269,16z"
+        )
         dataSource5.close()
+
+        val dataSource6 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo6 = CalendarRepository(dataSource6, anchorDate = anchorDate)
+        assertTrue(repo6.loadSocialAuthSessions().any { it.provider == SsoProvider.THREADS && it.accountHandle == "@sunrise_dev" && it.isConnected })
+        assertTrue(repo6.rawEvents.value.any { it.title == "FB Live Art Night" && it.platform == IntegrationPlatform.FACEBOOK })
+        dataSource6.close()
     }
 }

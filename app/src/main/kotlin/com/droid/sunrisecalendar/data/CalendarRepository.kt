@@ -1336,6 +1336,10 @@ class CalendarRepository(
             incoming += LiveCloudCalendarFetcher.fetchFacebookAndMetaEvents(token, from)
         }
 
+        dataSource.loadOAuthAccessToken(SsoProvider.THREADS).takeIf { it.isNotBlank() }?.let { token ->
+            incoming += LiveCloudCalendarFetcher.fetchThreadsScheduledEvents(token, anchorDate)
+        }
+
         val tz = dataSource.loadAppCustomization().timeZoneId
         dataSource.loadSubscribedIcsUrls().forEach { url ->
             incoming += LiveCloudCalendarFetcher.fetchLiveIcsSubscriptionEvents(url, anchorDate, tz)
@@ -1428,6 +1432,72 @@ class CalendarRepository(
         )
         refreshState()
         return totalImported
+    }
+
+    /**
+     * Completes an In-App Threads SSO WebView session: persists the connected Threads `@username`
+     * across profile, platform accounts, and social auth sessions, and merges any extracted Threads events.
+     */
+    fun syncThreadsFromWebPayload(rawBridgeJson: String): Pair<String, Int> {
+        val payload = ThreadsWebSessionExtractor.parseExtractedWebPayload(rawBridgeJson, anchorDate)
+        if (payload.extractedEvents.isNotEmpty()) {
+            mergeIncomingCloudEvents(payload.extractedEvents)
+        }
+        val handle = payload.username
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                isLoggedIn = true,
+                displayName = currentProfile.displayName.ifBlank { handle },
+                username = currentProfile.username.ifBlank { handle.removePrefix("@") },
+                authMethod = AuthMethod.THREADS_SSO,
+                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.THREADS
+            )
+        )
+        dataSource.updatePlatformLogin(IntegrationPlatform.THREADS, handle, isEnabled = true)
+        val totalThreadsEvents = _rawEvents.value.count { it.platform == IntegrationPlatform.THREADS }
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.THREADS,
+                platform = IntegrationPlatform.THREADS,
+                accountHandle = handle,
+                email = "",
+                displayName = handle,
+                accessTokenPreview = "in-app-threads-sso",
+                scopes = RealOAuthLoginService.scopesFor(SsoProvider.THREADS),
+                isConnected = true,
+                authModeLabel = "Threads SSO (In-App)",
+                authenticatedAtLabel = "Connected · $totalThreadsEvents Threads events",
+                syncedEventsCount = totalThreadsEvents
+            )
+        )
+        refreshState()
+        return handle to payload.extractedEvents.size
+    }
+
+    /** Adds an FB Event directly to Sunrise Calendar from a Facebook Event URL or quick entry. */
+    fun addFacebookEventFromUrl(
+        eventUrl: String,
+        titleHint: String = "",
+        date: LocalDate = anchorDate,
+        startTime: LocalTime = LocalTime.of(19, 0),
+        endTime: LocalTime = LocalTime.of(21, 0),
+        location: String = "",
+        rsvpStatus: RsvpStatus = RsvpStatus.GOING
+    ): CalendarEvent {
+        val fbEvent = FacebookEventsCalendarExtractor.buildEventFromFacebookUrl(
+            eventUrl = eventUrl,
+            titleHint = titleHint,
+            date = date,
+            startTime = startTime,
+            endTime = endTime,
+            location = location,
+            rsvpStatus = rsvpStatus
+        )
+        dataSource.upsertEvent(fbEvent)
+        dataSource.updatePlatformEnabled(IntegrationPlatform.FACEBOOK, true)
+        refreshState()
+        return fbEvent
     }
 
     /** Creates an Outlook / Microsoft To Do task locally and pushes it to Microsoft Graph To Do if signed in. */

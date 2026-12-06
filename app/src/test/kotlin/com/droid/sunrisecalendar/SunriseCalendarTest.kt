@@ -1584,4 +1584,90 @@ class SunriseCalendarTest {
         assertNull(vm.uiState.value.inAppWebViewSession)
         assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.FACEBOOK))
     }
+
+    @Test
+    fun threadsSsoPlumbing_googleMapsMiniMapResolver_andFbEventsQuickAdd_workEndToEnd() {
+        // 1. Google Maps link detection & resolution across full place URLs, !3d!4d pins, ?q=, geo:, and short links
+        val mapsEvent = CalendarEvent(
+            id = "map-evt-1",
+            title = "Golden Gate Sunset Walk",
+            date = anchorDate,
+            startTime = LocalTime.of(17, 30),
+            endTime = LocalTime.of(19, 0),
+            location = "Meet at https://www.google.com/maps/place/Golden+Gate+Bridge/@37.8199,-122.4783,16z/data=!3m1!4b1!4m6!3m5!1s0x808586deffffffc3:0xcded139783705509!8m2!3d37.8199286!4d-122.4782551",
+            platform = IntegrationPlatform.FACEBOOK,
+            color = EventColor.FACEBOOK_BLUE
+        )
+        val extractedUrl = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.extractGoogleMapsUrlFromEvent(mapsEvent)
+        assertNotNull(extractedUrl)
+        val parsedPlace = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.parseGoogleMapsUrl(extractedUrl!!)
+        assertNotNull(parsedPlace)
+        assertEquals("Golden Gate Bridge", parsedPlace!!.placeLabel)
+        assertEquals(37.8199, parsedPlace.latitude!!, 0.001)
+        assertEquals(-122.4783, parsedPlace.longitude!!, 0.001)
+        assertEquals(16, parsedPlace.zoom)
+
+        // Verify Slippy Map tile projection & OSM tile URL
+        val tile = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.latLngToTileXY(37.8199, -122.4783, 15)
+        assertEquals(15, tile.zoom)
+        val tileUrl = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.buildOsmTileUrl(tile.zoom, tile.tileX, tile.tileY)
+        assertTrue(tileUrl.startsWith("https://tile.openstreetmap.org/15/"))
+
+        // Verify short Google Maps link detection & geo: URI parsing
+        assertTrue(com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.isShortGoogleMapsUrl("https://maps.app.goo.gl/AbCdEf12345"))
+        val geoParsed = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.parseGoogleMapsUrl("geo:40.7128,-74.0060?q=Battery+Park")
+        assertNotNull(geoParsed)
+        assertEquals("Battery Park", geoParsed!!.placeLabel)
+        assertEquals(40.7128, geoParsed.latitude!!, 0.001)
+
+        // 2. Threads SSO live Graph post parser & in-app web session extraction + calendar plumbing
+        val threadsPostsJson = """
+            {
+              "username": "sunrise_creator",
+              "data": [
+                {
+                  "id": "th-901",
+                  "text": "Hosting a live Threads community meetup tomorrow at https://maps.google.com/?q=37.7955,-122.3937 #event",
+                  "timestamp": "2026-12-08T18:00:00+0000",
+                  "permalink": "https://www.threads.net/@sunrise_creator/post/th-901",
+                  "username": "sunrise_creator"
+                },
+                {
+                  "id": "th-902",
+                  "text": "Just enjoying morning coffee today",
+                  "timestamp": "2026-12-08T08:00:00+0000",
+                  "username": "sunrise_creator"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedThreadsEvents = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseThreadsPostsAsEvents(threadsPostsJson, anchorDate)
+        assertEquals(1, parsedThreadsEvents.size)
+        assertEquals(IntegrationPlatform.THREADS, parsedThreadsEvents.first().platform)
+        assertEquals("@sunrise_creator", parsedThreadsEvents.first().socialHandle)
+        assertNotNull(com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.extractGoogleMapsUrlFromEvent(parsedThreadsEvents.first()))
+
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val syncedThreadsCount = vm.syncThreadsFromWebPayload(threadsPostsJson)
+        assertEquals(1, syncedThreadsCount)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.THREADS))
+        assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.THREADS && it.accountHandle == "@sunrise_creator" && it.isConnected })
+
+        // 3. Add FB Event directly to Calendar via URL (with Google Maps venue) & verify editor pre-selection
+        val addedFb = vm.addFacebookEventFromUrl(
+            eventUrl = "https://www.facebook.com/events/5544332211",
+            titleHint = "Bay Area Vinyl & Rooftop Night",
+            date = anchorDate,
+            location = "https://www.google.com/maps/place/Ferry+Building/@37.7955,-122.3937,16z"
+        )
+        assertEquals(IntegrationPlatform.FACEBOOK, addedFb.platform)
+        assertEquals("Bay Area Vinyl & Rooftop Night", addedFb.title)
+        assertTrue(addedFb.tags.contains("#facebook-events"))
+        assertEquals(addedFb.id, vm.uiState.value.inspectingEvent?.id)
+        assertNotNull(com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.extractGoogleMapsUrlFromEvent(addedFb))
+
+        vm.openCreateEvent(anchorDate, CreationEntryType.EVENT, initialPlatform = IntegrationPlatform.FACEBOOK)
+        assertEquals(IntegrationPlatform.FACEBOOK, vm.uiState.value.editorInitialPlatform)
+    }
 }

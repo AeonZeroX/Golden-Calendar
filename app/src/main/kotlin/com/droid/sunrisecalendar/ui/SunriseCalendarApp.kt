@@ -127,6 +127,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
+import com.droid.sunrisecalendar.ui.views.EventMiniMapCard
 import com.droid.sunrisecalendar.ui.views.PlatformBadgePill
 import com.droid.sunrisecalendar.ui.views.SunriseAgendaView
 import com.droid.sunrisecalendar.ui.views.SunriseDayView
@@ -146,6 +147,7 @@ fun SunriseCalendarApp(
     onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onOAuthRedirectCapturedInApp: (String) -> Unit = {},
     onExtractFacebookWebPayload: (String) -> Unit = {},
+    onExtractThreadsWebPayload: (String) -> Unit = {},
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onSyncPostgresNow: () -> Unit = {}
@@ -270,12 +272,16 @@ fun SunriseCalendarApp(
                     },
                     onStartMicrosoftDeviceCodeFlow = onStartMicrosoftDeviceCodeFlow,
                     onSubscribeLiveIcsUrl = onSubscribeLiveIcsUrl,
+                    onAddFacebookEventFromUrl = { url, title, loc ->
+                        viewModel.addFacebookEventFromUrl(url, title, state.selectedDate, loc)
+                        onRefreshSystemWidget()
+                    },
                     onLaunchInAppLogin = onLaunchInAppLogin,
                     onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
                 )
             }
 
-            // In-App Embedded WebView Login & Facebook Events Calendar Sync Modal
+            // In-App Embedded WebView Login & Facebook Events Calendar / Threads SSO Sync Modal
             state.inAppWebViewSession?.let { (webProvider, webUrl) ->
                 InAppWebViewAuthDialog(
                     provider = webProvider,
@@ -283,6 +289,7 @@ fun SunriseCalendarApp(
                     onOAuthRedirectCaptured = onOAuthRedirectCapturedInApp,
                     onSubscribeIcsUrlCaptured = onSubscribeLiveIcsUrl,
                     onFacebookWebPayloadExtracted = onExtractFacebookWebPayload,
+                    onThreadsWebPayloadExtracted = onExtractThreadsWebPayload,
                     onDismiss = { viewModel.closeInAppWebViewAuth() }
                 )
             }
@@ -593,6 +600,14 @@ private fun SunriseAdaptiveWorkspace(
                     drawerScope.launch { drawerState.close() }
                     viewModel.reopenOnboarding()
                 },
+                onOpenThreadsSso = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.openSsoPrompt(SsoProvider.THREADS)
+                },
+                onOpenFacebookEvents = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+                },
                 onOpenSettings = {
                     drawerScope.launch { drawerState.close() }
                     viewModel.setSettingsMenuOpen(true)
@@ -765,14 +780,25 @@ private fun SunriseAdaptiveWorkspace(
                 }
 
                 // Connected Media & Calendar Platform Filter Strip
+                val activeThreadsHandle = state.socialAuthSessions
+                    .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+                    ?.accountHandle.orEmpty()
+                val activeFacebookHandle = state.socialAuthSessions
+                    .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
+                    ?.accountHandle.orEmpty()
+
                 PlatformIntegrationFilterStrip(
                     accounts = state.platformAccounts,
+                    connectedThreadsHandle = activeThreadsHandle,
+                    connectedFacebookHandle = activeFacebookHandle,
                     onTogglePlatform = { viewModel.togglePlatform(it) },
+                    onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                    onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
                     onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
                     onOpenSocialSignIn = { viewModel.reopenOnboarding() }
                 )
 
-                // Quick-Create (Event / Task / Series) & Tag Filter Strip
+                // Quick-Create (Event / Task / Series / + FB Event) & Tag Filter Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -797,6 +823,28 @@ private fun SunriseAdaptiveWorkspace(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
+                    }
+
+                    Surface(
+                        color = Color(0xFFE7F0FE),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .clickable {
+                                viewModel.openCreateEvent(
+                                    defaultDate = state.selectedDate,
+                                    entryType = CreationEntryType.EVENT,
+                                    initialPlatform = IntegrationPlatform.FACEBOOK
+                                )
+                            }
+                            .testTag("quick_create_FB_EVENT")
+                    ) {
+                        Text(
+                            text = "+ FB Event",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1877F2),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
 
                     state.knownTags.take(8).forEach { tag ->
@@ -954,7 +1002,15 @@ private fun SunriseAdaptiveWorkspace(
                     eventsByDate = state.eventsByDate,
                     accounts = state.platformAccounts,
                     onSelectDate = { viewModel.selectDate(it) },
-                    onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
+                    onOpenLoginPrompt = { platform ->
+                        when (platform) {
+                            IntegrationPlatform.GOOGLE_CALENDAR -> viewModel.openSsoPrompt(SsoProvider.GOOGLE)
+                            IntegrationPlatform.MICROSOFT -> viewModel.openSsoPrompt(SsoProvider.MICROSOFT)
+                            IntegrationPlatform.FACEBOOK -> viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+                            IntegrationPlatform.THREADS -> viewModel.openSsoPrompt(SsoProvider.THREADS)
+                            else -> viewModel.openPlatformLoginPrompt(platform)
+                        }
+                    },
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
                     modifier = Modifier
@@ -978,18 +1034,31 @@ private fun SunriseAdaptiveWorkspace(
                     )
                 }
 
-                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock
+                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock (with Auto-Resolved Google Maps Mini Map)
                 if (adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
+                    val connectedThreadsHandle = state.socialAuthSessions
+                        .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+                        ?.accountHandle.orEmpty()
                     VerticalDivider(color = SunriseDivider, thickness = 1.dp)
                     SunriseInlineEventInspector(
                         selectedDate = state.selectedDate,
                         inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
+                        connectedThreadsHandle = connectedThreadsHandle,
                         onEdit = { viewModel.openEditEvent(it) },
                         onDelete = { viewModel.deleteEvent(it) },
                         onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
                         onCreateNew = { viewModel.openCreateEvent(state.selectedDate) },
+                        onCreateFbEvent = {
+                            viewModel.openCreateEvent(
+                                defaultDate = state.selectedDate,
+                                entryType = CreationEntryType.EVENT,
+                                initialPlatform = IntegrationPlatform.FACEBOOK
+                            )
+                        },
+                        onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                        onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
                         modifier = Modifier
-                            .width(290.dp)
+                            .width(305.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -999,6 +1068,13 @@ private fun SunriseAdaptiveWorkspace(
     }
 
     // Event Detail Modal (used on Phone & Foldable 2-pane when an event is tapped)
+    val connectedThreadsHandle = state.socialAuthSessions
+        .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+        ?.accountHandle.orEmpty()
+    val connectedFacebookHandle = state.socialAuthSessions
+        .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
+        ?.accountHandle.orEmpty()
+
     if (adaptiveLayoutMode != AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
         state.inspectingEvent?.let { inspecting ->
             EventDetailDialog(
@@ -1012,7 +1088,12 @@ private fun SunriseAdaptiveWorkspace(
                     onRefreshSystemWidget()
                 },
                 onTagClick = { tag -> viewModel.searchByTag(tag) },
-                knownTags = state.knownTags
+                knownTags = state.knownTags,
+                connectedThreadsHandle = connectedThreadsHandle,
+                onOpenThreadsSso = {
+                    viewModel.inspectEvent(null)
+                    viewModel.openSsoPrompt(SsoProvider.THREADS)
+                }
             )
         }
     }
@@ -1035,11 +1116,22 @@ private fun SunriseAdaptiveWorkspace(
                 onRefreshSystemWidget()
             },
             initialEntryType = state.editorEntryType,
+            initialPlatform = state.editorInitialPlatform,
             initialStartTime = state.prefilledEditorStartTime,
             defaultDurationMinutes = state.appCustomization.defaultEventDurationMinutes,
             defaultReminderMinutes = state.appCustomization.defaultReminderMinutes,
             knownTags = state.knownTags,
-            suggestedContacts = suggestedContacts
+            suggestedContacts = suggestedContacts,
+            connectedThreadsHandle = connectedThreadsHandle,
+            connectedFacebookHandle = connectedFacebookHandle,
+            onOpenThreadsSso = {
+                viewModel.closeEventEditor()
+                viewModel.openSsoPrompt(SsoProvider.THREADS)
+            },
+            onOpenFacebookEventsSync = {
+                viewModel.closeEventEditor()
+                viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+            }
         )
     }
 
@@ -1293,18 +1385,24 @@ private fun SunriseDualPaneLeftSidebar(
 private fun SunriseInlineEventInspector(
     selectedDate: LocalDate,
     inspectingEvent: CalendarEvent?,
+    connectedThreadsHandle: String = "",
     onEdit: (CalendarEvent) -> Unit,
     onDelete: (String) -> Unit,
     onUpdateRsvp: (String, RsvpStatus) -> Unit,
     onCreateNew: () -> Unit,
+    onCreateFbEvent: () -> Unit = {},
+    onOpenThreadsSso: () -> Unit = {},
+    onOpenFacebookEvents: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
     Column(
         modifier = modifier
             .background(Color.White)
             .verticalScroll(scrollState)
-            .padding(16.dp),
+            .padding(16.dp)
+            .testTag("sunrise_side_pane_inspector"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -1317,12 +1415,36 @@ private fun SunriseInlineEventInspector(
 
         if (inspectingEvent == null) {
             Text(
-                text = "Select any event on the calendar to inspect details, RSVP on Facebook/Google, or join a Threads Live room.",
+                text = "Select any event on the calendar to inspect details, view auto-resolved Google Maps mini maps, RSVP on Facebook Events, or connect Threads SSO.",
                 fontSize = 13.sp,
                 color = SunriseTextSecondary
             )
             OutlinedButton(onClick = onCreateNew, modifier = Modifier.fillMaxWidth()) {
                 Text("+ Schedule on $selectedDate")
+            }
+            OutlinedButton(
+                onClick = onCreateFbEvent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inspector_add_fb_event_button")
+            ) {
+                Text("+ Add FB Event", color = Color(0xFF1877F2), fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenThreadsSso,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inspector_threads_sso_button")
+            ) {
+                Text(
+                    text = if (connectedThreadsHandle.isNotBlank()) {
+                        "Threads SSO · $connectedThreadsHandle ✓"
+                    } else {
+                        "Sign in with Threads SSO"
+                    },
+                    color = Color(0xFF7C4DFF),
+                    fontWeight = FontWeight.Bold
+                )
             }
         } else {
             val accentColor = Color(inspectingEvent.color.hex)
@@ -1356,6 +1478,10 @@ private fun SunriseInlineEventInspector(
                     color = SunriseTextPrimary
                 )
             }
+
+            // Auto-magically resolves any Google Maps link (full or maps.app.goo.gl) into a live Mini Map!
+            EventMiniMapCard(event = inspectingEvent)
+
             if (inspectingEvent.socialHandle.isNotBlank() || inspectingEvent.meetingUrl.isNotBlank()) {
                 Text(
                     text = "🔗 ${listOf(inspectingEvent.socialHandle, inspectingEvent.meetingUrl).filter { it.isNotBlank() }.joinToString(" · ")}",
@@ -1378,6 +1504,61 @@ private fun SunriseInlineEventInspector(
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF4285F4)
                 )
+            }
+
+            // Threads SSO & FB Events Quick Actions directly inside the Side Pane
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (connectedThreadsHandle.isBlank()) {
+                            onOpenThreadsSso()
+                        } else {
+                            runCatching {
+                                val text = java.net.URLEncoder.encode(
+                                    "${inspectingEvent.title} (${inspectingEvent.date}) ${inspectingEvent.location}".trim(),
+                                    "UTF-8"
+                                )
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://www.threads.net/intent/post?text=$text")
+                                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                context.startActivity(intent)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("inspector_threads_sso_button")
+                ) {
+                    Text(
+                        text = if (connectedThreadsHandle.isBlank()) "Threads SSO" else "Post to Threads",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF7C4DFF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (inspectingEvent.platform == IntegrationPlatform.FACEBOOK) {
+                    OutlinedButton(
+                        onClick = onOpenFacebookEvents,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("inspector_sync_fb_events_button")
+                    ) {
+                        Text(
+                            text = "FB Events",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1877F2),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
 
             HorizontalDivider(color = SunriseDivider)
@@ -1427,7 +1608,11 @@ private fun SunriseInlineEventInspector(
 @Composable
 private fun PlatformIntegrationFilterStrip(
     accounts: List<PlatformAccount>,
+    connectedThreadsHandle: String = "",
+    connectedFacebookHandle: String = "",
     onTogglePlatform: (IntegrationPlatform) -> Unit,
+    onOpenThreadsSso: () -> Unit = {},
+    onOpenFacebookEvents: () -> Unit = {},
     onOpenHub: () -> Unit,
     onOpenSocialSignIn: () -> Unit
 ) {
@@ -1444,6 +1629,11 @@ private fun PlatformIntegrationFilterStrip(
         accounts.forEach { account ->
             val brandColor = Color(account.platform.brandColorHex)
             val isEnabled = account.isEnabled
+            val pillLabel = if (account.platform == IntegrationPlatform.FACEBOOK) {
+                "FB Events (${account.syncedEventCount})"
+            } else {
+                "${account.platform.badgeLabel} (${account.syncedEventCount})"
+            }
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -1465,12 +1655,50 @@ private fun PlatformIntegrationFilterStrip(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "${account.platform.badgeLabel} (${account.syncedEventCount})",
+                    text = pillLabel,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isEnabled) brandColor else SunriseTextSecondary
                 )
             }
+        }
+
+        // Direct Threads SSO Login pill right in the calendar toolbar
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF7C4DFF).copy(alpha = 0.12f))
+                .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenThreadsSso)
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+                .testTag("filter_strip_threads_sso_button"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (connectedThreadsHandle.isNotBlank()) "Threads · $connectedThreadsHandle ✓" else "Threads SSO",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF7C4DFF)
+            )
+        }
+
+        // Direct FB Events Sync pill right in the calendar toolbar
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF1877F2).copy(alpha = 0.12f))
+                .border(1.dp, Color(0xFF1877F2).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenFacebookEvents)
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+                .testTag("filter_strip_fb_events_button"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (connectedFacebookHandle.isNotBlank()) "FB Events ✓" else "+ Sync FB Events",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF1877F2)
+            )
         }
 
         Row(
@@ -1766,6 +1994,8 @@ private fun SunriseNavigationDrawerSheet(
     onScanOrSyncDeviceCalendars: () -> Unit,
     onSyncAllNow: () -> Unit,
     onAddAccount: () -> Unit,
+    onOpenThreadsSso: () -> Unit = {},
+    onOpenFacebookEvents: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -1974,6 +2204,54 @@ private fun SunriseNavigationDrawerSheet(
                     }
                 }
             }
+
+            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
+
+            // Social SSO & FB Events Quick-Access Section
+            val threadsSession = state.socialAuthSessions.firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+            val fbSession = state.socialAuthSessions.firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
+            Text(
+                text = "SOCIAL SSO & FB EVENTS",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = SunriseTextSecondary,
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+            NavigationDrawerItem(
+                label = {
+                    Text(
+                        text = if (threadsSession != null) "Threads SSO · ${threadsSession.accountHandle}" else "Sign in with Threads SSO",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF7C4DFF)
+                    )
+                },
+                icon = { Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, tint = Color(0xFF7C4DFF)) },
+                selected = false,
+                onClick = onOpenThreadsSso,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(44.dp)
+                    .testTag("drawer_threads_sso_button")
+            )
+            NavigationDrawerItem(
+                label = {
+                    Text(
+                        text = if (fbSession != null) "FB Events · ${fbSession.accountHandle}" else "Add / Sync FB Events",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF1877F2)
+                    )
+                },
+                icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = Color(0xFF1877F2)) },
+                selected = false,
+                onClick = onOpenFacebookEvents,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(44.dp)
+                    .testTag("drawer_fb_events_button")
+            )
 
             HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
 
