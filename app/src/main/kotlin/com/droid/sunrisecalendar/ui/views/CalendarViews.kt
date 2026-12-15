@@ -1082,13 +1082,34 @@ fun SunriseWidgetPreviewView(
     onQuickAddClick: () -> Unit,
     onRefreshWidget: () -> Unit
 ) {
-    val weather = CalendarDateUtils.getWeatherForDate(today, useCelsius = appCustomization.useCelsius)
+    val weather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+        date = today,
+        locationName = appCustomization.weatherLocationName,
+        latitude = appCustomization.weatherLatitude,
+        longitude = appCustomization.weatherLongitude,
+        useCelsius = appCustomization.useCelsius,
+        openWeatherApiKey = appCustomization.openWeatherApiKey,
+        allowNetwork = false
+    )
     val dayOfWeekText = today.format(DateTimeFormatter.ofPattern("EEEE", Locale.US)).uppercase(Locale.US)
     val monthDayText = today.format(DateTimeFormatter.ofPattern("MMMM d", Locale.US))
+    val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val effectiveWidgetDark = when (appCustomization.themeMode) {
+        com.droid.sunrisecalendar.model.AppThemeMode.DARK -> true
+        com.droid.sunrisecalendar.model.AppThemeMode.LIGHT -> false
+        com.droid.sunrisecalendar.model.AppThemeMode.SYSTEM -> isSystemDark
+    }
     val themeStyle = widgetCustomization.themeStyle
-    val cardBgColor = Color(themeStyle.cardBackgroundHex)
-    val primaryTextColor = Color(themeStyle.primaryTextHex)
-    val secondaryTextColor = Color(themeStyle.secondaryTextHex)
+    val accentStart = Color(appCustomization.themeAccent.primaryHex)
+    val accentEnd = Color(appCustomization.themeAccent.secondaryHex)
+    val cardBgColor = when {
+        appCustomization.themeMode == com.droid.sunrisecalendar.model.AppThemeMode.LIGHT -> Color(0xFFF8FAFC)
+        appCustomization.themeMode == com.droid.sunrisecalendar.model.AppThemeMode.DARK -> Color(0xF0171B22)
+        effectiveWidgetDark -> Color(0xF0171B22)
+        else -> Color(themeStyle.cardBackgroundHex).takeIf { !themeStyle.isDark } ?: Color(0xFFF8FAFC)
+    }
+    val primaryTextColor = if (effectiveWidgetDark) Color.White else Color(0xFF1F242B)
+    val secondaryTextColor = if (effectiveWidgetDark) Color(0xFFCBD5E1) else Color(0xFF636B78)
 
     LazyColumn(
         modifier = Modifier
@@ -1102,13 +1123,13 @@ fun SunriseWidgetPreviewView(
                 Text(
                     text = "Sunrise Home Screen Widget & Customizer",
                     style = MaterialTheme.typography.headlineSmall,
-                    color = SunriseTextPrimary
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Switch your Sunrise widget between Agenda, Daily, Weekly, and Monthly views and customize both widget and app styling.",
-                    fontSize = 13.sp,
-                    color = SunriseTextSecondary
+                    text = "Synced with your ${appCustomization.themeMode.label} theme, ${appCustomization.fontFamily.label} typography, and ${weather.locationName} live weather.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1132,7 +1153,7 @@ fun SunriseWidgetPreviewView(
             ) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = cardBgColor)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1142,10 +1163,7 @@ fun SunriseWidgetPreviewView(
                                 .fillMaxWidth()
                                 .background(
                                     Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(themeStyle.headerStartHex),
-                                            Color(themeStyle.headerEndHex)
-                                        )
+                                        colors = listOf(accentStart, accentEnd)
                                     )
                                 )
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -1157,7 +1175,8 @@ fun SunriseWidgetPreviewView(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     // Sunrise Date Tile inside Widget Header
                                     Surface(
@@ -1170,38 +1189,43 @@ fun SunriseWidgetPreviewView(
                                         ) {
                                             Text(
                                                 text = today.format(DateTimeFormatter.ofPattern("MMM", Locale.US)).uppercase(Locale.US),
-                                                fontSize = 9.sp,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(themeStyle.headerStartHex)
+                                                color = accentStart
                                             )
                                             Text(
                                                 text = today.dayOfMonth.toString(),
-                                                fontSize = 16.sp,
+                                                style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = SunriseTextPrimary
+                                                color = Color(0xFF1F242B)
                                             )
                                         }
                                     }
 
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "$dayOfWeekText · ${widgetCustomization.widgetViewMode.shortBadge}",
-                                            fontSize = 10.sp,
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White.copy(alpha = 0.9f),
-                                            letterSpacing = 0.8.sp
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = monthDayText,
-                                            fontSize = 16.sp,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (showWeather) {
                                             Text(
-                                                text = weather.summary,
-                                                fontSize = 11.sp,
-                                                color = Color.White.copy(alpha = 0.92f)
+                                                text = "📍 ${weather.locationName} · ${weather.summary}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color.White.copy(alpha = 0.92f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -1245,9 +1269,9 @@ fun SunriseWidgetPreviewView(
                                         ) {
                                             Text(
                                                 text = mode.shortBadge,
-                                                fontSize = 10.sp,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = if (isSelected) Color(themeStyle.headerStartHex) else Color.White
+                                                color = if (isSelected) accentStart else Color.White
                                             )
                                         }
                                     }
@@ -1306,7 +1330,7 @@ fun SunriseWidgetPreviewView(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SunriseCardSurface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1316,61 +1340,61 @@ fun SunriseWidgetPreviewView(
                         Icon(
                             imageVector = Icons.Default.Widgets,
                             contentDescription = null,
-                            tint = SunriseCoral
+                            tint = accentStart
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Sunrise Widget Preferences & Views",
-                            fontSize = 16.sp,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = SunriseTextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     Text(
                         text = "Widget Active View Mode (Includes Agenda, Day, Week & Month)",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WidgetViewMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = widgetCustomization.widgetViewMode == mode,
                                 onClick = { onSelectWidgetViewMode(mode) },
-                                label = { Text(mode.label, fontSize = 11.sp) }
+                                label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
 
                     Text(
                         text = "Widget Theme & Background Style",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WidgetThemeStyle.entries.forEach { style ->
                             FilterChip(
                                 selected = widgetCustomization.themeStyle == style,
                                 onClick = { onSelectWidgetTheme(style) },
-                                label = { Text(style.label, fontSize = 11.sp) }
+                                label = { Text(style.label, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
 
                     Text(
                         text = "Maximum Events Displayed in Widget",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(3, 5, 8).forEach { count ->
                             FilterChip(
                                 selected = widgetCustomization.maxVisibleEvents == count,
                                 onClick = { onSelectMaxVisibleEvents(count) },
-                                label = { Text("$count Events", fontSize = 11.sp) }
+                                label = { Text("$count Events", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -1381,11 +1405,11 @@ fun SunriseWidgetPreviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Show Weather Forecast in Header", fontWeight = FontWeight.Medium)
+                            Text("Show Weather Forecast in Header", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Displays live temperature & sky conditions in the Sunrise widget ribbon",
-                                fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(checked = showWeather, onCheckedChange = { onToggleWeather() })
@@ -1397,11 +1421,11 @@ fun SunriseWidgetPreviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Show Social & Media Integration Badges", fontWeight = FontWeight.Medium)
+                            Text("Show Social & Media Integration Badges", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Highlights Google Calendar, Facebook, Threads & Birthday tags on each row",
-                                fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(checked = showSocialBadges, onCheckedChange = { onToggleSocialBadges() })
@@ -1413,11 +1437,11 @@ fun SunriseWidgetPreviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Compact Widget Row Spacing", fontWeight = FontWeight.Medium)
+                            Text("Compact Widget Row Spacing", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Fits more upcoming events into smaller 4×2 home screen widget bounds",
-                                fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -1428,7 +1452,7 @@ fun SunriseWidgetPreviewView(
 
                     Button(
                         onClick = onRefreshWidget,
-                        colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                        colors = ButtonDefaults.buttonColors(containerColor = accentStart),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
@@ -1444,7 +1468,7 @@ fun SunriseWidgetPreviewView(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SunriseCardSurface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1454,29 +1478,29 @@ fun SunriseWidgetPreviewView(
                         Icon(
                             imageVector = Icons.Default.Palette,
                             contentDescription = null,
-                            tint = SunriseCoral
+                            tint = accentStart
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Sunrise App User Customizations",
-                            fontSize = 16.sp,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = SunriseTextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     Text(
                         text = "App Brand Accent Color",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppThemeAccent.entries.forEach { accent ->
                             FilterChip(
                                 selected = appCustomization.themeAccent == accent,
                                 onClick = { onSelectAppAccent(accent) },
-                                label = { Text(accent.label, fontSize = 11.sp) }
+                                label = { Text(accent.label, style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -1487,11 +1511,11 @@ fun SunriseWidgetPreviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Temperature Unit in Celsius (°C)", fontWeight = FontWeight.Medium)
+                            Text("Temperature Unit in Celsius (°C)", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Switch morning, afternoon & evening weather forecasts between °F and °C",
-                                fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
@@ -1506,11 +1530,11 @@ fun SunriseWidgetPreviewView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Start Calendar Week on Monday", fontWeight = FontWeight.Medium)
+                            Text("Start Calendar Week on Monday", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Updates Weekly, Monthly, Mini-Month & Widget grids to begin on Monday",
-                                fontSize = 12.sp,
-                                color = SunriseTextSecondary
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(

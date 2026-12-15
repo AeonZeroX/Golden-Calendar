@@ -51,6 +51,7 @@ data class CalendarUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val viewMode: CalendarViewMode = CalendarViewMode.AGENDA,
     val isMiniMonthExpanded: Boolean = true,
+    val isSocialIntegrationPanelExpanded: Boolean = false,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val visibleEvents: List<CalendarEvent> = emptyList(),
@@ -135,6 +136,7 @@ class CalendarViewModel(
             layoutOverrideMode = repository.loadLayoutOverrideMode(),
             widgetCustomization = initialWidgetConfig,
             appCustomization = initialAppConfig,
+            isSocialIntegrationPanelExpanded = initialAppConfig.showSocialIntegrationPanel,
             widgetShowWeather = initialWidgetConfig.showWeather,
             widgetShowSocialBadges = initialWidgetConfig.showSocialBadges
         )
@@ -294,13 +296,37 @@ class CalendarViewModel(
 
     fun completeOnboarding() {
         repository.setOnboardingCompleted(true)
+        val collapsedConfig = _uiState.value.appCustomization.copy(showSocialIntegrationPanel = false)
+        repository.saveAppCustomization(collapsedConfig)
         _uiState.value = _uiState.value.copy(
             hasCompletedOnboarding = true,
             isOnboardingVisible = false,
+            appCustomization = collapsedConfig,
+            isSocialIntegrationPanelExpanded = false,
             selectedDate = _uiState.value.today,
             viewMode = CalendarViewMode.AGENDA
         )
         recomputeState()
+        onWidgetChanged()
+    }
+
+    fun setSocialIntegrationPanelExpanded(expanded: Boolean) {
+        val updated = _uiState.value.appCustomization.copy(showSocialIntegrationPanel = expanded)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            isSocialIntegrationPanelExpanded = expanded,
+            lastSyncStatus = if (expanded) {
+                "Expanded social integration accounts bar"
+            } else {
+                "Collapsed social integration accounts bar"
+            }
+        )
+        onWidgetChanged()
+    }
+
+    fun toggleSocialIntegrationPanel() {
+        setSocialIntegrationPanelExpanded(!_uiState.value.isSocialIntegrationPanelExpanded)
     }
 
     fun reopenOnboarding(step: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN) {
@@ -685,6 +711,7 @@ class CalendarViewModel(
             appCustomization = updated,
             lastSyncStatus = "Typography changed to ${fontFamily.label}"
         )
+        onWidgetChanged()
     }
 
     fun loginAndSyncGoogleAccount(
@@ -766,6 +793,7 @@ class CalendarViewModel(
             layoutOverrideMode = repository.loadLayoutOverrideMode(),
             widgetCustomization = freshWidgetConfig,
             appCustomization = freshAppConfig,
+            isSocialIntegrationPanelExpanded = freshAppConfig.showSocialIntegrationPanel,
             widgetShowWeather = freshWidgetConfig.showWeather,
             widgetShowSocialBadges = freshWidgetConfig.showSocialBadges,
             hasCompletedOnboarding = repository.isOnboardingCompleted(),
@@ -836,6 +864,7 @@ class CalendarViewModel(
         val updated = _uiState.value.appCustomization.copy(themeAccent = accent)
         repository.saveAppCustomization(updated)
         _uiState.value = _uiState.value.copy(appCustomization = updated)
+        onWidgetChanged()
     }
 
     fun setAppThemeMode(mode: com.droid.sunrisecalendar.model.AppThemeMode) {

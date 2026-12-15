@@ -145,6 +145,7 @@ fun SunriseSettingsMenuDialog(
     onSelectThemeAccent: (AppThemeAccent) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
+    onToggleSocialIntegrationPanel: () -> Unit = {},
     onSelectUiScale: (UiScalePreset) -> Unit,
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
@@ -438,6 +439,33 @@ fun SunriseSettingsMenuDialog(
                                                     modifier = Modifier.testTag("settings_theme_mode_${mode.name}")
                                                 )
                                             }
+                                        }
+
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Social Integration Bar",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Auto-hides after onboarding · toggle anytime from header or here",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Switch(
+                                                checked = appCustomization.showSocialIntegrationPanel,
+                                                onCheckedChange = { onToggleSocialIntegrationPanel() },
+                                                modifier = Modifier.testTag("settings_show_social_panel_switch")
+                                            )
                                         }
                                     }
                                 }

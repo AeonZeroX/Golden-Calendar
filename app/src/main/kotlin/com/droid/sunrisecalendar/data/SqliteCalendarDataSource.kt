@@ -571,6 +571,7 @@ class SqliteCalendarDataSource(
         val openWeatherKey = prefs.getString(KEY_APP_OPENWEATHER_KEY, "") ?: ""
         val defaultReminder = prefs.getInt(KEY_APP_DEFAULT_REMINDER_MINS, 15)
         val defaultDuration = prefs.getInt(KEY_APP_DEFAULT_DURATION_MINS, 60)
+        val showSocialPanel = prefs.getBoolean(KEY_APP_SHOW_SOCIAL_PANEL, false)
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
@@ -588,7 +589,8 @@ class SqliteCalendarDataSource(
             weatherLongitude = weatherLon,
             openWeatherApiKey = openWeatherKey,
             defaultReminderMinutes = defaultReminder,
-            defaultEventDurationMinutes = defaultDuration
+            defaultEventDurationMinutes = defaultDuration,
+            showSocialIntegrationPanel = showSocialPanel
         )
     }
 
@@ -608,6 +610,7 @@ class SqliteCalendarDataSource(
             .putString(KEY_APP_OPENWEATHER_KEY, config.openWeatherApiKey)
             .putInt(KEY_APP_DEFAULT_REMINDER_MINS, config.defaultReminderMinutes)
             .putInt(KEY_APP_DEFAULT_DURATION_MINS, config.defaultEventDurationMinutes)
+            .putBoolean(KEY_APP_SHOW_SOCIAL_PANEL, config.showSocialIntegrationPanel)
             .commit()
     }
 
@@ -1700,6 +1703,7 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_OPENWEATHER_KEY = "app_openweather_key"
         private const val KEY_APP_DEFAULT_REMINDER_MINS = "app_default_reminder_mins"
         private const val KEY_APP_DEFAULT_DURATION_MINS = "app_default_duration_mins"
+        private const val KEY_APP_SHOW_SOCIAL_PANEL = "app_show_social_panel"
         private const val KEY_DISABLED_DEVICE_CAL_IDS = "disabled_device_cal_ids"
         private const val KEY_DISCOVERED_DEVICE_CALS_JSON = "discovered_device_cals_json"
         private const val KEY_MSFT_SYNC_EMAIL = "msft_sync_email"

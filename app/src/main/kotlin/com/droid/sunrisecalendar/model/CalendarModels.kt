@@ -93,10 +93,10 @@ enum class AppFontFamily(
     val label: String,
     val sampleDescription: String
 ) {
-    DEFAULT_SANS("Sunrise Geometric Sans", "Clean modern geometric sans-serif"),
+    DEFAULT_SANS("Android / Pixel System Sans", "Native Android & Pixel Material 3 system font"),
     EDITORIAL_SERIF("Editorial Serif", "Warm classic literary serif"),
     TECH_MONO("Developer Monospace", "Crisp technical monospace"),
-    ROUNDED_MODERN("Modern Humanist Sans", "Balanced high-legibility sans"),
+    ROUNDED_MODERN("Clean Sans-Serif", "Balanced high-legibility sans-serif"),
     CLASSIC_CURSIVE("Warm Script", "Expressive cursive accent script")
 }
 
@@ -379,7 +379,8 @@ data class AppCustomizationConfig(
     val weatherLongitude: Double = -122.4194,
     val openWeatherApiKey: String = "",
     val defaultReminderMinutes: Int = 15,
-    val defaultEventDurationMinutes: Int = 60
+    val defaultEventDurationMinutes: Int = 60,
+    val showSocialIntegrationPanel: Boolean = false
 ) {
     val isDarkModeEnabled: Boolean get() = themeMode == AppThemeMode.DARK
 }

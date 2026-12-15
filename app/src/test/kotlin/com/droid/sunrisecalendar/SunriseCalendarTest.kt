@@ -1753,4 +1753,38 @@ class SunriseCalendarTest {
         assertEquals("Austin, TX", vm.uiState.value.appCustomization.weatherLocationName)
         assertEquals("America/Chicago", vm.uiState.value.appCustomization.timeZoneId)
     }
+
+    @Test
+    fun pixelTypography_collapsibleSocialPanelAfterOnboarding_andWidgetThemeSizingWorkCorrectly() {
+        // 1. Standard Android/Pixel system font mapping & complete Material 3 typography scale
+        val pixelType = com.droid.sunrisecalendar.ui.theme.sunriseTypographyFor(AppFontFamily.DEFAULT_SANS)
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Default, pixelType.titleLarge.fontFamily)
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Default, pixelType.bodyMedium.fontFamily)
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Default, pixelType.displayLarge.fontFamily)
+        assertEquals("tnum", pixelType.labelMedium.fontFeatureSettings)
+
+        // 2. Social integration panel auto-collapses after onboarding & toggles persistently
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        vm.setSocialIntegrationPanelExpanded(true)
+        assertTrue(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertTrue(vm.uiState.value.appCustomization.showSocialIntegrationPanel)
+
+        vm.completeOnboarding()
+        assertFalse(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertFalse(vm.uiState.value.appCustomization.showSocialIntegrationPanel)
+        assertFalse(repo.loadAppCustomization().showSocialIntegrationPanel)
+
+        vm.toggleSocialIntegrationPanel()
+        assertTrue(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertTrue(repo.loadAppCustomization().showSocialIntegrationPanel)
+
+        vm.toggleSocialIntegrationPanel()
+        assertFalse(vm.uiState.value.isSocialIntegrationPanelExpanded)
+
+        // 3. Widget responsive row sizing for Pixel 10 Pro / foldables
+        assertEquals(1, com.droid.sunrisecalendar.widget.SunriseWidgetProvider.resolveVisibleRowsForHeightDp(110))
+        assertEquals(2, com.droid.sunrisecalendar.widget.SunriseWidgetProvider.resolveVisibleRowsForHeightDp(140))
+        assertEquals(3, com.droid.sunrisecalendar.widget.SunriseWidgetProvider.resolveVisibleRowsForHeightDp(200))
+    }
 }

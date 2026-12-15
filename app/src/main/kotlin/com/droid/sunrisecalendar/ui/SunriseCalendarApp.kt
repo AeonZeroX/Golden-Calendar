@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Print
@@ -64,6 +66,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -418,6 +422,7 @@ fun SunriseCalendarApp(
                     onSelectThemeAccent = { viewModel.setAppThemeAccent(it) },
                     onSelectThemeMode = { viewModel.setAppThemeMode(it) },
                     onToggleDarkMode = { viewModel.toggleDarkMode() },
+                    onToggleSocialIntegrationPanel = { viewModel.toggleSocialIntegrationPanel() },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
@@ -746,24 +751,33 @@ private fun SunriseAdaptiveWorkspace(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+            val activeAccent = Color(state.appCustomization.themeAccent.primaryHex)
+            var isTopBarOverflowOpen by remember { mutableStateOf(false) }
+            val connectedSocialCount = state.socialAuthSessions.count { it.isConnected }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .statusBarsPadding()
+            ) {
                 // Signature Sunrise Warm Gradient Ribbon
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .background(Brush.horizontalGradient(listOf(SunriseCoral, SunriseAmber)))
+                        .background(Brush.horizontalGradient(listOf(activeAccent, Color(state.appCustomization.themeAccent.secondaryHex))))
                 )
 
-                // Top Header Bar
+                // Row 1: Responsive Primary Top Bar (scaled cleanly for Pixel 10 Pro, large phones, foldables & Googlebooks)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = if (isWideLayout) 12.dp else 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Hamburger Menu + Month Title + Collapsible Mini-Month Toggle + One-Click Weather Locate
+                    // Left: Hamburger Drawer Button + Month Title + Mini-Month / Adaptive Mode Indicator
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
@@ -780,159 +794,350 @@ private fun SunriseAdaptiveWorkspace(
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
+
                         Row(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { viewModel.toggleMiniMonthExpanded() }
                                 .pointerHoverIcon(PointerIcon.Hand)
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = state.selectedDate.format(monthTitleFormatter),
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!isWideLayout) {
-                                    Icon(
-                                        imageVector = if (state.isMiniMonthExpanded) {
-                                            Icons.Default.ExpandLess
-                                        } else {
-                                            Icons.Default.ExpandMore
-                                        },
-                                        contentDescription = "Toggle Sunrise mini calendar",
-                                        tint = SunriseCoral
-                                    )
+                            Text(
+                                text = state.selectedDate.format(monthTitleFormatter),
+                                style = if (isWideLayout) {
+                                    MaterialTheme.typography.titleLarge
                                 } else {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
+                                    MaterialTheme.typography.titleMedium
+                                },
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (!isWideLayout) {
+                                Icon(
+                                    imageVector = if (state.isMiniMonthExpanded) {
+                                        Icons.Default.ExpandLess
+                                    } else {
+                                        Icons.Default.ExpandMore
+                                    },
+                                    contentDescription = "Toggle Sunrise mini calendar",
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = adaptiveLayoutMode.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (state.isOffline) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    color = Color(0xFFFFE0B2),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
+                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(11.dp))
                                         Text(
-                                            text = adaptiveLayoutMode.label,
-                                            fontSize = 10.sp,
+                                            text = "Offline",
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            color = Color(0xFFE65100),
                                             maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            softWrap = false
                                         )
                                     }
                                 }
-                                if (state.isOffline) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        color = Color(0xFFFFE0B2),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(11.dp))
-                                            Text("Offline", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
-                                        }
-                                    }
-                                }
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (state.isDetectingWeatherLocation) {
-                                        "📍 Updating live location…"
-                                    } else {
-                                        "📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { viewModel.setWeatherLocationDialogOpen(true) }
-                                        .testTag("open_weather_location_button")
-                                )
-                            }
-                        }
-                        }
-
-                        // Front-Page One-Click Automatic Weather Location Update Button
-                        IconButton(
-                            onClick = triggerOneClickWeatherLocate,
-                            modifier = Modifier
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .testTag("front_page_auto_locate_weather_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
-                                contentDescription = "Auto-update weather to my current location",
-                                tint = SunriseCoral
-                            )
                         }
                     }
 
-                    // Right Action Controls: Today Badge, Foldable/Scale Settings, Search, Connected Integrations
+                    // Right Action Controls: Compact on Pixel 10 Pro / Mobile, Inline Full Controls on Foldable / Tablet / Googlebook
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isWideLayout) 4.dp else 2.dp)
                     ) {
                         Surface(
-                            color = if (state.selectedDate == state.today) SunriseCoral else Color(0xFFFFEFEA),
+                            color = if (state.selectedDate == state.today) activeAccent else activeAccent.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable { viewModel.jumpToToday() }
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.jumpToToday() }
+                                .pointerHoverIcon(PointerIcon.Hand)
                         ) {
                             Text(
                                 text = "TODAY ${state.today.dayOfMonth}",
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (state.selectedDate == state.today) Color.White else SunriseCoral,
+                                color = if (state.selectedDate == state.today) Color.White else activeAccent,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                             )
                         }
 
-                        IconButton(onClick = { viewModel.setDisplaySettingsOpen(true) }) {
-                            Icon(
-                                imageVector = Icons.Default.DevicesFold,
-                                contentDescription = "Foldable Dual-Pane & Display Scaling",
-                                tint = SunriseCoral
-                            )
+                        if (isWideLayout) {
+                            IconButton(
+                                onClick = { viewModel.setDisplaySettingsOpen(true) },
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DevicesFold,
+                                    contentDescription = "Foldable Dual-Pane & Display Scaling",
+                                    tint = activeAccent
+                                )
+                            }
                         }
 
-                        IconButton(onClick = { viewModel.toggleSearchActive() }) {
+                        IconButton(
+                            onClick = { viewModel.toggleSearchActive() },
+                            modifier = Modifier
+                                .size(if (isWideLayout) 44.dp else 40.dp)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Search,
                                 contentDescription = "Search events",
-                                tint = if (state.isSearchActive) SunriseCoral else SunriseTextPrimary
+                                tint = if (state.isSearchActive) activeAccent else MaterialTheme.colorScheme.onSurface
                             )
                         }
 
-                        IconButton(onClick = { viewModel.setIntegrationsSheetOpen(true) }) {
-                            Icon(
-                                imageVector = Icons.Default.Hub,
-                                contentDescription = "Connected Platforms",
-                                tint = SunriseCoral
-                            )
+                        if (isWideLayout) {
+                            IconButton(
+                                onClick = { viewModel.setIntegrationsSheetOpen(true) },
+                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Hub,
+                                    contentDescription = "Connected Platforms",
+                                    tint = activeAccent
+                                )
+                            }
                         }
 
                         IconButton(
                             onClick = { viewModel.setSettingsMenuOpen(true) },
-                            modifier = Modifier.testTag("open_settings_menu_button")
+                            modifier = Modifier
+                                .size(if (isWideLayout) 44.dp else 40.dp)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .testTag("open_settings_menu_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = "Settings Menu",
-                                tint = Color(state.appCustomization.themeAccent.primaryHex)
+                                tint = activeAccent
+                            )
+                        }
+
+                        if (!isWideLayout) {
+                            Box {
+                                IconButton(
+                                    onClick = { isTopBarOverflowOpen = true },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("top_bar_overflow_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More calendar actions",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = isTopBarOverflowOpen,
+                                    onDismissRequest = { isTopBarOverflowOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Display & Foldable Scaling") },
+                                        leadingIcon = { Icon(Icons.Default.DevicesFold, contentDescription = null, tint = activeAccent) },
+                                        onClick = {
+                                            isTopBarOverflowOpen = false
+                                            viewModel.setDisplaySettingsOpen(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Connected Platforms Hub") },
+                                        leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null, tint = activeAccent) },
+                                        onClick = {
+                                            isTopBarOverflowOpen = false
+                                            viewModel.setIntegrationsSheetOpen(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (state.isSocialIntegrationPanelExpanded) {
+                                                    "Hide Social Accounts Bar"
+                                                } else {
+                                                    "Show Social Accounts Bar"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (state.isSocialIntegrationPanelExpanded) {
+                                                    Icons.Default.ExpandLess
+                                                } else {
+                                                    Icons.Default.ExpandMore
+                                                },
+                                                contentDescription = null,
+                                                tint = activeAccent
+                                            )
+                                        },
+                                        onClick = {
+                                            isTopBarOverflowOpen = false
+                                            viewModel.toggleSocialIntegrationPanel()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (state.appCustomization.isDarkModeEnabled) {
+                                                    "Switch to Light Mode"
+                                                } else {
+                                                    "Switch to Dark Mode"
+                                                }
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null, tint = activeAccent) },
+                                        onClick = {
+                                            isTopBarOverflowOpen = false
+                                            viewModel.toggleDarkMode()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Uncramped Live Weather Location Bar + One-Click Auto-Locate + Collapsible Social Panel Toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (state.isDetectingWeatherLocation) {
+                                    "📍 Updating live location…"
+                                } else {
+                                    "📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { viewModel.setWeatherLocationDialogOpen(true) }
+                                    .padding(vertical = 2.dp)
+                                    .testTag("open_weather_location_button")
+                            )
+
+                            // Front-Page One-Click Automatic Weather Location Update Button
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(activeAccent.copy(alpha = 0.12f))
+                                    .clickable(onClick = triggerOneClickWeatherLocate)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .testTag("front_page_auto_locate_weather_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MyLocation,
+                                    contentDescription = "Auto-update weather to my current location",
+                                    tint = activeAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Collapsible Social Integration Panel Toggle Pill (auto-collapses after onboarding)
+                    Surface(
+                        color = if (state.isSocialIntegrationPanelExpanded) {
+                            activeAccent.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                width = 1.dp,
+                                color = if (state.isSocialIntegrationPanelExpanded) {
+                                    activeAccent.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { viewModel.toggleSocialIntegrationPanel() }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .testTag("toggle_social_panel_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = if (connectedSocialCount > 0) "Socials ($connectedSocialCount)" else "Socials",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (state.isSocialIntegrationPanelExpanded) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = if (state.isSocialIntegrationPanelExpanded) {
+                                    Icons.Default.ExpandLess
+                                } else {
+                                    Icons.Default.ExpandMore
+                                },
+                                contentDescription = if (state.isSocialIntegrationPanelExpanded) {
+                                    "Collapse social integration panel"
+                                } else {
+                                    "Expand social integration panel"
+                                },
+                                tint = if (state.isSocialIntegrationPanelExpanded) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -953,7 +1158,7 @@ private fun SunriseAdaptiveWorkspace(
                     )
                 }
 
-                // Connected Media & Calendar Platform Filter Strip
+                // Collapsible Connected Media & Calendar Platform Filter Strip (auto-hidden after onboarding)
                 val activeThreadsHandle = state.socialAuthSessions
                     .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
                     ?.accountHandle.orEmpty()
@@ -964,50 +1169,57 @@ private fun SunriseAdaptiveWorkspace(
                     .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
                     ?.accountHandle.orEmpty()
 
-                PlatformIntegrationFilterStrip(
-                    accounts = state.platformAccounts,
-                    connectedThreadsHandle = activeThreadsHandle,
-                    connectedInstagramHandle = activeInstagramHandle,
-                    connectedFacebookHandle = activeFacebookHandle,
-                    onTogglePlatform = { viewModel.togglePlatform(it) },
-                    onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
-                    onOpenInstagramSso = { viewModel.openSsoPrompt(SsoProvider.INSTAGRAM) },
-                    onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
-                    onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
-                    onOpenSocialSignIn = { viewModel.reopenOnboarding() }
-                )
+                AnimatedVisibility(visible = state.isSocialIntegrationPanelExpanded) {
+                    Box(modifier = Modifier.testTag("social_integration_panel")) {
+                        PlatformIntegrationFilterStrip(
+                            accounts = state.platformAccounts,
+                            connectedThreadsHandle = activeThreadsHandle,
+                            connectedInstagramHandle = activeInstagramHandle,
+                            connectedFacebookHandle = activeFacebookHandle,
+                            onTogglePlatform = { viewModel.togglePlatform(it) },
+                            onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                            onOpenInstagramSso = { viewModel.openSsoPrompt(SsoProvider.INSTAGRAM) },
+                            onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
+                            onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
+                            onOpenSocialSignIn = { viewModel.reopenOnboarding() },
+                            onCollapsePanel = { viewModel.setSocialIntegrationPanelExpanded(false) }
+                        )
+                    }
+                }
 
                 // Quick-Create (Event / Task / Series / + FB Event) & Tag Filter Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CreationEntryType.entries.forEach { entryType ->
                         Surface(
-                            color = Color(0xFFFFEFEA),
+                            color = activeAccent.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { viewModel.openCreateEvent(state.selectedDate, entryType) }
                                 .testTag("quick_create_${entryType.name}")
                         ) {
                             Text(
                                 text = "+ ${entryType.label}",
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = SunriseCoral,
+                                color = activeAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
 
                     Surface(
-                        color = Color(0xFFE7F0FE),
+                        color = Color(0xFF1877F2).copy(alpha = 0.14f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 viewModel.openCreateEvent(
                                     defaultDate = state.selectedDate,
@@ -1019,7 +1231,7 @@ private fun SunriseAdaptiveWorkspace(
                     ) {
                         Text(
                             text = "+ FB Event",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF1877F2),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -1800,7 +2012,8 @@ private fun PlatformIntegrationFilterStrip(
     onOpenInstagramSso: () -> Unit = {},
     onOpenFacebookEvents: () -> Unit = {},
     onOpenHub: () -> Unit,
-    onOpenSocialSignIn: () -> Unit
+    onOpenSocialSignIn: () -> Unit,
+    onCollapsePanel: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     Row(
@@ -1808,7 +2021,7 @@ private fun PlatformIntegrationFilterStrip(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .horizontalScroll(scrollState)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1823,7 +2036,7 @@ private fun PlatformIntegrationFilterStrip(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isEnabled) brandColor.copy(alpha = 0.13f) else Color(0xFFECE9E2))
+                    .background(if (isEnabled) brandColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant)
                     .border(
                         width = 1.dp,
                         color = if (isEnabled) brandColor.copy(alpha = 0.45f) else Color.Transparent,
@@ -1837,14 +2050,14 @@ private fun PlatformIntegrationFilterStrip(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (isEnabled) brandColor else Color(0xFF9EA5B0))
+                        .background(if (isEnabled) brandColor else MaterialTheme.colorScheme.outline)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = pillLabel,
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isEnabled) brandColor else SunriseTextSecondary
+                    color = if (isEnabled) brandColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1930,14 +2143,38 @@ private fun PlatformIntegrationFilterStrip(
 
         Text(
             text = "Integrations",
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
-            color = SunriseTextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenHub)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         )
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onCollapsePanel)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("collapse_social_panel_chip"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.ExpandLess,
+                contentDescription = "Hide social bar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "Hide",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

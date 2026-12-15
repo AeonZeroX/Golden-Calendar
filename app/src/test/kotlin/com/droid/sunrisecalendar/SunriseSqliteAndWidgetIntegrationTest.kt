@@ -3,10 +3,12 @@ package com.droid.sunrisecalendar
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.widget.TextView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.droid.sunrisecalendar.data.CalendarRepository
@@ -288,12 +290,22 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.completeOnboarding()
         composeTestRule.waitForIdle()
 
-        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer with Threads/Instagram API, FB Events & Desktop Tools
+        // 5. Main Agenda view rendered + Pixel 10 Pro top bar + collapsible social integration panel (auto-collapsed after onboarding!)
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
         composeTestRule.onNodeWithTag("front_page_auto_locate_weather_button").assertExists()
+        composeTestRule.onNodeWithTag("toggle_social_panel_button").assertExists()
+        composeTestRule.onNodeWithTag("top_bar_overflow_menu_button").assertExists()
+        composeTestRule.onNodeWithTag("social_integration_panel").assertDoesNotExist()
+        // Expand social integration panel on demand, verify Threads/Instagram/FB pills, then collapse again
+        composeTestRule.onNodeWithTag("toggle_social_panel_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_integration_panel").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_threads_sso_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_instagram_sso_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_fb_events_button").assertExists()
+        composeTestRule.onNodeWithTag("collapse_social_panel_chip").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_integration_panel").assertDoesNotExist()
         composeTestRule.onNodeWithTag("quick_create_FB_EVENT").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").performClick()
@@ -401,6 +413,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
         composeTestRule.onNodeWithTag("settings_dark_mode_switch").assertExists()
         composeTestRule.onNodeWithTag("settings_theme_mode_DARK").assertExists()
+        composeTestRule.onNodeWithTag("settings_show_social_panel_switch").assertExists()
         viewModel.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
         composeTestRule.waitForIdle()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
@@ -675,6 +688,47 @@ class SunriseSqliteAndWidgetIntegrationTest {
         val repo7 = CalendarRepository(dataSource7, anchorDate = anchorDate)
         assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.DARK, dataSource7.loadAppCustomization().themeMode)
         assertTrue(repo7.loadSocialAuthSessions().any { it.provider == SsoProvider.INSTAGRAM && it.accountHandle == "@sunrise_ig" && it.isConnected })
+
+        // Verify v2.6.0 collapsible social panel persistence + widget theme & resized options update
+        dataSource7.saveAppCustomization(
+            dataSource7.loadAppCustomization().copy(
+                themeMode = com.droid.sunrisecalendar.model.AppThemeMode.LIGHT,
+                showSocialIntegrationPanel = true,
+                weatherLocationName = "Austin, TX",
+                weatherLatitude = 30.2672,
+                weatherLongitude = -97.7431
+            )
+        )
         dataSource7.close()
+
+        val dataSource8 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val reloadedV26Config = dataSource8.loadAppCustomization()
+        assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.LIGHT, reloadedV26Config.themeMode)
+        assertTrue(reloadedV26Config.showSocialIntegrationPanel)
+        assertEquals("Austin, TX", reloadedV26Config.weatherLocationName)
+        assertFalse(
+            SunriseWidgetProvider.resolveWidgetIsDark(
+                context = context,
+                appConfig = reloadedV26Config,
+                widgetConfig = dataSource8.loadWidgetCustomization()
+            )
+        )
+        val widgetManager = AppWidgetManager.getInstance(context)
+        val shadowWidgetManager = Shadows.shadowOf(widgetManager)
+        val createdWidgetId = shadowWidgetManager.createWidget(
+            SunriseWidgetProvider::class.java,
+            R.layout.widget_sunrise_agenda
+        )
+        val compactOptions = android.os.Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
+        }
+        SunriseWidgetProvider.updateAppWidget(context, widgetManager, createdWidgetId, compactOptions)
+        val renderedView = shadowWidgetManager.getViewFor(createdWidgetId)
+        assertNotNull(renderedView)
+        val weatherSubtitle = renderedView.findViewById<TextView>(R.id.widget_weather_subtitle)
+        assertTrue(weatherSubtitle.text.toString().contains("Austin, TX"))
+        val summaryBar = renderedView.findViewById<TextView>(R.id.widget_mode_summary_bar)
+        assertTrue(summaryBar.text.toString().contains("LIGHT"))
+        dataSource8.close()
     }
 }
