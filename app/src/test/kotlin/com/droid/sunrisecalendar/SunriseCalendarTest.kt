@@ -313,12 +313,13 @@ class SunriseCalendarTest {
         assertEquals("Alex Rivera", profileAfterCredentials.displayName)
         assertEquals(AuthMethod.USERNAME_PASSWORD, profileAfterCredentials.authMethod)
 
-        // 3. SSO Sign-Ons for Google, Microsoft, Facebook, and Threads
+        // 3. SSO Sign-Ons for Google, Microsoft, Facebook, Instagram, and Threads
         viewModel.openSsoPrompt(SsoProvider.GOOGLE)
         assertEquals(SsoProvider.GOOGLE, viewModel.uiState.value.ssoPromptProvider)
         viewModel.signInWithSso(SsoProvider.GOOGLE, "alex.rivera@gmail.com")
         viewModel.signInWithSso(SsoProvider.MICROSOFT, "alex.rivera@outlook.com")
         viewModel.signInWithSso(SsoProvider.FACEBOOK, "fb.com/alex.rivera")
+        viewModel.signInWithSso(SsoProvider.INSTAGRAM, "@alex.instagram")
         viewModel.signInWithSso(SsoProvider.THREADS, "@alex.threads")
 
         val profileAfterSso = viewModel.uiState.value.userProfile
@@ -1669,5 +1670,87 @@ class SunriseCalendarTest {
 
         vm.openCreateEvent(anchorDate, CreationEntryType.EVENT, initialPlatform = IntegrationPlatform.FACEBOOK)
         assertEquals(IntegrationPlatform.FACEBOOK, vm.uiState.value.editorInitialPlatform)
+    }
+
+    @Test
+    fun instagramAndThreadsApiSync_darkMode_andOneClickAutoWeatherLocation_workEndToEnd() {
+        // 1. Verify Instagram OAuth endpoints, scopes, 60-day token upgrade & refresh URLs
+        val igScopes = RealOAuthLoginService.scopesFor(SsoProvider.INSTAGRAM)
+        assertTrue(igScopes.contains("instagram_business_basic"))
+        assertEquals("https://www.instagram.com/oauth/authorize", RealOAuthLoginService.authorizationEndpoint(SsoProvider.INSTAGRAM))
+        val igReg = OAuthClientRegistration(
+            provider = SsoProvider.INSTAGRAM,
+            clientId = "ig-app-777",
+            redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+            clientSecret = "ig-secret-999"
+        )
+        val igExchangeUrl = RealOAuthLoginService.buildLongLivedTokenExchangeUrl(igReg, "IG_SHORT_TOKEN")
+        assertTrue(igExchangeUrl.contains("https://graph.instagram.com/access_token"))
+        assertTrue(igExchangeUrl.contains("grant_type=ig_exchange_token"))
+        val igRefreshUrl = RealOAuthLoginService.buildInstagramTokenRefreshUrl("IG_LONG_TOKEN")
+        assertTrue(igRefreshUrl.contains("grant_type=ig_refresh_token"))
+
+        // 2. Parse Instagram Graph media captions (with natural-language date/time + Google Maps link) into calendar events
+        val igMediaJson = """
+            {
+              "username": "sunset_vinyl_club",
+              "data": [
+                {
+                  "id": "ig-post-441",
+                  "caption": "Join us for our Winter Vinyl Pop-Up Concert on Dec 22 at 7:30pm! Map: https://maps.google.com/?q=37.7749,-122.4194 #event",
+                  "timestamp": "2026-12-15T14:00:00+0000",
+                  "permalink": "https://www.instagram.com/p/ig-post-441/",
+                  "username": "sunset_vinyl_club"
+                },
+                {
+                  "id": "ig-post-442",
+                  "caption": "Fresh espresso shot this morning",
+                  "timestamp": "2026-12-15T09:00:00+0000",
+                  "username": "sunset_vinyl_club"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedIgEvents = com.droid.sunrisecalendar.data.LiveCloudCalendarFetcher.parseInstagramMediaAsEvents(igMediaJson, anchorDate)
+        assertEquals(1, parsedIgEvents.size)
+        val igEvt = parsedIgEvents.first()
+        assertEquals(LocalDate.of(2026, 12, 22), igEvt.date)
+        assertEquals(LocalTime.of(19, 30), igEvt.startTime)
+        assertEquals("@sunset_vinyl_club", igEvt.socialHandle)
+        assertTrue(igEvt.tags.contains("#instagram"))
+        assertNotNull(com.droid.sunrisecalendar.data.GoogleMapsLinkResolver.extractGoogleMapsUrlFromEvent(igEvt))
+
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val syncedIg = vm.syncInstagramFromWebPayload(igMediaJson)
+        assertEquals(1, syncedIg)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.INSTAGRAM))
+        assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.INSTAGRAM && it.accountHandle == "@sunset_vinyl_club" })
+
+        // 3. Dark Mode toggle & theme mode persistence in ViewModel/Repository
+        assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.SYSTEM, vm.uiState.value.appCustomization.themeMode)
+        vm.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
+        assertTrue(vm.uiState.value.appCustomization.isDarkModeEnabled)
+        vm.toggleDarkMode()
+        assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.LIGHT, vm.uiState.value.appCustomization.themeMode)
+        assertFalse(vm.uiState.value.appCustomization.isDarkModeEnabled)
+
+        // 4. One-Click Auto Weather Location API parsers (IP geolocation, Nominatim reverse, Open-Meteo city search)
+        val ipGeoJson = """{"city":"Austin","region_code":"TX","latitude":30.2672,"longitude":-97.7431,"timezone":{"id":"America/Chicago"}}"""
+        val detectedIp = LiveWeatherService.parseIpLocationJson(ipGeoJson)
+        assertNotNull(detectedIp)
+        assertEquals("Austin, TX", detectedIp!!.locationName)
+        assertEquals("America/Chicago", detectedIp.timeZoneId)
+        assertEquals(30.2672, detectedIp.latitude, 0.001)
+
+        val citySearchJson = """{"results":[{"name":"Seattle","admin1":"Washington","country_code":"US","latitude":47.6062,"longitude":-122.3321,"timezone":"America/Los_Angeles"}]}"""
+        val searchedCity = LiveWeatherService.parseOpenMeteoGeocodingJson(citySearchJson)
+        assertNotNull(searchedCity)
+        assertEquals("Seattle, Washington", searchedCity!!.locationName)
+
+        val weatherAfterAutoLocate = vm.applyDetectedWeatherLocation(detectedIp, allowNetwork = false)
+        assertEquals("Austin, TX", weatherAfterAutoLocate.locationName)
+        assertEquals("Austin, TX", vm.uiState.value.appCustomization.weatherLocationName)
+        assertEquals("America/Chicago", vm.uiState.value.appCustomization.timeZoneId)
     }
 }

@@ -92,6 +92,8 @@ data class CalendarUiState(
     val knownTags: List<String> = CalendarRepository.DEFAULT_TAG_SUGGESTIONS,
     val postgresSyncStatus: PostgresqlDatabaseSyncStatus = PostgresqlDatabaseSyncStatus(),
     val isPostgresSyncInProgress: Boolean = false,
+    val isDetectingWeatherLocation: Boolean = false,
+    val isOffline: Boolean = false,
     val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
     val editorInitialPlatform: IntegrationPlatform? = null,
     val prefilledEditorStartTime: LocalTime? = null,
@@ -836,6 +838,71 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(appCustomization = updated)
     }
 
+    fun setAppThemeMode(mode: com.droid.sunrisecalendar.model.AppThemeMode) {
+        val updated = _uiState.value.appCustomization.copy(themeMode = mode)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Theme switched to ${mode.label} mode"
+        )
+        onWidgetChanged()
+    }
+
+    fun toggleDarkMode() {
+        val currentMode = _uiState.value.appCustomization.themeMode
+        val next = if (currentMode == com.droid.sunrisecalendar.model.AppThemeMode.DARK) {
+            com.droid.sunrisecalendar.model.AppThemeMode.LIGHT
+        } else {
+            com.droid.sunrisecalendar.model.AppThemeMode.DARK
+        }
+        setAppThemeMode(next)
+    }
+
+    fun setDetectingWeatherLocation(detecting: Boolean) {
+        _uiState.value = _uiState.value.copy(isDetectingWeatherLocation = detecting)
+    }
+
+    fun setOfflineStatus(offline: Boolean) {
+        _uiState.value = _uiState.value.copy(isOffline = offline)
+    }
+
+    fun applyDetectedWeatherLocation(
+        detected: com.droid.sunrisecalendar.data.DetectedWeatherLocation,
+        allowNetwork: Boolean = false
+    ): DailyWeather {
+        val currentConfig = _uiState.value.appCustomization
+        val resolvedZone = if (currentConfig.autoSyncTimeZone && detected.timeZoneId.isNotBlank()) {
+            detected.timeZoneId
+        } else {
+            currentConfig.timeZoneId
+        }
+        val updated = currentConfig.copy(
+            weatherLocationName = detected.locationName,
+            weatherLatitude = detected.latitude,
+            weatherLongitude = detected.longitude,
+            timeZoneId = resolvedZone
+        )
+        repository.saveAppCustomization(updated)
+        val liveWeather = LiveWeatherService.fetchLiveWeather(
+            date = _uiState.value.selectedDate,
+            locationName = updated.weatherLocationName,
+            latitude = updated.weatherLatitude,
+            longitude = updated.weatherLongitude,
+            useCelsius = updated.useCelsius,
+            openWeatherApiKey = updated.openWeatherApiKey,
+            allowNetwork = allowNetwork
+        )
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            selectedDateWeather = liveWeather,
+            isDetectingWeatherLocation = false,
+            lastSyncStatus = "Updated live weather to ${detected.locationName} (${detected.sourceLabel})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return liveWeather
+    }
+
     fun toggleUseCelsius() {
         val current = _uiState.value.appCustomization
         val updated = current.copy(useCelsius = !current.useCelsius)
@@ -1163,6 +1230,22 @@ class CalendarViewModel(
                 "Signed in with Threads SSO ($handle) · synced $imported Threads events"
             } else {
                 "Signed in with Threads SSO ($handle) · accessible across Sunrise Calendar"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+        return imported
+    }
+
+    fun syncInstagramFromWebPayload(rawBridgeJson: String): Int {
+        val (handle, imported) = repository.syncInstagramFromWebPayload(rawBridgeJson)
+        _uiState.value = _uiState.value.copy(
+            inAppWebViewSession = null,
+            userProfile = repository.loadUserProfile(),
+            lastSyncStatus = if (imported > 0) {
+                "Signed in with Instagram API ($handle) · synced $imported calendar events"
+            } else {
+                "Signed in with Instagram API ($handle) · ready to sync events"
             }
         )
         recomputeState()

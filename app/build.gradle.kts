@@ -19,20 +19,32 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 26
     targetSdk = 36
-    versionCode = 15
-    versionName = "2.4.0"
+    versionCode = 16
+    versionName = "2.5.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
     }
   }
 
+  bundle {
+    language { enableSplit = true }
+    density { enableSplit = true }
+    abi { enableSplit = true }
+  }
+
   signingConfigs {
     create("release") {
       storeFile = file(System.getenv("ANDROID_UPLOAD_KEYSTORE_PATH") ?: "keystore/release.jks")
-      storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "sunrise2026"
-      keyAlias = System.getenv("KEY_ALIAS") ?: "releaseKey"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: "sunrise2026"
+      storePassword = System.getenv("ANDROID_UPLOAD_KEYSTORE_PASSWORD")
+        ?: System.getenv("KEYSTORE_PASSWORD")
+        ?: "sunrise2026"
+      keyAlias = System.getenv("ANDROID_UPLOAD_KEY_ALIAS")
+        ?: System.getenv("KEY_ALIAS")
+        ?: "releaseKey"
+      keyPassword = System.getenv("ANDROID_UPLOAD_KEY_PASSWORD")
+        ?: System.getenv("KEY_PASSWORD")
+        ?: "sunrise2026"
       enableV1Signing = true
       enableV2Signing = true
       enableV3Signing = true

@@ -16,24 +16,30 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarViewDay
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Edit
@@ -43,7 +49,9 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -61,6 +69,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
@@ -82,7 +91,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,6 +172,11 @@ fun SunriseCalendarApp(
     onOAuthRedirectCapturedInApp: (String) -> Unit = {},
     onExtractFacebookWebPayload: (String) -> Unit = {},
     onExtractThreadsWebPayload: (String) -> Unit = {},
+    onExtractInstagramWebPayload: (String) -> Unit = {},
+    onAutoDetectWeatherLocation: () -> Unit = {},
+    onSearchWeatherCity: (String) -> Unit = {},
+    onOpenNewWindow: () -> Unit = {},
+    onPrintSchedulePdf: () -> Unit = {},
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onSyncPostgresNow: () -> Unit = {}
@@ -238,8 +267,12 @@ fun SunriseCalendarApp(
                 SunriseAdaptiveWorkspace(
                     state = state,
                     adaptiveLayoutMode = adaptiveLayoutMode,
+                    windowWidthDp = windowWidthDp,
                     viewModel = viewModel,
-                    onRefreshSystemWidget = onRefreshSystemWidget
+                    onRefreshSystemWidget = onRefreshSystemWidget,
+                    onAutoDetectWeatherLocation = onAutoDetectWeatherLocation,
+                    onOpenNewWindow = onOpenNewWindow,
+                    onPrintSchedulePdf = onPrintSchedulePdf
                 )
             }
 
@@ -281,7 +314,7 @@ fun SunriseCalendarApp(
                 )
             }
 
-            // In-App Embedded WebView Login & Facebook Events Calendar / Threads SSO Sync Modal
+            // In-App Embedded WebView Login & Facebook Events Calendar / Threads SSO / Instagram API Sync Modal
             state.inAppWebViewSession?.let { (webProvider, webUrl) ->
                 InAppWebViewAuthDialog(
                     provider = webProvider,
@@ -290,6 +323,7 @@ fun SunriseCalendarApp(
                     onSubscribeIcsUrlCaptured = onSubscribeLiveIcsUrl,
                     onFacebookWebPayloadExtracted = onExtractFacebookWebPayload,
                     onThreadsWebPayloadExtracted = onExtractThreadsWebPayload,
+                    onInstagramWebPayloadExtracted = onExtractInstagramWebPayload,
                     onDismiss = { viewModel.closeInAppWebViewAuth() }
                 )
             }
@@ -317,6 +351,9 @@ fun SunriseCalendarApp(
                     weather = state.selectedDateWeather,
                     activeLocationName = state.appCustomization.weatherLocationName,
                     activeTimeZoneId = state.appCustomization.timeZoneId,
+                    isDetectingLocation = state.isDetectingWeatherLocation,
+                    onAutoDetectCurrentLocation = onAutoDetectWeatherLocation,
+                    onSearchCity = onSearchWeatherCity,
                     onSelectPreset = { preset ->
                         viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
                         onRefreshSystemWidget()
@@ -379,6 +416,8 @@ fun SunriseCalendarApp(
                     },
                     onSelectFontFamily = { viewModel.setAppFontFamily(it) },
                     onSelectThemeAccent = { viewModel.setAppThemeAccent(it) },
+                    onSelectThemeMode = { viewModel.setAppThemeMode(it) },
+                    onToggleDarkMode = { viewModel.toggleDarkMode() },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
@@ -463,6 +502,10 @@ fun SunriseCalendarApp(
                         viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
                         onRefreshSystemWidget()
                     },
+                    onAutoDetectWeatherLocation = onAutoDetectWeatherLocation,
+                    onSearchWeatherCity = onSearchWeatherCity,
+                    onOpenNewWindow = onOpenNewWindow,
+                    onPrintSchedulePdf = onPrintSchedulePdf,
                     onUpdateCustomWeatherLocation = { city, lat, lon, apiKey ->
                         viewModel.updateCustomWeatherLocation(city, lat, lon, apiKey, allowNetwork = true)
                         onRefreshSystemWidget()
@@ -544,14 +587,21 @@ fun SunriseCalendarApp(
 private fun SunriseAdaptiveWorkspace(
     state: CalendarUiState,
     adaptiveLayoutMode: AdaptiveLayoutMode,
+    windowWidthDp: Int = 412,
     viewModel: CalendarViewModel,
-    onRefreshSystemWidget: () -> Unit
+    onRefreshSystemWidget: () -> Unit,
+    onAutoDetectWeatherLocation: () -> Unit = {},
+    onOpenNewWindow: () -> Unit = {},
+    onPrintSchedulePdf: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val monthTitleFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     val isWideLayout = adaptiveLayoutMode != AdaptiveLayoutMode.COMPACT
+    val showThreePaneDesktop = adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK &&
+        (windowWidthDp >= 1360 || state.layoutOverrideMode == com.droid.sunrisecalendar.model.LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    var isTextInputFocused by remember { mutableStateOf(false) }
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -562,8 +612,73 @@ private fun SunriseAdaptiveWorkspace(
         }
     }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Whether coarse location was granted or denied, auto-detect runs device fix or HTTPS IP geolocation!
+        onAutoDetectWeatherLocation()
+    }
+
+    val triggerOneClickWeatherLocate: () -> Unit = {
+        val hasPerm = runCatching {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (hasPerm) {
+            onAutoDetectWeatherLocation()
+        } else {
+            runCatching { locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                .onFailure { onAutoDetectWeatherLocation() }
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
+        modifier = Modifier.onPreviewKeyEvent { keyEvent ->
+            if (keyEvent.type != KeyEventType.KeyDown || isTextInputFocused) return@onPreviewKeyEvent false
+            val ctrl = keyEvent.isCtrlPressed || keyEvent.isMetaPressed
+            when {
+                ctrl && keyEvent.isShiftPressed && keyEvent.key == Key.N -> {
+                    onOpenNewWindow(); true
+                }
+                ctrl && keyEvent.key == Key.N -> {
+                    viewModel.openCreateEvent(state.selectedDate); true
+                }
+                ctrl && keyEvent.key == Key.T -> {
+                    viewModel.jumpToToday(); true
+                }
+                ctrl && keyEvent.key == Key.F -> {
+                    viewModel.toggleSearchActive(); true
+                }
+                ctrl && keyEvent.key == Key.D -> {
+                    viewModel.toggleDarkMode(); true
+                }
+                ctrl && keyEvent.key == Key.Comma -> {
+                    viewModel.setSettingsMenuOpen(true); true
+                }
+                ctrl && keyEvent.key == Key.P -> {
+                    onPrintSchedulePdf(); true
+                }
+                keyEvent.isAltPressed && keyEvent.key == Key.One -> {
+                    viewModel.setViewMode(CalendarViewMode.AGENDA); true
+                }
+                keyEvent.isAltPressed && keyEvent.key == Key.Two -> {
+                    viewModel.setViewMode(CalendarViewMode.DAY); true
+                }
+                keyEvent.isAltPressed && keyEvent.key == Key.Three -> {
+                    viewModel.setViewMode(CalendarViewMode.WEEK); true
+                }
+                keyEvent.isAltPressed && keyEvent.key == Key.Four -> {
+                    viewModel.setViewMode(CalendarViewMode.MONTH); true
+                }
+                keyEvent.isAltPressed && keyEvent.key == Key.Five -> {
+                    viewModel.setViewMode(CalendarViewMode.WIDGET_PREVIEW); true
+                }
+                else -> false
+            }
+        },
         drawerContent = {
             SunriseNavigationDrawerSheet(
                 state = state,
@@ -604,9 +719,21 @@ private fun SunriseAdaptiveWorkspace(
                     drawerScope.launch { drawerState.close() }
                     viewModel.openSsoPrompt(SsoProvider.THREADS)
                 },
+                onOpenInstagramSso = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.openSsoPrompt(SsoProvider.INSTAGRAM)
+                },
                 onOpenFacebookEvents = {
                     drawerScope.launch { drawerState.close() }
                     viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+                },
+                onOpenNewWindow = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenNewWindow()
+                },
+                onPrintSchedulePdf = {
+                    drawerScope.launch { drawerState.close() }
+                    onPrintSchedulePdf()
                 },
                 onOpenSettings = {
                     drawerScope.launch { drawerState.close() }
@@ -616,8 +743,10 @@ private fun SunriseAdaptiveWorkspace(
         }
     ) {
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth().background(Color.White)) {
+            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                 // Signature Sunrise Warm Gradient Ribbon
                 Box(
                     modifier = Modifier
@@ -634,35 +763,41 @@ private fun SunriseAdaptiveWorkspace(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Hamburger Menu + Month Title + Collapsible Mini-Month Toggle
+                    // Hamburger Menu + Month Title + Collapsible Mini-Month Toggle + One-Click Weather Locate
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
                         IconButton(
                             onClick = { drawerScope.launch { drawerState.open() } },
-                            modifier = Modifier.testTag("open_navigation_drawer_button")
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .testTag("open_navigation_drawer_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
                                 contentDescription = "Open Calendar Drawer",
-                                tint = SunriseTextPrimary
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Row(
                             modifier = Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { viewModel.toggleMiniMonthExpanded() }
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = state.selectedDate.format(monthTitleFormatter),
                                     fontSize = 19.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = SunriseTextPrimary
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (!isWideLayout) {
                                     Icon(
@@ -677,36 +812,73 @@ private fun SunriseAdaptiveWorkspace(
                                 } else {
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
-                                        color = Color(0xFFFFEFEA),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
                                             text = adaptiveLayoutMode.label,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = SunriseCoral,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
+                                    }
+                                }
+                                if (state.isOffline) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        color = Color(0xFFFFE0B2),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(11.dp))
+                                            Text("Offline", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
+                                        }
                                     }
                                 }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { viewModel.setWeatherLocationDialogOpen(true) }
-                                    .testTag("open_weather_location_button")
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                        Text(
-                            text = "📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}",
-                            fontSize = 11.sp,
-                            color = SunriseTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                                Text(
+                                    text = if (state.isDetectingWeatherLocation) {
+                                        "📍 Updating live location…"
+                                    } else {
+                                        "📍 ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { viewModel.setWeatherLocationDialogOpen(true) }
+                                        .testTag("open_weather_location_button")
+                                )
                             }
                         }
+                        }
+
+                        // Front-Page One-Click Automatic Weather Location Update Button
+                        IconButton(
+                            onClick = triggerOneClickWeatherLocate,
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .testTag("front_page_auto_locate_weather_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MyLocation,
+                                contentDescription = "Auto-update weather to my current location",
+                                tint = SunriseCoral
+                            )
                         }
                     }
 
@@ -766,22 +938,27 @@ private fun SunriseAdaptiveWorkspace(
                     }
                 }
 
-                // Expandable Search Bar
+                // Expandable Search Bar (tracks text focus for safe Googlebook keyboard shortcuts)
                 AnimatedVisibility(visible = state.isSearchActive) {
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = { viewModel.updateSearchQuery(it) },
-                        placeholder = { Text("Search Google Calendar, Facebook, Threads, locations...") },
+                        placeholder = { Text("Search Google Calendar, Facebook, Threads, Instagram, locations...") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .widthIn(max = 560.dp)
                             .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .onFocusChanged { isTextInputFocused = it.isFocused }
                     )
                 }
 
                 // Connected Media & Calendar Platform Filter Strip
                 val activeThreadsHandle = state.socialAuthSessions
                     .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+                    ?.accountHandle.orEmpty()
+                val activeInstagramHandle = state.socialAuthSessions
+                    .firstOrNull { it.provider == SsoProvider.INSTAGRAM && it.isConnected }
                     ?.accountHandle.orEmpty()
                 val activeFacebookHandle = state.socialAuthSessions
                     .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
@@ -790,9 +967,11 @@ private fun SunriseAdaptiveWorkspace(
                 PlatformIntegrationFilterStrip(
                     accounts = state.platformAccounts,
                     connectedThreadsHandle = activeThreadsHandle,
+                    connectedInstagramHandle = activeInstagramHandle,
                     connectedFacebookHandle = activeFacebookHandle,
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                    onOpenInstagramSso = { viewModel.openSsoPrompt(SsoProvider.INSTAGRAM) },
                     onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
                     onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
                     onOpenSocialSignIn = { viewModel.reopenOnboarding() }
@@ -903,7 +1082,7 @@ private fun SunriseAdaptiveWorkspace(
         bottomBar = {
             if (!isWideLayout) {
                 NavigationBar(
-                    containerColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 4.dp
                 ) {
                     CalendarViewMode.entries.forEach { mode ->
@@ -916,13 +1095,15 @@ private fun SunriseAdaptiveWorkspace(
                                 Text(
                                     text = mode.label,
                                     fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     fontWeight = if (state.viewMode == mode) FontWeight.Bold else FontWeight.Normal
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = SunriseCoral,
                                 selectedTextColor = SunriseCoral,
-                                indicatorColor = Color(0xFFFFEFEA)
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         )
                     }
@@ -949,11 +1130,14 @@ private fun SunriseAdaptiveWorkspace(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .testTag("foldable_dual_pane_workspace")
             ) {
-                // Left Navigation Rail for Foldables, Tablets & Googlebook
+                // Left Navigation Rail for Foldables, Tablets & Googlebook (>= 88.dp width, concise 1-word labels)
                 NavigationRail(
-                    containerColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    windowInsets = WindowInsets.navigationBars,
+                    modifier = Modifier.widthIn(min = 88.dp),
                     header = {
                         FloatingActionButton(
                             onClick = { viewModel.openCreateEvent(state.selectedDate) },
@@ -1034,12 +1218,12 @@ private fun SunriseAdaptiveWorkspace(
                     )
                 }
 
-                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock (with Auto-Resolved Google Maps Mini Map)
-                if (adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
+                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock (shown on >= 1360dp or Force Desktop)
+                if (showThreePaneDesktop) {
                     val connectedThreadsHandle = state.socialAuthSessions
-                        .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+                        .firstOrNull { (it.provider == SsoProvider.THREADS || it.provider == SsoProvider.INSTAGRAM) && it.isConnected }
                         ?.accountHandle.orEmpty()
-                    VerticalDivider(color = SunriseDivider, thickness = 1.dp)
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                     SunriseInlineEventInspector(
                         selectedDate = state.selectedDate,
                         inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
@@ -1075,7 +1259,7 @@ private fun SunriseAdaptiveWorkspace(
         .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
         ?.accountHandle.orEmpty()
 
-    if (adaptiveLayoutMode != AdaptiveLayoutMode.TABLET_GOOGLEBOOK) {
+    if (!showThreePaneDesktop) {
         state.inspectingEvent?.let { inspecting ->
             EventDetailDialog(
                 event = inspecting,
@@ -1249,7 +1433,7 @@ private fun SunriseDualPaneLeftSidebar(
     val scrollState = rememberScrollState()
     Column(
         modifier = modifier
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(scrollState)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1267,7 +1451,7 @@ private fun SunriseDualPaneLeftSidebar(
         // Sunrise 3-Part Weather Card
         Card(
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF5F0)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -1300,7 +1484,7 @@ private fun SunriseDualPaneLeftSidebar(
         // Connected Social Accounts Sidebar Card
         Card(
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFFAF8F5)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1399,7 +1583,7 @@ private fun SunriseInlineEventInspector(
     val scrollState = rememberScrollState()
     Column(
         modifier = modifier
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(scrollState)
             .padding(16.dp)
             .testTag("sunrise_side_pane_inspector"),
@@ -1609,9 +1793,11 @@ private fun SunriseInlineEventInspector(
 private fun PlatformIntegrationFilterStrip(
     accounts: List<PlatformAccount>,
     connectedThreadsHandle: String = "",
+    connectedInstagramHandle: String = "",
     connectedFacebookHandle: String = "",
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onOpenThreadsSso: () -> Unit = {},
+    onOpenInstagramSso: () -> Unit = {},
     onOpenFacebookEvents: () -> Unit = {},
     onOpenHub: () -> Unit,
     onOpenSocialSignIn: () -> Unit
@@ -1620,7 +1806,7 @@ private fun PlatformIntegrationFilterStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFFFAF8F5))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .horizontalScroll(scrollState)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1679,6 +1865,25 @@ private fun PlatformIntegrationFilterStrip(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF7C4DFF)
+            )
+        }
+
+        // Direct Instagram API Login pill right in the calendar toolbar
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFFE1306C).copy(alpha = 0.12f))
+                .border(1.dp, Color(0xFFE1306C).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenInstagramSso)
+                .padding(horizontal = 9.dp, vertical = 4.dp)
+                .testTag("filter_strip_instagram_sso_button"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (connectedInstagramHandle.isNotBlank()) "IG · $connectedInstagramHandle ✓" else "Instagram API",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFE1306C)
             )
         }
 
@@ -1759,7 +1964,7 @@ private fun SunriseMiniMonthScrubber(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -1859,21 +2064,28 @@ fun WeatherLocationAndForecastDialog(
     weather: DailyWeather,
     activeLocationName: String,
     activeTimeZoneId: String,
+    isDetectingLocation: Boolean = false,
+    onAutoDetectCurrentLocation: () -> Unit = {},
+    onSearchCity: (String) -> Unit = {},
     onSelectPreset: (WeatherLocationPreset) -> Unit,
     onRefreshLiveWeather: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var citySearchQuery by remember { mutableStateOf("") }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 560.dp)
                 .testTag("weather_location_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1882,7 +2094,7 @@ fun WeatherLocationAndForecastDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
                             imageVector = Icons.Default.LocationOn,
                             contentDescription = null,
@@ -1891,25 +2103,72 @@ fun WeatherLocationAndForecastDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Current Weather Location & Live API",
+                                text = "Live Weather & Auto-Location",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SunriseTextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${weather.locationName} (${weather.latitude}, ${weather.longitude}) · TZ: $activeTimeZoneId",
+                                text = "${weather.locationName} (${"%.2f, %.2f".format(Locale.US, weather.latitude, weather.longitude)}) · $activeTimeZoneId",
                                 fontSize = 11.sp,
-                                color = SunriseTextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+
+                // One-Click Automatic Current Location Update CTA
+                Button(
+                    onClick = onAutoDetectCurrentLocation,
+                    colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_auto_detect_location_button")
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isDetectingLocation) "Detecting Current Location…" else "Use My Current Location (One-Click)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Worldwide City Search Bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = citySearchQuery,
+                        onValueChange = { citySearchQuery = it },
+                        label = { Text("Search any city worldwide (e.g. Austin, Paris, Seoul)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dialog_search_city_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (citySearchQuery.isNotBlank()) {
+                                onSearchCity(citySearchQuery)
+                                citySearchQuery = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.testTag("dialog_search_city_button")
+                    ) {
+                        Text("Set", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
                 Surface(
-                    color = Color(0xFFFFF5EB),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1921,29 +2180,29 @@ fun WeatherLocationAndForecastDialog(
                             text = "${weather.icon} ${weather.locationName} · ${weather.summary}",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = SunriseTextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("🌅 Morn ${weather.morningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("🌅 Morn ${weather.morningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         }
                         Text(
                             text = "Source: ${weather.apiSourceLabel} · Humidity ${weather.humidityPercent}% · Wind ${weather.windMph} mph",
                             fontSize = 11.sp,
-                            color = SunriseTextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
                 Text(
-                    text = "Switch Weather Location (OpenWeather / Free Weather API)",
+                    text = "Quick City Shortcuts",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SunriseTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 FlowRow(
@@ -1995,11 +2254,14 @@ private fun SunriseNavigationDrawerSheet(
     onSyncAllNow: () -> Unit,
     onAddAccount: () -> Unit,
     onOpenThreadsSso: () -> Unit = {},
+    onOpenInstagramSso: () -> Unit = {},
     onOpenFacebookEvents: () -> Unit = {},
+    onOpenNewWindow: () -> Unit = {},
+    onPrintSchedulePdf: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     ModalDrawerSheet(
-        drawerContainerColor = Color.White,
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .width(305.dp)
             .testTag("sunrise_navigation_drawer")
@@ -2209,19 +2471,20 @@ private fun SunriseNavigationDrawerSheet(
 
             // Social SSO & FB Events Quick-Access Section
             val threadsSession = state.socialAuthSessions.firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
+            val instagramSession = state.socialAuthSessions.firstOrNull { it.provider == SsoProvider.INSTAGRAM && it.isConnected }
             val fbSession = state.socialAuthSessions.firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
             Text(
-                text = "SOCIAL SSO & FB EVENTS",
+                text = "SOCIAL API SYNC & FB EVENTS",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = SunriseTextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 letterSpacing = 0.8.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
             )
             NavigationDrawerItem(
                 label = {
                     Text(
-                        text = if (threadsSession != null) "Threads SSO · ${threadsSession.accountHandle}" else "Sign in with Threads SSO",
+                        text = if (threadsSession != null) "Threads · ${threadsSession.accountHandle}" else "Sign in with Threads API",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF7C4DFF)
@@ -2232,8 +2495,25 @@ private fun SunriseNavigationDrawerSheet(
                 onClick = onOpenThreadsSso,
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("drawer_threads_sso_button")
+            )
+            NavigationDrawerItem(
+                label = {
+                    Text(
+                        text = if (instagramSession != null) "Instagram · ${instagramSession.accountHandle}" else "Sign in with Instagram API",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFE1306C)
+                    )
+                },
+                icon = { Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, tint = Color(0xFFE1306C)) },
+                selected = false,
+                onClick = onOpenInstagramSso,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .testTag("drawer_instagram_api_button")
             )
             NavigationDrawerItem(
                 label = {
@@ -2249,13 +2529,13 @@ private fun SunriseNavigationDrawerSheet(
                 onClick = onOpenFacebookEvents,
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("drawer_fb_events_button")
             )
 
-            HorizontalDivider(color = SunriseDivider, modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 8.dp))
 
-            // Footer Actions: Refresh, Add Account, Settings
+            // Footer Actions: Refresh, New Window, Print PDF, Add Account, Settings
             NavigationDrawerItem(
                 label = { Text("Refresh & Sync", fontSize = 13.sp) },
                 icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
@@ -2263,7 +2543,27 @@ private fun SunriseNavigationDrawerSheet(
                 onClick = onSyncAllNow,
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
-                    .height(44.dp)
+                    .height(48.dp)
+            )
+            NavigationDrawerItem(
+                label = { Text("Open New Window", fontSize = 13.sp) },
+                icon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                selected = false,
+                onClick = onOpenNewWindow,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .testTag("drawer_new_window_button")
+            )
+            NavigationDrawerItem(
+                label = { Text("Print Schedule (PDF)", fontSize = 13.sp) },
+                icon = { Icon(Icons.Default.Print, contentDescription = null) },
+                selected = false,
+                onClick = onPrintSchedulePdf,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .testTag("drawer_print_schedule_button")
             )
             NavigationDrawerItem(
                 label = { Text("Add Account", fontSize = 13.sp) },
@@ -2272,16 +2572,16 @@ private fun SunriseNavigationDrawerSheet(
                 onClick = onAddAccount,
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
-                    .height(44.dp)
+                    .height(48.dp)
             )
             NavigationDrawerItem(
-                label = { Text("Settings", fontSize = 13.sp) },
+                label = { Text("Settings & Dark Mode", fontSize = 13.sp) },
                 icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                 selected = false,
                 onClick = onOpenSettings,
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("drawer_open_settings_button")
             )
         }

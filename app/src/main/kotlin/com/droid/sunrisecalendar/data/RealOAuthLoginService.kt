@@ -114,6 +114,7 @@ object RealOAuthLoginService {
             "instagram_basic"
         )
         SsoProvider.THREADS -> listOf("threads_basic", "threads_content_publish", "instagram_business_basic")
+        SsoProvider.INSTAGRAM -> listOf("instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights")
     }
 
     fun authorizationEndpoint(provider: SsoProvider): String = when (provider) {
@@ -121,6 +122,7 @@ object RealOAuthLoginService {
         SsoProvider.MICROSOFT -> "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
         SsoProvider.FACEBOOK -> "https://www.facebook.com/v19.0/dialog/oauth"
         SsoProvider.THREADS -> "https://threads.net/oauth/authorize"
+        SsoProvider.INSTAGRAM -> "https://www.instagram.com/oauth/authorize"
     }
 
     fun tokenEndpoint(provider: SsoProvider): String = when (provider) {
@@ -128,6 +130,7 @@ object RealOAuthLoginService {
         SsoProvider.MICROSOFT -> "https://login.microsoftonline.com/common/oauth2/v2.0/token"
         SsoProvider.FACEBOOK -> "https://graph.facebook.com/v19.0/oauth/access_token"
         SsoProvider.THREADS -> "https://graph.threads.net/oauth/access_token"
+        SsoProvider.INSTAGRAM -> "https://api.instagram.com/oauth/access_token"
     }
 
     fun profileEndpoint(provider: SsoProvider): String = when (provider) {
@@ -135,6 +138,7 @@ object RealOAuthLoginService {
         SsoProvider.MICROSOFT -> "https://graph.microsoft.com/v1.0/me"
         SsoProvider.FACEBOOK -> "https://graph.facebook.com/me?fields=id,name,email"
         SsoProvider.THREADS -> "https://graph.threads.net/v1.0/me?fields=id,username,name"
+        SsoProvider.INSTAGRAM -> "https://graph.instagram.com/v21.0/me?fields=id,username,name,account_type"
     }
 
     fun generateCodeVerifier(): String {
@@ -178,7 +182,7 @@ object RealOAuthLoginService {
                 usesRealOAuth = false
             )
         }
-        val scopeSeparator = if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.THREADS) "," else " "
+        val scopeSeparator = if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) "," else " "
         val params = linkedMapOf(
             "client_id" to registration.clientId,
             "redirect_uri" to registration.redirectUri,
@@ -252,6 +256,12 @@ object RealOAuthLoginService {
                     "&client_secret=${enc(registration.clientSecret)}" +
                     "&fb_exchange_token=${enc(shortLivedAccessToken)}"
             }
+            SsoProvider.INSTAGRAM -> {
+                "https://graph.instagram.com/access_token" +
+                    "?grant_type=ig_exchange_token" +
+                    "&client_secret=${enc(registration.clientSecret)}" +
+                    "&access_token=${enc(shortLivedAccessToken)}"
+            }
             else -> ""
         }
     }
@@ -262,6 +272,14 @@ object RealOAuthLoginService {
     fun buildThreadsTokenRefreshUrl(longLivedAccessToken: String): String =
         "https://graph.threads.net/refresh_access_token" +
             "?grant_type=th_refresh_token" +
+            "&access_token=${enc(longLivedAccessToken)}"
+
+    /**
+     * Builds the URL to refresh a 60-day long-lived Instagram API token (`ig_refresh_token`).
+     */
+    fun buildInstagramTokenRefreshUrl(longLivedAccessToken: String): String =
+        "https://graph.instagram.com/refresh_access_token" +
+            "?grant_type=ig_refresh_token" +
             "&access_token=${enc(longLivedAccessToken)}"
 
     /**
@@ -409,7 +427,12 @@ object RealOAuthLoginService {
                 obj.optString("displayName")
             )
             SsoProvider.FACEBOOK -> OAuthAccountProfile(obj.optString("id"), obj.optString("email"), obj.optString("name"))
-            SsoProvider.THREADS -> OAuthAccountProfile(obj.optString("id"), "", "@" + obj.optString("username"))
+            SsoProvider.THREADS -> OAuthAccountProfile(obj.optString("id"), "", "@" + obj.optString("username").removePrefix("@"))
+            SsoProvider.INSTAGRAM -> OAuthAccountProfile(
+                obj.optString("id"),
+                obj.optString("name"),
+                "@" + obj.optString("username").removePrefix("@")
+            )
         }
     }.getOrElse { OAuthAccountProfile("", "", "") }
 
@@ -1433,6 +1456,128 @@ object LiveCloudCalendarFetcher {
         return events.distinctBy { it.id }
     }
 
+    /**
+     * Fetches the authenticated user's Instagram media via Instagram Graph API (`GET /v21.0/me/media`)
+     * and converts event/concert/live/meetup/pop-up captions (including natural-language dates & Google Maps links)
+     * into Sunrise calendar events.
+     */
+    fun fetchInstagramMediaEvents(accessToken: String, anchorDate: LocalDate): List<CalendarEvent> = runCatching {
+        if (accessToken.isBlank()) return emptyList()
+        val fields = URLEncoder.encode("id,caption,timestamp,permalink,username,media_type", "UTF-8")
+        val body = HttpJson.request(
+            url = "https://graph.instagram.com/v21.0/me/media?fields=$fields&limit=25",
+            bearerToken = accessToken
+        ).body
+        parseInstagramMediaAsEvents(body, anchorDate)
+    }.getOrDefault(emptyList())
+
+    fun parseInstagramMediaAsEvents(json: String, anchorDate: LocalDate): List<CalendarEvent> {
+        val events = mutableListOf<CalendarEvent>()
+        val keywords = listOf(
+            "event", "live", "meetup", "ama", "workshop", "concert", "show", "pop-up", "popup",
+            "launch", "rsvp", "tickets", "join us", "save the date", "maps.google",
+            "maps.app.goo.gl", "google.com/maps", "#event", "#live", "#meetup"
+        )
+
+        fun extractMentionedDate(text: String, fallback: LocalDate): LocalDate {
+            val iso = Regex("""\b(20\d{2}-\d{2}-\d{2})\b""").find(text)?.groupValues?.getOrNull(1)
+            if (iso != null) {
+                runCatching { LocalDate.parse(iso) }.getOrNull()?.let { return it }
+            }
+            val months = mapOf(
+                "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
+                "jul" to 7, "aug" to 8, "sep" to 9, "oct" to 10, "nov" to 11, "dec" to 12
+            )
+            val lower = text.lowercase()
+            for ((abbr, monthNum) in months) {
+                val m = Regex("""\b$abbr[a-z]*\.?\s+(\d{1,2})\b""").find(lower)
+                if (m != null) {
+                    val day = m.groupValues[1].toIntOrNull() ?: continue
+                    val candidate = runCatching { LocalDate.of(fallback.year, monthNum, day) }.getOrNull() ?: continue
+                    return if (candidate.isBefore(fallback.minusDays(30))) candidate.plusYears(1) else candidate
+                }
+            }
+            return fallback
+        }
+
+        fun extractMentionedTime(text: String, fallback: LocalTime): LocalTime {
+            val m12 = Regex("""\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b""", RegexOption.IGNORE_CASE).find(text)
+            if (m12 != null) {
+                var hr = m12.groupValues[1].toIntOrNull() ?: return fallback
+                val min = m12.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                val ampm = m12.groupValues[3].lowercase()
+                if (ampm == "pm" && hr in 1..11) hr += 12
+                if (ampm == "am" && hr == 12) hr = 0
+                if (hr in 0..23) return LocalTime.of(hr, min)
+            }
+            return fallback
+        }
+
+        fun buildFromFields(id: String, caption: String, timestamp: String, permalink: String, username: String): CalendarEvent? {
+            val cleanCaption = caption.trim()
+            if (cleanCaption.isBlank()) return null
+            val lower = cleanCaption.lowercase()
+            if (keywords.none { it in lower }) return null
+
+            val parsedTs = parseFacebookTimestamp(timestamp)
+            val fallbackDate = parsedTs?.first?.toLocalDate() ?: anchorDate
+            val date = extractMentionedDate(cleanCaption, fallbackDate)
+            val fallbackTime = parsedTs?.first?.toLocalTime()?.withSecond(0)?.withNano(0) ?: LocalTime.of(19, 0)
+            val startTime = extractMentionedTime(cleanCaption, fallbackTime)
+            val endTime = startTime.plusHours(2).let { if (it.isBefore(startTime)) LocalTime.of(23, 59) else it }
+            val firstLine = cleanCaption.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val title = firstLine.take(72).ifBlank { "Instagram Live Event" }
+            val mapsUrl = Regex("""https?://(?:www\.|m\.)?(?:google\.[a-z.]+/maps[^\s<>")']*|maps\.google\.[a-z.]+/[^\s<>")']*|maps\.app\.goo\.gl/[^\s<>")']*|goo\.gl/maps/[^\s<>")']*)""", RegexOption.IGNORE_CASE)
+                .find(cleanCaption)?.value.orEmpty()
+            val handle = username.trim().let { if (it.isBlank()) "@instagram" else if (it.startsWith("@")) it else "@$it" }
+
+            return CalendarEvent(
+                id = "ig-live-${id.ifBlank { title.hashCode().toString() }}",
+                title = title,
+                description = cleanCaption,
+                date = date,
+                startTime = startTime,
+                endTime = endTime,
+                location = mapsUrl.ifBlank { "Instagram ($handle)" },
+                platform = IntegrationPlatform.THREADS,
+                color = EventColor.ROSE_BERRY,
+                rsvpStatus = RsvpStatus.GOING,
+                socialHandle = handle,
+                meetingUrl = permalink.ifBlank { "https://www.instagram.com/${handle.removePrefix("@")}/" },
+                tags = listOf("#instagram", "#social-event")
+            )
+        }
+
+        val items = runCatching { JSONObject(json).optJSONArray("data") }.getOrNull()
+        if (items != null && items.length() > 0) {
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                buildFromFields(
+                    id = obj.optString("id"),
+                    caption = obj.optString("caption"),
+                    timestamp = obj.optString("timestamp"),
+                    permalink = obj.optString("permalink"),
+                    username = obj.optString("username")
+                )?.let { events.add(it) }
+            }
+            return events.distinctBy { it.id }
+        }
+
+        // Pure-JVM fallback for unit tests
+        val slice = extractJsonArraySlice(json, "data")
+        if (slice.isBlank()) return emptyList()
+        extractTopLevelJsonObjects(slice).forEach { objStr ->
+            buildFromFields(
+                id = extractJsonStringField(objStr, "id"),
+                caption = extractJsonStringField(objStr, "caption"),
+                timestamp = extractJsonStringField(objStr, "timestamp"),
+                permalink = extractJsonStringField(objStr, "permalink"),
+                username = extractJsonStringField(objStr, "username")
+            )?.let { events.add(it) }
+        }
+        return events.distinctBy { it.id }
+    }
+
     private fun mapFacebookRsvpStatus(raw: String): RsvpStatus = when (raw.lowercase()) {
         "attending" -> RsvpStatus.GOING
         "interested" -> RsvpStatus.INTERESTED
@@ -2370,6 +2515,97 @@ object ThreadsWebSessionExtractor {
         }
         val events = LiveCloudCalendarFetcher.parseThreadsPostsAsEvents(unwrapped, anchorDate)
         return ExtractedThreadsSessionPayload(
+            username = parsedUsername,
+            extractedEvents = events
+        )
+    }
+}
+
+data class ExtractedInstagramSessionPayload(
+    val username: String,
+    val extractedEvents: List<CalendarEvent>
+)
+
+/**
+ * In-App Instagram Login & Event Caption Extractor for `instagram.com` embedded WebView login.
+ * Extracts the authenticated `@username` and any visible event/live/meetup captions (including Google Maps links).
+ */
+object InstagramWebSessionExtractor {
+    const val INSTAGRAM_LOGIN_URL = "https://www.instagram.com/accounts/login/"
+    const val INSTAGRAM_HOME_URL = "https://www.instagram.com/"
+
+    val DOM_EXTRACTION_JAVASCRIPT = """
+        (function() {
+            var username = '';
+            var pathMatch = (window.location.pathname || '').match(/^\/([A-Za-z0-9._]+)\/?$/);
+            var reserved = {accounts:1, explore:1, reels:1, direct:1, stories:1, p:1};
+            if (pathMatch && !reserved[pathMatch[1].toLowerCase()]) { username = '@' + pathMatch[1]; }
+            if (!username) {
+                var navLink = document.querySelector('a[href^="/"][role="link"] img[alt*="profile picture"]');
+                if (navLink && navLink.parentElement) {
+                    var hm = (navLink.closest('a').getAttribute('href') || '').match(/^\/([A-Za-z0-9._]+)\/?$/);
+                    if (hm && !reserved[hm[1].toLowerCase()]) username = '@' + hm[1];
+                }
+            }
+            var posts = [];
+            var seen = {};
+            var articles = document.querySelectorAll('article, main section');
+            for (var i = 0; i < articles.length && posts.length < 20; i++) {
+                var el = articles[i];
+                var text = (el.innerText || '').trim();
+                if (!text || text.length < 12) continue;
+                var lower = text.toLowerCase();
+                if (lower.indexOf('event') === -1 && lower.indexOf('live') === -1 &&
+                    lower.indexOf('meetup') === -1 && lower.indexOf('concert') === -1 &&
+                    lower.indexOf('rsvp') === -1 && lower.indexOf('pop-up') === -1 &&
+                    lower.indexOf('maps.google') === -1 && lower.indexOf('maps.app.goo.gl') === -1 &&
+                    lower.indexOf('google.com/maps') === -1) continue;
+                var linkEl = el.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+                var href = linkEl ? (linkEl.href || '') : window.location.href;
+                var key = href + '|' + text.slice(0, 40);
+                if (seen[key]) continue;
+                seen[key] = true;
+                var timeEl = el.querySelector('time');
+                posts.push({
+                    id: 'ig-web-' + (i + 1),
+                    caption: text.slice(0, 320),
+                    timestamp: timeEl ? (timeEl.getAttribute('datetime') || '') : '',
+                    permalink: href,
+                    username: username || '@instagram'
+                });
+            }
+            return JSON.stringify({
+                username: username || '@instagram_user',
+                data: posts
+            });
+        })();
+    """.trimIndent()
+
+    fun parseExtractedWebPayload(
+        rawBridgeJson: String,
+        anchorDate: LocalDate
+    ): ExtractedInstagramSessionPayload {
+        val unwrapped = rawBridgeJson.trim().let { raw ->
+            if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length >= 2) {
+                raw.substring(1, raw.length - 1)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\n", "\n")
+            } else raw
+        }
+        val root = runCatching { JSONObject(unwrapped) }.getOrNull()
+        val parsedUsername = root?.optString("username")?.trim().orEmpty().ifBlank {
+            Regex(""""username"\s*:\s*"([^"]*)"""").find(unwrapped)?.groupValues?.getOrNull(1).orEmpty()
+        }.let { raw ->
+            val clean = raw.trim()
+            when {
+                clean.isBlank() -> "@instagram_user"
+                clean.startsWith("@") -> clean
+                else -> "@$clean"
+            }
+        }
+        val events = LiveCloudCalendarFetcher.parseInstagramMediaAsEvents(unwrapped, anchorDate)
+        return ExtractedInstagramSessionPayload(
             username = parsedUsername,
             extractedEvents = events
         )

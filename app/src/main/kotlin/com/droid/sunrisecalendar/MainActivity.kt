@@ -1,12 +1,30 @@
 package com.droid.sunrisecalendar
 
 import android.Manifest
+import android.app.assist.AssistContent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +34,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
+import com.droid.sunrisecalendar.data.InstagramWebSessionExtractor
+import com.droid.sunrisecalendar.data.LiveWeatherService
 import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
@@ -26,11 +46,13 @@ import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
 import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
+import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
 import com.droid.sunrisecalendar.widget.SunriseWidgetProvider
+import java.io.FileOutputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     private var activeRepository: CalendarRepository? = null
     private var activeViewModel: CalendarViewModel? = null
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +124,21 @@ class MainActivity : ComponentActivity() {
                     onExtractThreadsWebPayload = { rawBridgeJson ->
                         syncThreadsFromInAppWebView(repository, calendarViewModel, rawBridgeJson)
                     },
+                    onExtractInstagramWebPayload = { rawBridgeJson ->
+                        syncInstagramFromInAppWebView(repository, calendarViewModel, rawBridgeJson)
+                    },
+                    onAutoDetectWeatherLocation = {
+                        autoDetectCurrentWeatherLocation(calendarViewModel)
+                    },
+                    onSearchWeatherCity = { query ->
+                        searchAndSetWeatherCity(calendarViewModel, query)
+                    },
+                    onOpenNewWindow = {
+                        openAdjacentWindow()
+                    },
+                    onPrintSchedulePdf = {
+                        printCurrentSchedulePdf()
+                    },
                     onStartMicrosoftDeviceCodeFlow = { clientIdOverride ->
                         startMicrosoftDeviceCodeLogin(repository, calendarViewModel, clientIdOverride)
                     },
@@ -115,7 +153,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        handleOAuthRedirectIntent(intent)
+        registerConnectivityMonitor()
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
         startStartingEventToastWatcher(repository)
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -135,7 +176,241 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        connectivityCallback?.let { cb ->
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        connectivityCallback = null
+        super.onDestroy()
+    }
+
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int
+    ) {
+        val navGroup = KeyboardShortcutGroup(
+            "Sunrise Remix · Desktop & Calendar Shortcuts",
+            listOf(
+                KeyboardShortcutInfo("New Event", KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Jump to Today", KeyEvent.KEYCODE_T, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Search Calendar", KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Toggle Dark Mode", KeyEvent.KEYCODE_D, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Open Settings", KeyEvent.KEYCODE_COMMA, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Open Second Window", KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON),
+                KeyboardShortcutInfo("Print Schedule (PDF)", KeyEvent.KEYCODE_P, KeyEvent.META_CTRL_ON),
+                KeyboardShortcutInfo("Agenda View", KeyEvent.KEYCODE_1, KeyEvent.META_ALT_ON),
+                KeyboardShortcutInfo("Day View", KeyEvent.KEYCODE_2, KeyEvent.META_ALT_ON),
+                KeyboardShortcutInfo("Week View", KeyEvent.KEYCODE_3, KeyEvent.META_ALT_ON),
+                KeyboardShortcutInfo("Month View", KeyEvent.KEYCODE_4, KeyEvent.META_ALT_ON)
+            )
+        )
+        data?.add(navGroup)
+    }
+
+    override fun onProvideAssistContent(outContent: AssistContent) {
+        super.onProvideAssistContent(outContent)
+        val state = activeViewModel?.uiState?.value ?: return
+        outContent.webUri = Uri.parse("https://calendar.google.com/calendar/r/day/${state.selectedDate.year}/${state.selectedDate.monthValue}/${state.selectedDate.dayOfMonth}")
+    }
+
+    private fun registerConnectivityMonitor() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val activeNet = cm.activeNetwork
+            val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+            val initiallyOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            activeViewModel?.setOfflineStatus(!initiallyOnline)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread { activeViewModel?.setOfflineStatus(false) }
+                }
+                override fun onLost(network: Network) {
+                    runOnUiThread { activeViewModel?.setOfflineStatus(true) }
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            connectivityCallback = callback
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val dataUri = intent.data
+        if (dataUri != null && (intent.type == "text/calendar" || dataUri.toString().endsWith(".ics", ignoreCase = true))) {
+            lifecycleScope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.openInputStream(dataUri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                }
+                if (content.contains("BEGIN:VCALENDAR")) {
+                    activeViewModel?.importIcsContent(content, dataUri.lastPathSegment ?: "calendar.ics")
+                    SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                        applicationContext,
+                        "Imported .ics calendar file into Sunrise Remix"
+                    )
+                }
+            }
+            return
+        }
         handleOAuthRedirectIntent(intent)
+    }
+
+    private fun openAdjacentWindow() {
+        runCatching {
+            val windowIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(
+                    Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                )
+            }
+            startActivity(windowIntent)
+        }
+    }
+
+    /** Prints the active schedule via Android's PrintManager using this Activity Context (Tier 1 Printing Support). */
+    private fun printCurrentSchedulePdf() {
+        val state = activeViewModel?.uiState?.value ?: return
+        runCatching {
+            val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+            val jobName = "Sunrise Remix Schedule - ${state.selectedDate}"
+            val eventsToPrint = state.visibleEvents.take(40)
+            val adapter = object : PrintDocumentAdapter() {
+                override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes?,
+                    cancellationSignal: CancellationSignal?,
+                    callback: LayoutResultCallback,
+                    extras: Bundle?
+                ) {
+                    if (cancellationSignal?.isCanceled == true) {
+                        callback.onLayoutCancelled()
+                        return
+                    }
+                    val info = PrintDocumentInfo.Builder("sunrise_schedule_${state.selectedDate}.pdf")
+                        .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                        .setPageCount(1)
+                        .build()
+                    callback.onLayoutFinished(info, true)
+                }
+
+                override fun onWrite(
+                    pages: Array<out PageRange>?,
+                    destination: ParcelFileDescriptor,
+                    cancellationSignal: CancellationSignal?,
+                    callback: WriteResultCallback
+                ) {
+                    val doc = PdfDocument()
+                    try {
+                        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+                        val page = doc.startPage(pageInfo)
+                        val canvas = page.canvas
+                        val titlePaint = Paint().apply {
+                            color = AndroidColor.BLACK
+                            textSize = 18f
+                            isFakeBoldText = true
+                        }
+                        val subPaint = Paint().apply {
+                            color = AndroidColor.DKGRAY
+                            textSize = 11f
+                        }
+                        val bodyPaint = Paint().apply {
+                            color = AndroidColor.BLACK
+                            textSize = 11f
+                        }
+                        canvas.drawText("Sunrise Remix · Schedule (${state.selectedDate})", 40f, 52f, titlePaint)
+                        canvas.drawText("Weather: ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}", 40f, 72f, subPaint)
+                        var y = 104f
+                        if (eventsToPrint.isEmpty()) {
+                            canvas.drawText("No scheduled events in current range.", 40f, y, bodyPaint)
+                        } else {
+                            eventsToPrint.forEach { ev ->
+                                if (y > 800f) return@forEach
+                                val range = CalendarDateUtils.formatTimeRange(ev.startTime, ev.endTime, ev.isAllDay)
+                                canvas.drawText("${ev.date}  $range  ·  ${ev.title} (${ev.platform.badgeLabel})", 40f, y, bodyPaint)
+                                y += 18f
+                            }
+                        }
+                        doc.finishPage(page)
+                        FileOutputStream(destination.fileDescriptor).use { out -> doc.writeTo(out) }
+                        callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (e: Exception) {
+                        callback.onWriteFailed(e.message)
+                    } finally {
+                        doc.close()
+                    }
+                }
+            }
+            printManager.print(jobName, adapter, null)
+        }
+    }
+
+    private fun autoDetectCurrentWeatherLocation(viewModel: CalendarViewModel) {
+        lifecycleScope.launch {
+            viewModel.setDetectingWeatherLocation(true)
+            val detected = withContext(Dispatchers.IO) {
+                LiveWeatherService.detectCurrentLocation(applicationContext, allowNetwork = true)
+            }
+            if (detected != null) {
+                val updatedWeather = withContext(Dispatchers.IO) {
+                    LiveWeatherService.fetchLiveWeather(
+                        date = viewModel.uiState.value.selectedDate,
+                        locationName = detected.locationName,
+                        latitude = detected.latitude,
+                        longitude = detected.longitude,
+                        useCelsius = viewModel.uiState.value.appCustomization.useCelsius,
+                        openWeatherApiKey = viewModel.uiState.value.appCustomization.openWeatherApiKey,
+                        allowNetwork = true
+                    )
+                }
+                viewModel.applyDetectedWeatherLocation(detected, allowNetwork = false)
+                // Also apply live network forecast immediately if fetched
+                viewModel.refreshFromRepository("Weather updated to ${updatedWeather.locationName} (${updatedWeather.summary})")
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                    applicationContext,
+                    "Live weather updated to ${detected.locationName}"
+                )
+            } else {
+                viewModel.setDetectingWeatherLocation(false)
+                val msg = "Unable to auto-detect location right now — search any city or grant location permission"
+                viewModel.reportStatus(msg)
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            }
+        }
+    }
+
+    private fun searchAndSetWeatherCity(viewModel: CalendarViewModel, query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        lifecycleScope.launch {
+            viewModel.setDetectingWeatherLocation(true)
+            val found = withContext(Dispatchers.IO) {
+                LiveWeatherService.searchCityLocation(clean, allowNetwork = true)
+            }
+            if (found != null) {
+                viewModel.applyDetectedWeatherLocation(found, allowNetwork = true)
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                    applicationContext,
+                    "Weather set to ${found.locationName}"
+                )
+            } else {
+                viewModel.setDetectingWeatherLocation(false)
+                viewModel.updateCustomWeatherLocation(
+                    locationName = clean,
+                    latitude = viewModel.uiState.value.appCustomization.weatherLatitude,
+                    longitude = viewModel.uiState.value.appCustomization.weatherLongitude,
+                    allowNetwork = true
+                )
+            }
+        }
     }
 
     private fun startStartingEventToastWatcher(repository: CalendarRepository) {
@@ -162,10 +437,12 @@ class MainActivity : ComponentActivity() {
             SsoProvider.MICROSOFT -> getString(R.string.microsoft_oauth_client_id)
             SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_id)
             SsoProvider.THREADS -> getString(R.string.threads_oauth_client_id)
+            SsoProvider.INSTAGRAM -> getString(R.string.instagram_oauth_client_id)
         }.trim()
         val clientId = customClientId.ifBlank { xmlClientId }
         val clientSecret = when (provider) {
             SsoProvider.THREADS -> getString(R.string.threads_oauth_client_secret).trim()
+            SsoProvider.INSTAGRAM -> getString(R.string.instagram_oauth_client_secret).trim()
             SsoProvider.FACEBOOK -> getString(R.string.facebook_oauth_client_secret).trim()
             else -> ""
         }
@@ -277,10 +554,36 @@ class MainActivity : ComponentActivity() {
             request.usesRealOAuth -> request.authorizationUrl
             provider == SsoProvider.FACEBOOK -> FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL
             provider == SsoProvider.THREADS -> ThreadsWebSessionExtractor.THREADS_LOGIN_URL
+            provider == SsoProvider.INSTAGRAM -> InstagramWebSessionExtractor.INSTAGRAM_LOGIN_URL
             provider == SsoProvider.MICROSOFT -> "https://outlook.live.com/calendar/"
             else -> request.authorizationUrl
         }
         viewModel.openInAppWebViewAuth(provider, targetUrl)
+    }
+
+    private fun syncInstagramFromInAppWebView(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        rawBridgeJson: String
+    ) {
+        lifecycleScope.launch {
+            viewModel.setPostgresSyncInProgress(true)
+            val (handle, imported) = withContext(Dispatchers.IO) {
+                val res = repository.syncInstagramFromWebPayload(rawBridgeJson)
+                SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
+                res
+            }
+            viewModel.setPostgresSyncInProgress(false)
+            viewModel.closeInAppWebViewAuth()
+            val msg = if (imported > 0) {
+                "Instagram API connected ($handle) · synced $imported calendar events"
+            } else {
+                "Instagram API connected ($handle) · ready to sync events"
+            }
+            viewModel.refreshFromRepository(msg)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+        }
     }
 
     private fun syncThreadsFromInAppWebView(
@@ -335,7 +638,9 @@ class MainActivity : ComponentActivity() {
 
     private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
         val registration = registrationFor(provider)
-        if (provider == SsoProvider.FACEBOOK || (provider == SsoProvider.THREADS && !registration.isConfigured)) {
+        if (provider == SsoProvider.FACEBOOK ||
+            ((provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) && !registration.isConfigured)
+        ) {
             activeViewModel?.let { vm ->
                 launchInAppProviderLogin(vm, provider, loginHint)
                 return
@@ -364,7 +669,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthRedirectUriString(rawUriString: String) {
         val data = runCatching { Uri.parse(rawUriString) }.getOrNull() ?: return
-        val isAppRedirect = data.scheme == "com.droid.sunrisecalendar" && data.path == "/oauth2redirect"
+        val isAppRedirect = data.scheme == "com.droid.sunrisecalendar" &&
+            (data.path == "/oauth2redirect" || data.host == "oauth2redirect")
         val isFbRedirect = data.scheme?.startsWith("fb") == true && data.host == "authorize"
         if (!isAppRedirect && !isFbRedirect) return
         val pending = loadPendingOAuthRequest() ?: return

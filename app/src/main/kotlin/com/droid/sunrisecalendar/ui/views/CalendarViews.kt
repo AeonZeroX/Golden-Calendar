@@ -71,10 +71,13 @@ import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
 import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
+import com.droid.sunrisecalendar.ui.theme.SunriseCardSurface
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseHeaderSurface
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
+import com.droid.sunrisecalendar.ui.theme.SunriseWarmPaper
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -115,9 +118,9 @@ fun SunriseAgendaView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            if (isToday) Color(0xFFFFEFEA)
-                            else if (isSelected) Color(0xFFF5F1EB)
-                            else Color(0xFFFAF8F5)
+                            if (isToday) SunriseHeaderSurface
+                            else if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
+                            else SunriseWarmPaper
                         )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -159,7 +162,7 @@ fun SunriseAgendaView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color.White)
+                            .background(SunriseCardSurface)
                             .clickable { onCreateEventAtDate(date) }
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +209,7 @@ fun SunriseEventCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .background(SunriseCardSurface)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top
@@ -583,7 +586,7 @@ fun SunriseDayView(
                         modifier = Modifier
                             .weight(1f)
                             .border(width = 0.5.dp, color = SunriseDivider, shape = RoundedCornerShape(4.dp))
-                            .background(Color.White)
+                            .background(SunriseCardSurface)
                             .padding(6.dp)
                     ) {
                         if (hour == currentHour && selectedDate == today) {
@@ -700,7 +703,7 @@ fun SunriseWeekView(
             .testTag("week_view")
     ) {
         // 7-Day Week Header Row
-        Surface(color = Color.White, shadowElevation = 1.dp) {
+        Surface(color = SunriseCardSurface, shadowElevation = 1.dp) {
             Column {
                 Row(
                     modifier = Modifier
@@ -753,7 +756,7 @@ fun SunriseWeekView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFFAF8F5))
+                        .background(SunriseWarmPaper)
                         .padding(start = 48.dp, end = 8.dp, top = 4.dp, bottom = 6.dp)
                 ) {
                     weekDates.forEach { date ->
@@ -834,7 +837,7 @@ fun SunriseWeekView(
                                 .fillMaxHeight()
                                 .border(0.4.dp, SunriseDivider)
                                 .background(
-                                    if (date == selectedDate) Color(0xFFFFFAF7) else Color.White
+                                    if (date == selectedDate) SunriseHeaderSurface.copy(alpha = 0.55f) else SunriseCardSurface
                                 )
                                 .clickable { onCreateEventAtTime(date, LocalTime.of(hour, 0)) }
                                 .padding(2.dp),
@@ -900,7 +903,7 @@ fun SunriseMonthView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(SunriseCardSurface)
                 .padding(vertical = 6.dp)
         ) {
             dayNames.forEach { day ->
@@ -919,7 +922,7 @@ fun SunriseMonthView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(SunriseCardSurface)
         ) {
             monthGridDates.chunked(7).forEach { week ->
                 Row(
@@ -940,9 +943,9 @@ fun SunriseMonthView(
                                 .border(0.4.dp, SunriseDivider)
                                 .background(
                                     when {
-                                        isSelected -> Color(0xFFFFEFEA)
-                                        !inCurrentMonth -> Color(0xFFF6F4F0)
-                                        else -> Color.White
+                                        isSelected -> SunriseHeaderSurface
+                                        !inCurrentMonth -> SunriseWarmPaper
+                                        else -> SunriseCardSurface
                                     }
                                 )
                                 .clickable { onSelectDate(date) }
@@ -1303,7 +1306,7 @@ fun SunriseWidgetPreviewView(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = SunriseCardSurface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1441,7 +1444,7 @@ fun SunriseWidgetPreviewView(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = SunriseCardSurface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),

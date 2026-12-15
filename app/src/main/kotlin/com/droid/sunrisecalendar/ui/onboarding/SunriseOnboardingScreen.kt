@@ -802,9 +802,10 @@ private fun OnboardingWelcomeAndAccountsPage(
                         val connectedAccount = session?.accountHandle.orEmpty()
                         val subtitle = when (provider) {
                             SsoProvider.GOOGLE -> "Google Calendar & Google Tasks"
-                            SsoProvider.MICROSOFT -> "Microsoft 365 Outlook, Teams & To Do"
-                            SsoProvider.FACEBOOK -> "Facebook Events API"
-                            SsoProvider.THREADS -> "Instagram & Threads creator events"
+                            SsoProvider.MICROSOFT -> "Microsoft 365 Outlook, Contacts, Teams & To Do"
+                            SsoProvider.FACEBOOK -> "Facebook Events Calendar & Graph API"
+                            SsoProvider.THREADS -> "Threads API SSO & creator calendar events"
+                            SsoProvider.INSTAGRAM -> "Instagram API login & live event sync"
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -1361,13 +1362,15 @@ fun SsoSignOnDialog(
         SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Calendar v3)"
         SsoProvider.MICROSOFT -> "Microsoft 365 / Outlook (Calendar, Events, Contacts & To Do Tasks)"
         SsoProvider.FACEBOOK -> "In-App Facebook Login & Facebook Events Calendar (plus Graph Events API)"
-        SsoProvider.THREADS -> "Instagram & Threads OAuth (threads.net/oauth/authorize)"
+        SsoProvider.THREADS -> "Threads API SSO (threads.net/oauth/authorize + Graph Threads Events)"
+        SsoProvider.INSTAGRAM -> "Instagram Graph API (instagram.com/oauth/authorize + Calendar Events)"
     }
     val placeholderText = when (provider) {
         SsoProvider.GOOGLE -> "you@gmail.com or you@workspace.com"
         SsoProvider.MICROSOFT -> "you@outlook.com or work@company.com"
         SsoProvider.FACEBOOK -> "your Facebook email or profile"
-        SsoProvider.THREADS -> "@your_handle"
+        SsoProvider.THREADS -> "@your_threads_handle"
+        SsoProvider.INSTAGRAM -> "@your_instagram_handle"
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1498,7 +1501,7 @@ fun SsoSignOnDialog(
                             .testTag("sso_client_id_input_${provider.name}")
                     )
 
-                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT || provider == SsoProvider.THREADS) {
+                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT || provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) {
                         Button(
                             onClick = {
                                 onSaveCustomClientId(provider, clientIdInput)
@@ -1520,6 +1523,7 @@ fun SsoSignOnDialog(
                                 text = when (provider) {
                                     SsoProvider.FACEBOOK -> "Log in to Facebook In-App & Sync FB Events"
                                     SsoProvider.THREADS -> "Sign in with Threads SSO (In-App)"
+                                    SsoProvider.INSTAGRAM -> "Sign in with Instagram API (In-App)"
                                     else -> "Sign in to Outlook In-App (Calendar, Contacts & Tasks)"
                                 },
                                 fontSize = 12.sp,

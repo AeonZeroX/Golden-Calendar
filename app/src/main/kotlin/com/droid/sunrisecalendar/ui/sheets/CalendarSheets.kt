@@ -105,7 +105,7 @@ fun EventDetailDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = com.droid.sunrisecalendar.ui.theme.SunriseCardSurface,
             modifier = Modifier.fillMaxWidth().testTag("event_detail_dialog")
         ) {
             Column(
@@ -550,7 +550,7 @@ fun EventEditorDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = com.droid.sunrisecalendar.ui.theme.SunriseCardSurface,
             modifier = Modifier.fillMaxWidth().testTag("event_editor_dialog")
         ) {
             Column(

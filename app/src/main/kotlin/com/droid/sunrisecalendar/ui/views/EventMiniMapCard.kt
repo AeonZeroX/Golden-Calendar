@@ -281,7 +281,7 @@ fun EventMiniMapCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White)
+                    .background(com.droid.sunrisecalendar.ui.theme.SunriseCardSurface)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween

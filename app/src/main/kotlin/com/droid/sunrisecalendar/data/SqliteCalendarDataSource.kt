@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.AppThemeMode
 import com.droid.sunrisecalendar.model.AuthMethod
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarAclEntry
@@ -558,6 +559,7 @@ class SqliteCalendarDataSource(
     override fun loadAppCustomization(): AppCustomizationConfig {
         val accentRaw = prefs.getString(KEY_APP_ACCENT, AppThemeAccent.SUNRISE_CORAL.name)
         val fontRaw = prefs.getString(KEY_APP_FONT_FAMILY, AppFontFamily.DEFAULT_SANS.name)
+        val themeModeRaw = prefs.getString(KEY_APP_THEME_MODE, AppThemeMode.SYSTEM.name)
         val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
         val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
@@ -574,6 +576,8 @@ class SqliteCalendarDataSource(
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
             fontFamily = runCatching { AppFontFamily.valueOf(fontRaw ?: AppFontFamily.DEFAULT_SANS.name) }
                 .getOrDefault(AppFontFamily.DEFAULT_SANS),
+            themeMode = runCatching { AppThemeMode.valueOf(themeModeRaw ?: AppThemeMode.SYSTEM.name) }
+                .getOrDefault(AppThemeMode.SYSTEM),
             useCelsius = useCelsius,
             startWeekOnMonday = startMonday,
             showWeatherBanner = showBanner,
@@ -592,6 +596,7 @@ class SqliteCalendarDataSource(
         prefs.edit()
             .putString(KEY_APP_ACCENT, config.themeAccent.name)
             .putString(KEY_APP_FONT_FAMILY, config.fontFamily.name)
+            .putString(KEY_APP_THEME_MODE, config.themeMode.name)
             .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
             .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
@@ -1673,6 +1678,7 @@ class SqliteCalendarDataSource(
         private const val KEY_WIDGET_COMPACT_ROWS = "widget_compact_rows"
         private const val KEY_APP_ACCENT = "app_accent"
         private const val KEY_APP_FONT_FAMILY = "app_font_family"
+        private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_APP_USE_CELSIUS = "app_use_celsius"
         private const val KEY_APP_START_MONDAY = "app_start_monday"
         private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"

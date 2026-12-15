@@ -288,9 +288,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.completeOnboarding()
         composeTestRule.waitForIdle()
 
-        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer with Threads SSO & FB Events opens
+        // 5. Main Agenda view rendered + Google Calendar / Outlook Hamburger Drawer with Threads/Instagram API, FB Events & Desktop Tools
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
+        composeTestRule.onNodeWithTag("front_page_auto_locate_weather_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_threads_sso_button").assertExists()
+        composeTestRule.onNodeWithTag("filter_strip_instagram_sso_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_fb_events_button").assertExists()
         composeTestRule.onNodeWithTag("quick_create_FB_EVENT").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").assertExists()
@@ -298,7 +300,10 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_navigation_drawer").assertExists()
         composeTestRule.onNodeWithTag("drawer_threads_sso_button").assertExists()
+        composeTestRule.onNodeWithTag("drawer_instagram_api_button").assertExists()
         composeTestRule.onNodeWithTag("drawer_fb_events_button").assertExists()
+        composeTestRule.onNodeWithTag("drawer_new_window_button").assertExists()
+        composeTestRule.onNodeWithTag("drawer_print_schedule_button").assertExists()
 
         // Exercise EventDetailDialog, EventEditorDialog, ConnectedIntegrationsDialog, DisplayScalingDialog
         val sampleEvent = viewModel.uiState.value.visibleEvents.first()
@@ -381,17 +386,23 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("event_mini_map_label", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("event_mini_map_coords", useUnmergedTree = true).assertExists()
 
-        // 8. Exercise Weather Location & Live API Dialog
+        // 8. Exercise Weather Location & One-Click Auto-Detect Live API Dialog
         viewModel.setWeatherLocationDialogOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("weather_location_dialog").assertExists()
+        composeTestRule.onNodeWithTag("dialog_auto_detect_location_button").assertExists()
+        composeTestRule.onNodeWithTag("dialog_search_city_input").assertExists()
         viewModel.setWeatherLocationDialogOpen(false)
         composeTestRule.waitForIdle()
 
-        // 9. Open Settings Menu & verify Fonts, Colors, 2FA QR, Passkeys, Microsoft Sync, Google Sync, Timezone & iCal .ics UI
+        // 9. Open Settings Menu & verify Dark Mode, Fonts, Colors, 2FA QR, Passkeys, Microsoft Sync, Google Sync, Timezone & iCal .ics UI
         viewModel.setSettingsMenuOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
+        composeTestRule.onNodeWithTag("settings_dark_mode_switch").assertExists()
+        composeTestRule.onNodeWithTag("settings_theme_mode_DARK").assertExists()
+        viewModel.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
+        composeTestRule.waitForIdle()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
         viewModel.setAppThemeAccent(AppThemeAccent.ROSE_BERRY)
         viewModel.enableAndGenerateTwoFactorQr("ivy.sunrise")
@@ -649,6 +660,21 @@ class SunriseSqliteAndWidgetIntegrationTest {
         val repo6 = CalendarRepository(dataSource6, anchorDate = anchorDate)
         assertTrue(repo6.loadSocialAuthSessions().any { it.provider == SsoProvider.THREADS && it.accountHandle == "@sunrise_dev" && it.isConnected })
         assertTrue(repo6.rawEvents.value.any { it.title == "FB Live Art Night" && it.platform == IntegrationPlatform.FACEBOOK })
+        // Verify v2.5.0 Dark Mode themeMode & Instagram API session persistence across SQLite reopen
+        dataSource6.saveAppCustomization(
+            dataSource6.loadAppCustomization().copy(themeMode = com.droid.sunrisecalendar.model.AppThemeMode.DARK)
+        )
+        val (igHandle, igCount) = repo6.syncInstagramFromWebPayload(
+            """{"username":"@sunrise_ig","data":[{"id":"ig-55","caption":"Live Instagram Sunset Show on Dec 20 at 6pm #event","timestamp":"2026-11-20T18:00:00+0000","username":"sunrise_ig"}]}"""
+        )
+        assertEquals("@sunrise_ig", igHandle)
+        assertEquals(1, igCount)
         dataSource6.close()
+
+        val dataSource7 = SqliteCalendarDataSource(context, anchorDate = anchorDate)
+        val repo7 = CalendarRepository(dataSource7, anchorDate = anchorDate)
+        assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.DARK, dataSource7.loadAppCustomization().themeMode)
+        assertTrue(repo7.loadSocialAuthSessions().any { it.provider == SsoProvider.INSTAGRAM && it.accountHandle == "@sunrise_ig" && it.isConnected })
+        dataSource7.close()
     }
 }

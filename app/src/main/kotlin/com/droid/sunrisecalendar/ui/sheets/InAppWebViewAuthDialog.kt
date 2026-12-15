@@ -54,6 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
+import com.droid.sunrisecalendar.data.InstagramWebSessionExtractor
 import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
@@ -77,6 +78,7 @@ fun InAppWebViewAuthDialog(
     onSubscribeIcsUrlCaptured: (String) -> Unit,
     onFacebookWebPayloadExtracted: (String) -> Unit,
     onThreadsWebPayloadExtracted: (String) -> Unit = {},
+    onInstagramWebPayloadExtracted: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val brandColor = Color(provider.brandColorHex)
@@ -134,6 +136,7 @@ fun InAppWebViewAuthDialog(
                                     text = when (provider) {
                                         SsoProvider.FACEBOOK -> "Facebook Login & FB Events Calendar"
                                         SsoProvider.THREADS -> "Threads SSO Login & Event Sync"
+                                        SsoProvider.INSTAGRAM -> "Instagram API Login & Event Sync"
                                         else -> "${provider.providerName} In-App Sign-In"
                                     },
                                     fontSize = 15.sp,
@@ -300,6 +303,74 @@ fun InAppWebViewAuthDialog(
 
                         Text(
                             text = "Sign in to Threads below, then tap 'Complete Threads SSO' to link your @handle and Threads events across Sunrise Calendar.",
+                            fontSize = 11.sp,
+                            color = SunriseTextSecondary
+                        )
+                    }
+                    HorizontalDivider(color = SunriseDivider)
+                }
+
+                // Instagram API Action Bar
+                if (provider == SsoProvider.INSTAGRAM) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFFFF0F5))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(
+                                    selected = "login" in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_LOGIN_URL)
+                                    },
+                                    label = { Text("IG Login", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = "instagram.com" in currentUrl && "login" !in currentUrl,
+                                    onClick = {
+                                        webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_HOME_URL)
+                                    },
+                                    label = { Text("Feed / Profile", fontSize = 11.sp) }
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    val wv = webViewRef
+                                    if (wv != null) {
+                                        wv.evaluateJavascript(InstagramWebSessionExtractor.DOM_EXTRACTION_JAVASCRIPT) { jsonResult ->
+                                            onInstagramWebPayloadExtracted(jsonResult.orEmpty())
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE1306C)),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("sync_instagram_events_from_webview_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EventAvailable,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Sync Instagram Events",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Sign in to Instagram below, then tap 'Sync Instagram Events' to link your @handle and event announcements directly into Sunrise Calendar.",
                             fontSize = 11.sp,
                             color = SunriseTextSecondary
                         )

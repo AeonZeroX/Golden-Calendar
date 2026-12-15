@@ -359,9 +359,16 @@ data class DeviceCalendarInfo(
     val isEnabled: Boolean = true
 )
 
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 data class AppCustomizationConfig(
     val themeAccent: AppThemeAccent = AppThemeAccent.SUNRISE_CORAL,
     val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val useCelsius: Boolean = false,
     val startWeekOnMonday: Boolean = false,
     val showWeatherBanner: Boolean = true,
@@ -373,7 +380,9 @@ data class AppCustomizationConfig(
     val openWeatherApiKey: String = "",
     val defaultReminderMinutes: Int = 15,
     val defaultEventDurationMinutes: Int = 60
-)
+) {
+    val isDarkModeEnabled: Boolean get() = themeMode == AppThemeMode.DARK
+}
 
 enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
     ACCOUNT_LOGIN(
@@ -434,14 +443,24 @@ enum class SsoProvider(
         oauthAuthorizeUrl = "https://www.facebook.com/v19.0/dialog/oauth"
     ),
     THREADS(
-        providerName = "Instagram / Threads",
-        buttonLabel = "Connect Instagram & Threads",
+        providerName = "Threads",
+        buttonLabel = "Sign in with Threads API",
         defaultAccountHandle = "",
         defaultEmail = "",
         brandColorHex = 0xFF7C4DFF,
         linkedPlatform = IntegrationPlatform.THREADS,
         realLoginPageUrl = "https://www.threads.net/login",
         oauthAuthorizeUrl = "https://threads.net/oauth/authorize"
+    ),
+    INSTAGRAM(
+        providerName = "Instagram",
+        buttonLabel = "Sign in with Instagram API",
+        defaultAccountHandle = "",
+        defaultEmail = "",
+        brandColorHex = 0xFFE1306C,
+        linkedPlatform = IntegrationPlatform.THREADS,
+        realLoginPageUrl = "https://www.instagram.com/accounts/login/",
+        oauthAuthorizeUrl = "https://www.instagram.com/oauth/authorize"
     )
 }
 
@@ -450,7 +469,8 @@ enum class AuthMethod(val label: String) {
     GOOGLE_SSO("Google Login API (OAuth2 / OIDC)"),
     MICROSOFT_SSO("Microsoft 365 Identity SSO"),
     FACEBOOK_SSO("Facebook Login Graph API"),
-    THREADS_SSO("Threads / Instagram Single Sign-On"),
+    THREADS_SSO("Threads Graph Single Sign-On"),
+    INSTAGRAM_SSO("Instagram API Single Sign-On"),
     PASSKEY_WEBAUTHN("FIDO2 / WebAuthn Passkey")
 }
 

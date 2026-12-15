@@ -28,12 +28,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -41,7 +43,9 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -58,6 +62,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -87,6 +92,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
+import com.droid.sunrisecalendar.model.AppThemeMode
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.DailyWeather
@@ -137,6 +143,8 @@ fun SunriseSettingsMenuDialog(
     onSelectDefaultEventDurationMinutes: (Int) -> Unit = {},
     onSelectFontFamily: (AppFontFamily) -> Unit,
     onSelectThemeAccent: (AppThemeAccent) -> Unit,
+    onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onToggleDarkMode: () -> Unit = {},
     onSelectUiScale: (UiScalePreset) -> Unit,
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
@@ -160,6 +168,10 @@ fun SunriseSettingsMenuDialog(
     onCreateOutlookTask: (String, String) -> Unit = { _, _ -> },
     onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onSelectWeatherLocationPreset: (WeatherLocationPreset) -> Unit = {},
+    onAutoDetectWeatherLocation: () -> Unit = {},
+    onSearchWeatherCity: (String) -> Unit = {},
+    onOpenNewWindow: () -> Unit = {},
+    onPrintSchedulePdf: () -> Unit = {},
     onUpdateCustomWeatherLocation: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
     onRefreshLiveWeather: () -> Unit = {},
     onSetTimeZoneSync: (String) -> Unit = {},
@@ -261,7 +273,7 @@ fun SunriseSettingsMenuDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFFFAF8F5),
+            color = MaterialTheme.colorScheme.background,
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.92f)
@@ -332,11 +344,11 @@ fun SunriseSettingsMenuDialog(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // SECTION 1: FONTS & COLORS
+                    // SECTION 1: DARK MODE, APPEARANCE, FONTS & COLORS
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -345,25 +357,118 @@ fun SunriseSettingsMenuDialog(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        imageVector = Icons.Default.FontDownload,
+                                        imageVector = Icons.Default.DarkMode,
                                         contentDescription = null,
                                         tint = accentPrimary
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "1. Fonts & Theme Colors",
+                                            text = "1. Dark Mode, Fonts & Theme Colors",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Customize Sunrise Remix typography, brand colors, and display scaling",
+                                            text = "Switch Light / Dark / System theme, typography, brand colors & display scaling",
                                             fontSize = 11.sp,
-                                            color = SunriseTextSecondary
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
+
+                                // Dark Mode Switch + Theme Mode Chips
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.DarkMode,
+                                                    contentDescription = null,
+                                                    tint = accentPrimary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Column {
+                                                    Text(
+                                                        text = "Dark Mode",
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = "Active mode: ${appCustomization.themeMode.label}",
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Switch(
+                                                checked = appCustomization.themeMode == AppThemeMode.DARK,
+                                                onCheckedChange = { enabled ->
+                                                    onSelectThemeMode(if (enabled) AppThemeMode.DARK else AppThemeMode.LIGHT)
+                                                },
+                                                modifier = Modifier.testTag("settings_dark_mode_switch")
+                                            )
+                                        }
+
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            AppThemeMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = appCustomization.themeMode == mode,
+                                                    onClick = { onSelectThemeMode(mode) },
+                                                    label = { Text(mode.label, fontSize = 11.sp) },
+                                                    modifier = Modifier.testTag("settings_theme_mode_${mode.name}")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onOpenNewWindow,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_open_new_window_button")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("New Window", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPrintSchedulePdf,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_print_schedule_button")
+                                    ) {
+                                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Print PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Text(
                                     text = "Font Family (${appCustomization.fontFamily.label})",
@@ -537,7 +642,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -591,8 +696,21 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
+                                Button(
+                                    onClick = onAutoDetectWeatherLocation,
+                                    colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_auto_detect_location_button")
+                                ) {
+                                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Auto-Update Weather to My Current Location", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+
                                 Text(
-                                    text = "Select Weather Location Preset",
+                                    text = "Or Search Any City Worldwide / Quick Presets",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SunriseTextSecondary
@@ -653,19 +771,23 @@ fun SunriseSettingsMenuDialog(
 
                                     Button(
                                         onClick = {
-                                            onUpdateCustomWeatherLocation(
-                                                customWeatherCityInput,
-                                                appCustomization.weatherLatitude,
-                                                appCustomization.weatherLongitude,
-                                                openWeatherApiKeyInput
-                                            )
+                                            if (customWeatherCityInput.isNotBlank() && openWeatherApiKeyInput == appCustomization.openWeatherApiKey) {
+                                                onSearchWeatherCity(customWeatherCityInput)
+                                            } else {
+                                                onUpdateCustomWeatherLocation(
+                                                    customWeatherCityInput,
+                                                    appCustomization.weatherLatitude,
+                                                    appCustomization.weatherLongitude,
+                                                    openWeatherApiKeyInput
+                                                )
+                                            }
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("settings_save_weather_location_button")
                                     ) {
-                                        Text("Save Location & API", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Search City & Save", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -676,7 +798,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -745,7 +867,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -842,7 +964,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1033,9 +1155,14 @@ fun SunriseSettingsMenuDialog(
                         val threadsSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
                         val threadsHandle = threadsSession?.accountHandle ?: SsoProvider.THREADS.defaultAccountHandle
 
+                        val igConnected = SsoProvider.INSTAGRAM in userProfile.connectedSsoProviders
+                        val igSession = socialAuthSessions.firstOrNull { it.provider == SsoProvider.INSTAGRAM && it.isConnected }
+                        val igHandle = igSession?.accountHandle ?: SsoProvider.INSTAGRAM.defaultAccountHandle
+                        val instagramPink = Color(0xFFE1306C)
+
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1472,11 +1599,12 @@ fun SunriseSettingsMenuDialog(
                                                     color = if (fbConnected || threadsConnected) Color(0xFF00897B) else SunriseTextSecondary
                                                 )
                                             }
-                                            if (fbConnected || threadsConnected) {
+                                            if (fbConnected || threadsConnected || igConnected) {
                                                 TextButton(
                                                     onClick = {
                                                         if (fbConnected) onDisconnectSocialAccount(SsoProvider.FACEBOOK)
                                                         if (threadsConnected) onDisconnectSocialAccount(SsoProvider.THREADS)
+                                                        if (igConnected) onDisconnectSocialAccount(SsoProvider.INSTAGRAM)
                                                     },
                                                     modifier = Modifier.testTag("settings_disconnect_facebook_button")
                                                 ) {
@@ -1504,7 +1632,7 @@ fun SunriseSettingsMenuDialog(
                                                 Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = if (fbConnected) "Facebook Events (In-App)" else "Log in to Facebook In-App",
+                                                    text = if (fbConnected) "Facebook Events ✓" else "Facebook In-App",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1522,10 +1650,36 @@ fun SunriseSettingsMenuDialog(
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                             ) {
                                                 Text(
-                                                    text = if (threadsConnected) "Threads SSO ✓" else "Threads SSO (In-App)",
+                                                    text = if (threadsConnected) "Threads SSO ✓" else "Threads API",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = threadsViolet
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchInAppLogin(SsoProvider.INSTAGRAM, igHandle)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = instagramPink),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_real_oauth_instagram_button"),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (igConnected) "Instagram API ($igHandle) ✓" else "Instagram API Login & Sync",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
                                                 )
                                             }
                                         }
@@ -1588,7 +1742,7 @@ fun SunriseSettingsMenuDialog(
                         val taskTeal = Color(0xFF00BFA5)
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1724,7 +1878,7 @@ fun SunriseSettingsMenuDialog(
                         val icalIndigo = Color(0xFF5C6BC0)
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1853,7 +2007,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1994,7 +2148,7 @@ fun SunriseSettingsMenuDialog(
                     item {
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(

@@ -1,13 +1,17 @@
 package com.droid.sunrisecalendar.data
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
@@ -36,7 +40,184 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.json.JSONObject
 
+data class DetectedWeatherLocation(
+    val locationName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val timeZoneId: String = "",
+    val sourceLabel: String = "Auto-Detected Current Location"
+)
+
 object LiveWeatherService {
+
+    /**
+     * One-click automatic current location detection for Live Weather:
+     * 1. Reads Android's `LocationManager` last-known network/GPS fix when `ACCESS_COARSE_LOCATION` is granted
+     *    and reverse-geocodes via OpenStreetMap Nominatim.
+     * 2. Falls back to HTTPS IP geolocation (`ipwho.is` -> `get.geojs.io`) so Googlebooks and Android Laptops
+     *    without GPS hardware still update weather to the user's real city in one click!
+     */
+    fun detectCurrentLocation(
+        context: Context,
+        allowNetwork: Boolean = true
+    ): DetectedWeatherLocation? {
+        // Tier 1: On-device Android LocationManager (Network / Passive / GPS)
+        val hasLocationPerm = runCatching {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+
+        if (hasLocationPerm) {
+            val deviceFix = runCatching {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                val providers = listOf(
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER
+                )
+                providers.mapNotNull { p ->
+                    runCatching { lm?.getLastKnownLocation(p) }.getOrNull()
+                }.maxByOrNull { it.time }
+            }.getOrNull()
+
+            if (deviceFix != null) {
+                val lat = deviceFix.latitude
+                val lon = deviceFix.longitude
+                val resolvedCity = if (allowNetwork) {
+                    reverseGeocodeLatLon(lat, lon)
+                } else null
+                val tz = java.time.ZoneId.systemDefault().id
+                return DetectedWeatherLocation(
+                    locationName = resolvedCity?.ifBlank { null } ?: "Current Location (${"%.2f, %.2f".format(Locale.US, lat, lon)})",
+                    latitude = lat,
+                    longitude = lon,
+                    timeZoneId = tz,
+                    sourceLabel = "Device GPS / Network Location"
+                )
+            }
+        }
+
+        // Tier 2: One-click HTTPS IP geolocation (ideal for Googlebooks / Wi-Fi laptops)
+        if (allowNetwork) {
+            val ipWho = runCatching {
+                val body = httpGet("https://ipwho.is/", timeoutMs = 4500)
+                parseIpLocationJson(body)
+            }.getOrNull()
+            if (ipWho != null) return ipWho
+
+            val geoJs = runCatching {
+                val body = httpGet("https://get.geojs.io/v1/ip/geo.json", timeoutMs = 4500)
+                parseIpLocationJson(body)
+            }.getOrNull()
+            if (geoJs != null) return geoJs
+        }
+
+        return null
+    }
+
+    fun parseIpLocationJson(json: String): DetectedWeatherLocation? {
+        if (json.isBlank()) return null
+        val obj = runCatching { JSONObject(json) }.getOrNull()?.takeIf { it.has("latitude") || it.has("city") }
+        val city = obj?.optString("city").orEmpty().ifBlank { extractStringField(json, "city") }
+        val region = obj?.optString("region_code").orEmpty()
+            .ifBlank { obj?.optString("region").orEmpty() }
+            .ifBlank { extractStringField(json, "region_code") }
+            .ifBlank { extractStringField(json, "region") }
+        val country = obj?.optString("country_code").orEmpty()
+            .ifBlank { obj?.optString("country").orEmpty() }
+            .ifBlank { extractStringField(json, "country_code") }
+        val lat = obj?.takeIf { it.has("latitude") }?.optDouble("latitude", Double.NaN)?.takeIf { !it.isNaN() }
+            ?: obj?.takeIf { it.has("latitude") }?.optString("latitude")?.toDoubleOrNull()
+            ?: extractDoubleField(json, "latitude", Double.NaN).takeIf { !it.isNaN() }
+            ?: extractStringField(json, "latitude").toDoubleOrNull()
+            ?: return null
+        val lon = obj?.takeIf { it.has("longitude") }?.optDouble("longitude", Double.NaN)?.takeIf { !it.isNaN() }
+            ?: obj?.takeIf { it.has("longitude") }?.optString("longitude")?.toDoubleOrNull()
+            ?: extractDoubleField(json, "longitude", Double.NaN).takeIf { !it.isNaN() }
+            ?: extractStringField(json, "longitude").toDoubleOrNull()
+            ?: return null
+        val tzObj = obj?.optJSONObject("timezone")
+        val tz = tzObj?.optString("id").orEmpty()
+            .ifBlank { obj?.optString("timezone").orEmpty().takeIf { !it.startsWith("{") }.orEmpty() }
+            .ifBlank {
+                Regex(""""timezone"\s*:\s*\{[^}]*"id"\s*:\s*"([^"]+)"""").find(json)?.groupValues?.getOrNull(1).orEmpty()
+            }
+            .ifBlank { extractStringField(json, "timezone") }
+        val label = listOf(city, region.ifBlank { country }).filter { it.isNotBlank() }.joinToString(", ")
+            .ifBlank { "Current Location" }
+        return DetectedWeatherLocation(
+            locationName = label,
+            latitude = lat,
+            longitude = lon,
+            timeZoneId = tz,
+            sourceLabel = "Auto-Detected Network Location"
+        )
+    }
+
+    fun parseNominatimReverseJson(json: String, lat: Double, lon: Double): String? {
+        if (json.isBlank()) return null
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+        val addr = obj?.optJSONObject("address")
+        val city = addr?.optString("city").orEmpty()
+            .ifBlank { addr?.optString("town").orEmpty() }
+            .ifBlank { addr?.optString("village").orEmpty() }
+            .ifBlank { extractStringField(json, "city") }
+            .ifBlank { extractStringField(json, "town") }
+        val state = addr?.optString("state").orEmpty()
+            .ifBlank { addr?.optString("country_code").orEmpty().uppercase(Locale.US) }
+            .ifBlank { extractStringField(json, "state") }
+        val combined = listOf(city, state).filter { it.isNotBlank() }.joinToString(", ")
+        return combined.ifBlank { null }
+    }
+
+    private fun reverseGeocodeLatLon(lat: Double, lon: Double): String? = runCatching {
+        val body = httpGet(
+            "https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lon&zoom=10",
+            timeoutMs = 4500
+        )
+        parseNominatimReverseJson(body, lat, lon)
+    }.getOrNull()
+
+    /** Searches any city worldwide via Open-Meteo Geocoding API (no API key required). */
+    fun searchCityLocation(query: String, allowNetwork: Boolean = true): DetectedWeatherLocation? {
+        val clean = query.trim()
+        if (clean.isBlank() || !allowNetwork) return null
+        return runCatching {
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            val body = httpGet(
+                "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json",
+                timeoutMs = 4500
+            )
+            parseOpenMeteoGeocodingJson(body)
+        }.getOrNull()
+    }
+
+    fun parseOpenMeteoGeocodingJson(json: String): DetectedWeatherLocation? {
+        if (json.isBlank()) return null
+        val arr = runCatching { JSONObject(json).optJSONArray("results") }.getOrNull()
+        if (arr != null && arr.length() > 0) {
+            val first = arr.optJSONObject(0) ?: return null
+            val name = first.optString("name").trim()
+            val admin1 = first.optString("admin1").trim()
+            val country = first.optString("country_code").trim()
+            val lat = first.optDouble("latitude", Double.NaN)
+            val lon = first.optDouble("longitude", Double.NaN)
+            val tz = first.optString("timezone").trim()
+            if (name.isNotBlank() && !lat.isNaN() && !lon.isNaN()) {
+                val label = listOf(name, admin1.ifBlank { country }).filter { it.isNotBlank() }.joinToString(", ")
+                return DetectedWeatherLocation(label, lat, lon, tz, "Open-Meteo Geocoding")
+            }
+        }
+        val name = extractStringField(json, "name")
+        val admin1 = extractStringField(json, "admin1")
+        val country = extractStringField(json, "country_code")
+        val lat = extractDoubleField(json, "latitude", Double.NaN)
+        val lon = extractDoubleField(json, "longitude", Double.NaN)
+        val tz = extractStringField(json, "timezone")
+        if (name.isBlank() || lat.isNaN() || lon.isNaN()) return null
+        val label = listOf(name, admin1.ifBlank { country }).filter { it.isNotBlank() }.joinToString(", ")
+        return DetectedWeatherLocation(label, lat, lon, tz, "Open-Meteo Geocoding")
+    }
 
     private fun extractStringField(json: String, key: String, default: String = ""): String {
         val regex = Regex(""""$key"\s*:\s*"([^"]*)"""")
@@ -168,12 +349,13 @@ object LiveWeatherService {
         )
     }
 
-    private fun httpGet(urlString: String): String {
+    private fun httpGet(urlString: String, timeoutMs: Int = 3500): String {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 1500
-            readTimeout = 1500
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "SunriseCalendar/2.5.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }

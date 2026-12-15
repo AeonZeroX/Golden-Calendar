@@ -450,6 +450,7 @@ class CalendarRepository(
                 SsoProvider.MICROSOFT -> AuthMethod.MICROSOFT_SSO
                 SsoProvider.FACEBOOK -> AuthMethod.FACEBOOK_SSO
                 SsoProvider.THREADS -> AuthMethod.THREADS_SSO
+                SsoProvider.INSTAGRAM -> AuthMethod.INSTAGRAM_SSO
             }
         }
         val updatedPasskeySet = if (usePasskey) {
@@ -476,6 +477,11 @@ class CalendarRepository(
             SsoProvider.FACEBOOK -> loginWithFacebookLoginApi(facebookAccount = cleanHandle, usePasskey = usePasskey)
             SsoProvider.THREADS -> authenticateSocialMediaAccount(
                 provider = SsoProvider.THREADS,
+                accountHandle = cleanHandle,
+                usePasskey = usePasskey
+            )
+            SsoProvider.INSTAGRAM -> authenticateSocialMediaAccount(
+                provider = SsoProvider.INSTAGRAM,
                 accountHandle = cleanHandle,
                 usePasskey = usePasskey
             )
@@ -975,28 +981,29 @@ class CalendarRepository(
                     usePasskey = usePasskey
                 )
             }
-            SsoProvider.THREADS -> {
+            SsoProvider.THREADS, SsoProvider.INSTAGRAM -> {
                 val normalizedHandle = if (cleanHandle.startsWith("@") || cleanHandle.contains("@")) {
                     cleanHandle
                 } else {
                     "@$cleanHandle"
                 }
+                val isIg = provider == SsoProvider.INSTAGRAM
                 val currentProfile = dataSource.loadUserProfile()
                 dataSource.saveUserProfile(
                     currentProfile.copy(
                         username = normalizedHandle.removePrefix("@"),
                         isLoggedIn = true,
-                        authMethod = if (usePasskey) AuthMethod.PASSKEY_WEBAUTHN else AuthMethod.THREADS_SSO,
-                        connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.THREADS,
+                        authMethod = if (usePasskey) AuthMethod.PASSKEY_WEBAUTHN else if (isIg) AuthMethod.INSTAGRAM_SSO else AuthMethod.THREADS_SSO,
+                        connectedSsoProviders = currentProfile.connectedSsoProviders + provider,
                         passkeyEnabledProviders = if (usePasskey) {
-                            currentProfile.passkeyEnabledProviders + SsoProvider.THREADS
+                            currentProfile.passkeyEnabledProviders + provider
                         } else {
                             currentProfile.passkeyEnabledProviders
                         }
                     )
                 )
                 if (usePasskey) {
-                    registerPasskeyForSso(SsoProvider.THREADS)
+                    registerPasskeyForSso(provider)
                 }
                 dataSource.updatePlatformLogin(IntegrationPlatform.THREADS, normalizedHandle, isEnabled = true)
                 val threadsEvents = SunriseSeedData.syncedThreadsInstagramSocialEvents(normalizedHandle, anchorDate)
@@ -1006,16 +1013,20 @@ class CalendarRepository(
                 refreshState()
                 val totalThreadsCount = _rawEvents.value.count { it.platform == IntegrationPlatform.THREADS }
                 val record = SocialAuthSessionRecord(
-                    provider = SsoProvider.THREADS,
+                    provider = provider,
                     platform = IntegrationPlatform.THREADS,
                     accountHandle = normalizedHandle,
-                    email = SsoProvider.THREADS.defaultEmail,
+                    email = provider.defaultEmail,
                     displayName = normalizedHandle,
-                    accessTokenPreview = "th_ig_${normalizedHandle.removePrefix("@")}_active",
-                    scopes = listOf("threads_basic", "instagram_creator_events"),
+                    accessTokenPreview = "${if (isIg) "ig" else "th"}_${normalizedHandle.removePrefix("@")}_active",
+                    scopes = RealOAuthLoginService.scopesFor(provider),
                     isConnected = true,
-                    authModeLabel = if (usePasskey) "Threads / Instagram + Passkey" else "Threads & Instagram OAuth Session",
-                    authenticatedAtLabel = "Connected · Synced $totalThreadsCount Threads & IG events",
+                    authModeLabel = if (isIg) {
+                        if (usePasskey) "Instagram API + Passkey" else "Instagram Graph API Session"
+                    } else {
+                        if (usePasskey) "Threads API + Passkey" else "Threads Graph API Session"
+                    },
+                    authenticatedAtLabel = "Connected · Synced $totalThreadsCount ${provider.providerName} events",
                     syncedEventsCount = totalThreadsCount
                 )
                 dataSource.saveSocialAuthSession(record)
@@ -1123,6 +1134,7 @@ class CalendarRepository(
                 SsoProvider.MICROSOFT -> AuthMethod.MICROSOFT_SSO
                 SsoProvider.FACEBOOK -> AuthMethod.FACEBOOK_SSO
                 SsoProvider.THREADS -> AuthMethod.THREADS_SSO
+                SsoProvider.INSTAGRAM -> AuthMethod.INSTAGRAM_SSO
             },
             connectedSsoProviders = current.connectedSsoProviders + provider
         )
@@ -1340,6 +1352,10 @@ class CalendarRepository(
             incoming += LiveCloudCalendarFetcher.fetchThreadsScheduledEvents(token, anchorDate)
         }
 
+        dataSource.loadOAuthAccessToken(SsoProvider.INSTAGRAM).takeIf { it.isNotBlank() }?.let { token ->
+            incoming += LiveCloudCalendarFetcher.fetchInstagramMediaEvents(token, anchorDate)
+        }
+
         val tz = dataSource.loadAppCustomization().timeZoneId
         dataSource.loadSubscribedIcsUrls().forEach { url ->
             incoming += LiveCloudCalendarFetcher.fetchLiveIcsSubscriptionEvents(url, anchorDate, tz)
@@ -1469,6 +1485,47 @@ class CalendarRepository(
                 authModeLabel = "Threads SSO (In-App)",
                 authenticatedAtLabel = "Connected · $totalThreadsEvents Threads events",
                 syncedEventsCount = totalThreadsEvents
+            )
+        )
+        refreshState()
+        return handle to payload.extractedEvents.size
+    }
+
+    /**
+     * Completes an In-App Instagram API / WebView login session: persists the connected Instagram `@username`
+     * across profile, platform accounts, and social auth sessions, and merges extracted Instagram event posts.
+     */
+    fun syncInstagramFromWebPayload(rawBridgeJson: String): Pair<String, Int> {
+        val payload = InstagramWebSessionExtractor.parseExtractedWebPayload(rawBridgeJson, anchorDate)
+        if (payload.extractedEvents.isNotEmpty()) {
+            mergeIncomingCloudEvents(payload.extractedEvents)
+        }
+        val handle = payload.username
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                isLoggedIn = true,
+                displayName = currentProfile.displayName.ifBlank { handle },
+                username = currentProfile.username.ifBlank { handle.removePrefix("@") },
+                authMethod = AuthMethod.INSTAGRAM_SSO,
+                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.INSTAGRAM
+            )
+        )
+        dataSource.updatePlatformLogin(IntegrationPlatform.THREADS, handle, isEnabled = true)
+        val totalIgEvents = _rawEvents.value.count { it.platform == IntegrationPlatform.THREADS }
+        dataSource.saveSocialAuthSession(
+            SocialAuthSessionRecord(
+                provider = SsoProvider.INSTAGRAM,
+                platform = IntegrationPlatform.THREADS,
+                accountHandle = handle,
+                email = "",
+                displayName = handle,
+                accessTokenPreview = "in-app-instagram-api",
+                scopes = RealOAuthLoginService.scopesFor(SsoProvider.INSTAGRAM),
+                isConnected = true,
+                authModeLabel = "Instagram API (In-App)",
+                authenticatedAtLabel = "Connected · $totalIgEvents Instagram & Threads events",
+                syncedEventsCount = totalIgEvents
             )
         )
         refreshState()
