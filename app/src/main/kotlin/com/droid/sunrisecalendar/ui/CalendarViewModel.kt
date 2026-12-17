@@ -70,6 +70,7 @@ data class CalendarUiState(
     val isIntegrationsSheetOpen: Boolean = false,
     val isDisplaySettingsOpen: Boolean = false,
     val isSettingsMenuOpen: Boolean = false,
+    val isShareDialogOpen: Boolean = false,
     val isWeatherLocationDialogOpen: Boolean = false,
     val isSplashVisible: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
@@ -441,6 +442,10 @@ class CalendarViewModel(
             isSettingsMenuOpen = open,
             isDisplaySettingsOpen = false
         )
+    }
+
+    fun setShareDialogOpen(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isShareDialogOpen = open)
     }
 
     fun setWeatherLocationDialogOpen(open: Boolean) {

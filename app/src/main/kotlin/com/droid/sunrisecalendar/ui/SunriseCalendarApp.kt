@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
@@ -150,6 +151,7 @@ import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
 import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
 import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
 import com.droid.sunrisecalendar.ui.sheets.InAppWebViewAuthDialog
+import com.droid.sunrisecalendar.ui.sheets.ShareAppAndCalendarDialog
 import com.droid.sunrisecalendar.ui.sheets.SunriseSettingsMenuDialog
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
@@ -371,6 +373,29 @@ fun SunriseCalendarApp(
                         onRefreshLiveWeather()
                     },
                     onDismiss = { viewModel.setWeatherLocationDialogOpen(false) }
+                )
+            }
+
+            // Share App & Google Calendar / iCal Sharing Guide Modal
+            if (state.isShareDialogOpen) {
+                ShareAppAndCalendarDialog(
+                    appCustomization = state.appCustomization,
+                    events = state.visibleEvents,
+                    today = state.today,
+                    subscribedIcsUrls = state.subscribedIcsUrls,
+                    onSubscribeLiveIcsUrl = { url ->
+                        onSubscribeLiveIcsUrl(url)
+                    },
+                    onRemoveSubscribedIcsUrl = { url ->
+                        viewModel.removeSubscribedIcsUrl(url)
+                        onRefreshSystemWidget()
+                    },
+                    onImportIcsFile = { file ->
+                        viewModel.importIcsFromPhysicalFile(file)
+                        onRefreshSystemWidget()
+                    },
+                    onReportStatus = { msg -> viewModel.reportStatus(msg) },
+                    onDismiss = { viewModel.setShareDialogOpen(false) }
                 )
             }
 
@@ -753,6 +778,10 @@ private fun SunriseAdaptiveWorkspace(
                 onOpenSettings = {
                     drawerScope.launch { drawerState.close() }
                     viewModel.setSettingsMenuOpen(true)
+                },
+                onOpenShare = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.setShareDialogOpen(true)
                 }
             )
         }
@@ -964,6 +993,14 @@ private fun SunriseAdaptiveWorkspace(
                                     onDismissRequest = { isTopBarOverflowOpen = false }
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("Share App & Calendars") },
+                                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = activeAccent) },
+                                        onClick = {
+                                            isTopBarOverflowOpen = false
+                                            viewModel.setShareDialogOpen(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Settings, Theme & Display") },
                                         leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = activeAccent) },
                                         onClick = {
@@ -1119,6 +1156,39 @@ private fun SunriseAdaptiveWorkspace(
                                 },
                                 tint = if (state.isSocialIntegrationPanelExpanded) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    // Easy-to-Access Share Button (App + Google Calendar / iCal Sharing & Guide)
+                    Surface(
+                        color = activeAccent.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, activeAccent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .clickable { viewModel.setShareDialogOpen(true) }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .testTag("share_app_and_calendar_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share Sunrise Calendar and calendars",
+                                tint = activeAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Share",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = activeAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -2983,7 +3053,8 @@ private fun SunriseNavigationDrawerSheet(
     onOpenFacebookEvents: () -> Unit = {},
     onOpenNewWindow: () -> Unit = {},
     onPrintSchedulePdf: () -> Unit = {},
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenShare: () -> Unit = {}
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -3298,6 +3369,16 @@ private fun SunriseNavigationDrawerSheet(
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
                     .height(48.dp)
+            )
+            NavigationDrawerItem(
+                label = { Text("Share App & Calendars", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SunriseCoral) },
+                icon = { Icon(Icons.Default.Share, contentDescription = null, tint = SunriseCoral) },
+                selected = false,
+                onClick = onOpenShare,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .testTag("drawer_share_button")
             )
             NavigationDrawerItem(
                 label = { Text("Settings, Theme & Display", fontSize = 13.sp) },

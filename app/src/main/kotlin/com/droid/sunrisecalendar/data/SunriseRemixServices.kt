@@ -1720,3 +1720,125 @@ object SunriseCalDavProtocolEngine {
         return sb.toString()
     }
 }
+
+/**
+ * Helper service for sharing the Sunrise Calendar app and sharing/subscribing to
+ * Google Calendar & iCal (`.ics` / `webcal://`) feeds cleanly with Android's Share Sheet and FileProvider.
+ */
+object SunriseCalendarShareService {
+    const val SPLASH_PAGE_URL = "https://aeonzerox.github.io/SunriseCalendar/"
+    const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
+    const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
+
+    fun buildAppShareMessage(versionLabel: String = "v2.9.0"): String = buildString {
+        appendLine("Check out Sunrise Calendar ($versionLabel) for Android, Pixel, Foldables & Googlebook!")
+        appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
+        appendLine()
+        appendLine("Showcase & Info: $SPLASH_PAGE_URL")
+        appendLine("Direct Android APK Download: $APK_DOWNLOAD_URL")
+    }.trim()
+
+    fun buildUpcomingScheduleShareText(
+        events: List<CalendarEvent>,
+        fromDate: LocalDate,
+        limit: Int = 10
+    ): String {
+        val upcoming = events
+            .filter { !it.date.isBefore(fromDate) && it.deletedAtEpochMs <= 0L }
+            .sortedWith(compareBy<CalendarEvent> { it.date }.thenBy { if (it.isAllDay) 0 else 1 }.thenBy { it.startTime })
+            .take(limit)
+        val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+        return buildString {
+            appendLine("My Upcoming Schedule (shared from Sunrise Calendar):")
+            if (upcoming.isEmpty()) {
+                appendLine("• No upcoming events scheduled right now.")
+            } else {
+                upcoming.forEach { ev ->
+                    val timeText = if (ev.isAllDay) "All day" else CalendarDateUtils.formatTimeRange(ev.startTime, ev.endTime, false)
+                    val locSuffix = ev.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    appendLine("• ${ev.date.format(dateFmt)} · $timeText — ${ev.title}$locSuffix")
+                }
+            }
+            appendLine()
+            append("Get Sunrise Calendar: $SPLASH_PAGE_URL")
+        }
+    }
+
+    /**
+     * Normalizes a shared Google Calendar or iCal subscription URL (`webcal://` -> `https://`).
+     * Returns an empty string if the input is not a valid calendar URL.
+     */
+    fun normalizeSharedCalendarUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return ""
+        val normalized = when {
+            trimmed.startsWith("webcal://", ignoreCase = true) -> "https://" + trimmed.substring(9)
+            trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            trimmed.contains("calendar.google.com", ignoreCase = true) || trimmed.endsWith(".ics", ignoreCase = true) -> "https://$trimmed"
+            else -> ""
+        }
+        return normalized
+    }
+
+    fun isGoogleCalendarIcalUrl(url: String): Boolean {
+        val lower = normalizeSharedCalendarUrl(url).lowercase(Locale.US)
+        return "calendar.google.com/calendar/ical/" in lower || "calendar.google.com/calendar/embed" in lower
+    }
+
+    fun createShareableIcsFile(
+        context: Context,
+        events: List<CalendarEvent>,
+        timeZoneId: String = "America/Los_Angeles"
+    ): File {
+        val shareDir = File(context.cacheDir, "shared_calendars").apply { mkdirs() }
+        val file = File(shareDir, "sunrise_calendar_share.ics")
+        val icsContent = ICalParserAndExporter.exportToIcsContent(
+            events = events.filter { it.deletedAtEpochMs <= 0L },
+            timeZoneId = timeZoneId
+        )
+        file.writeText(icsContent, Charsets.UTF_8)
+        return file
+    }
+
+    fun launchShareTextIntent(
+        context: Context,
+        subject: String,
+        text: String
+    ): Boolean = runCatching {
+        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, subject)
+            putExtra(android.content.Intent.EXTRA_TEXT, text)
+        }
+        val chooser = android.content.Intent.createChooser(sendIntent, subject).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+
+    fun launchShareIcsFileIntent(
+        context: Context,
+        icsFile: File,
+        subject: String,
+        caption: String
+    ): Boolean = runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            icsFile
+        )
+        val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/calendar"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, subject)
+            putExtra(android.content.Intent.EXTRA_TEXT, caption)
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = android.content.Intent.createChooser(sendIntent, subject).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+}

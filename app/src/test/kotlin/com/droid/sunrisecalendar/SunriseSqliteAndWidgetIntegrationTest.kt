@@ -299,8 +299,20 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("agenda_list").assertExists()
         composeTestRule.onNodeWithTag("front_page_auto_locate_weather_button").assertExists()
         composeTestRule.onNodeWithTag("toggle_social_panel_button").assertExists()
+        composeTestRule.onNodeWithTag("share_app_and_calendar_button").assertExists()
         composeTestRule.onNodeWithTag("top_bar_overflow_menu_button").assertExists()
         composeTestRule.onNodeWithTag("social_integration_panel").assertDoesNotExist()
+
+        // Verify Share App & Google Calendar / iCal Sharing Guide Dialog opens cleanly from front page
+        composeTestRule.onNodeWithTag("share_app_and_calendar_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("share_app_and_calendar_dialog").assertExists()
+        composeTestRule.onNodeWithTag("share_app_invite_button").assertExists()
+        composeTestRule.onNodeWithTag("share_how_it_works_guide").assertExists()
+        composeTestRule.onNodeWithTag("share_calendar_ics_button").assertExists()
+        composeTestRule.onNodeWithTag("close_share_dialog_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("share_app_and_calendar_dialog").assertDoesNotExist()
         // Expand social integration panel on demand, open Facebook events & Threads events inline, then collapse completely
         composeTestRule.onNodeWithTag("toggle_social_panel_button").performClick()
         composeTestRule.waitForIdle()

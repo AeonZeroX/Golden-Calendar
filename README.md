@@ -1,7 +1,7 @@
-# 🌅 Sunrise Calendar for Android, Pixel, Foldables & Googlebook (`v2.8.1`)
+# 🌅 Sunrise Calendar for Android, Pixel, Foldables & Googlebook (`v2.9.0`)
 
 [![Splash Page](https://img.shields.io/badge/Splash%20Page-Live%20Preview-ff5a36?style=for-the-badge)](https://aeonzerox.github.io/SunriseCalendar/)
-[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20v2.8.1-00897b?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk)
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20v2.9.0-00897b?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk)
 
 A modern, native Android revival of the classic **Sunrise Calendar** app (`com.droid.sunrisecalendar`), built with **Kotlin** and **Jetpack Compose** for **Android Phones (Pixel 10 Pro tuned)**, **Foldables**, **Tablets**, and **Googlebook (Adaptive Tier 1)**.
 
@@ -11,7 +11,9 @@ A modern, native Android revival of the classic **Sunrise Calendar** app (`com.d
 
 ---
 
-## ✨ Highlights in `v2.8.1`
+## ✨ Highlights in `v2.9.0`
+
+- **One-Tap App & Calendar Sharing (Google Calendar & iCal)**: Built-in **Share** button in the top bar & drawer lets users invite friends with the splash page / APK download link, share their calendar as a standard `.ics` file or text summary, subscribe to other Google Calendar & iCal (`webcal://` / `.ics`) feeds, and follow an in-app step-by-step sharing guide.
 
 - **Unified Cloud & Social Calendar Sync**:
   - **Google Calendar & Google Tasks** (OAuth 2.0 + on-device Android `CalendarContract`).
@@ -50,9 +52,9 @@ This repository is already connected to `origin` (`https://github.com/AeonZeroX/
 # 1. Authenticate GitHub CLI once (opens browser sign-in)
 gh auth login --web -h github.com -p https
 
-# 2. Push main, enable GitHub Pages, and publish v2.8.1 Release + APK/AAB downloads
+# 2. Push main, enable GitHub Pages, and publish v2.9.0 Release + APK/AAB downloads
 cd /storage/emulated/10/Documents/SunriseCalendar
-./scripts/publish-github-release.sh v2.8.1
+./scripts/publish-github-release.sh v2.9.0
 ```
 
 > **Optional CI Play Store Signing**: To let GitHub Actions sign future tagged releases with your upload keystore, add these repository secrets under **Settings → Secrets and variables → Actions**:

@@ -1964,4 +1964,41 @@ class SunriseCalendarTest {
         assertTrue(vm.uiState.value.selectedDateWeather.summary.contains("74°F"))
         LiveWeatherService.clearLiveWeatherCache()
     }
+
+    @Test
+    fun shareService_buildsAppInviteScheduleTextAndNormalizesGoogleAndIcalUrls() {
+        val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.9.0")
+        assertTrue(invite.contains("https://aeonzerox.github.io/SunriseCalendar/"))
+        assertTrue(invite.contains("SunriseCalendar-release.apk"))
+
+        assertEquals(
+            "https://calendar.google.com/calendar/ical/team%40gmail.com/public/basic.ics",
+            com.droid.sunrisecalendar.data.SunriseCalendarShareService.normalizeSharedCalendarUrl(
+                "webcal://calendar.google.com/calendar/ical/team%40gmail.com/public/basic.ics"
+            )
+        )
+        assertTrue(
+            com.droid.sunrisecalendar.data.SunriseCalendarShareService.isGoogleCalendarIcalUrl(
+                "webcal://calendar.google.com/calendar/ical/team%40gmail.com/public/basic.ics"
+            )
+        )
+        assertEquals(
+            "",
+            com.droid.sunrisecalendar.data.SunriseCalendarShareService.normalizeSharedCalendarUrl("not a url")
+        )
+
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val summaryText = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildUpcomingScheduleShareText(
+            events = vm.uiState.value.visibleEvents,
+            fromDate = anchorDate
+        )
+        assertTrue(summaryText.contains("Sunrise Calendar"))
+        assertTrue(summaryText.contains("https://aeonzerox.github.io/SunriseCalendar/"))
+
+        vm.setShareDialogOpen(true)
+        assertTrue(vm.uiState.value.isShareDialogOpen)
+        vm.setShareDialogOpen(false)
+        assertFalse(vm.uiState.value.isShareDialogOpen)
+    }
 }
