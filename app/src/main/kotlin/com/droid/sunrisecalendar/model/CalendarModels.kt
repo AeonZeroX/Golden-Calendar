@@ -398,6 +398,20 @@ enum class AppThemeMode(val label: String) {
     DARK("Dark")
 }
 
+enum class WearComplicationStyle(val label: String, val description: String) {
+    NEXT_EVENT("Next Event Only", "Shows the next event time and title on your Pixel Watch face"),
+    COUNTDOWN_RING("Countdown & Daily Ring", "Displays minutes until your next event plus daily completion arc"),
+    WEATHER_AND_NEXT("Next Event + Live Weather", "Combines your upcoming event with hourly live temperature")
+}
+
+data class WearWatchSyncStatus(
+    val isWatchPaired: Boolean = false,
+    val connectedWatchName: String = "",
+    val syncedEventsCount: Int = 0,
+    val lastSyncedLabel: String = "Ready to pair with Pixel Watch (Wear OS)",
+    val syncInProgress: Boolean = false
+)
+
 data class AppCustomizationConfig(
     val themeAccent: AppThemeAccent = AppThemeAccent.SUNRISE_CORAL,
     val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
@@ -418,7 +432,12 @@ data class AppCustomizationConfig(
     val inspectorPanelWidthDp: Float = 305f,
     val mainEventsPanelWeight: Float = 1.0f,
     val compactCalendarHeightDp: Float = 200f,
-    val compactEventDescriptorHeightFraction: Float = 0.78f
+    val compactEventDescriptorHeightFraction: Float = 0.78f,
+    val wearSyncEnabled: Boolean = true,
+    val wearShowWeatherOnTile: Boolean = true,
+    val wearHapticReminders: Boolean = true,
+    val wearQuickActionsEnabled: Boolean = true,
+    val wearComplicationStyle: WearComplicationStyle = WearComplicationStyle.WEATHER_AND_NEXT
 ) {
     val isDarkModeEnabled: Boolean get() = themeMode == AppThemeMode.DARK
 }

@@ -36,6 +36,8 @@ import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
+import com.droid.sunrisecalendar.model.WearComplicationStyle
+import com.droid.sunrisecalendar.model.WearWatchSyncStatus
 import com.droid.sunrisecalendar.model.WeatherLocationPreset
 import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
@@ -73,6 +75,8 @@ data class CalendarUiState(
     val isDisplaySettingsOpen: Boolean = false,
     val isSettingsMenuOpen: Boolean = false,
     val isShareDialogOpen: Boolean = false,
+    val isWearOsDialogOpen: Boolean = false,
+    val wearWatchSyncStatus: WearWatchSyncStatus = WearWatchSyncStatus(),
     val isWeatherLocationDialogOpen: Boolean = false,
     val isSplashVisible: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
@@ -547,6 +551,63 @@ class CalendarViewModel(
 
     fun setShareDialogOpen(open: Boolean) {
         _uiState.value = _uiState.value.copy(isShareDialogOpen = open)
+    }
+
+    fun setWearOsDialogOpen(open: Boolean) {
+        _uiState.value = _uiState.value.copy(isWearOsDialogOpen = open)
+    }
+
+    fun updateWearWatchSyncStatus(status: WearWatchSyncStatus) {
+        _uiState.value = _uiState.value.copy(
+            wearWatchSyncStatus = status,
+            lastSyncStatus = status.lastSyncedLabel
+        )
+    }
+
+    fun toggleWearSyncEnabled() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(wearSyncEnabled = !current.wearSyncEnabled)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (updated.wearSyncEnabled) "Pixel Watch Wear OS sync enabled" else "Pixel Watch Wear OS sync paused"
+        )
+        onWidgetChanged()
+    }
+
+    fun toggleWearShowWeatherOnTile() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(wearShowWeatherOnTile = !current.wearShowWeatherOnTile)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        onWidgetChanged()
+    }
+
+    fun toggleWearHapticReminders() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(wearHapticReminders = !current.wearHapticReminders)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        onWidgetChanged()
+    }
+
+    fun toggleWearQuickActionsEnabled() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(wearQuickActionsEnabled = !current.wearQuickActionsEnabled)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        onWidgetChanged()
+    }
+
+    fun setWearComplicationStyle(style: WearComplicationStyle) {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(wearComplicationStyle = style)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Pixel Watch complication set to ${style.label}"
+        )
+        onWidgetChanged()
     }
 
     fun setWeatherLocationDialogOpen(open: Boolean) {

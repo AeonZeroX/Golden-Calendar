@@ -32,4 +32,4 @@ plugins {
 
 rootProject.name = "Sunrise Calendar"
 
-include(":app")
+include(":app", ":wear")

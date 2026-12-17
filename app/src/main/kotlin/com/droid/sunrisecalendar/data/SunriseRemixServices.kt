@@ -1267,12 +1267,24 @@ object SunriseEventNotificationEngine {
                         }
                         nm.createNotificationChannel(channel)
                     }
+                    val launchIntent = SunriseReminderReceiver.buildLaunchSchedulePendingIntent(context)
+                    val wearableExtender = NotificationCompat.WearableExtender()
+                        .addAction(
+                            NotificationCompat.Action.Builder(
+                                android.R.drawable.ic_menu_my_calendar,
+                                "Open on Watch",
+                                launchIntent
+                            ).build()
+                        )
                     val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                         .setContentTitle("🌅 Event Starting: ${alert.eventTitle}")
                         .setContentText(alert.toastMessage)
-                        .setContentIntent(SunriseReminderReceiver.buildLaunchSchedulePendingIntent(context))
+                        .setContentIntent(launchIntent)
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setCategory(NotificationCompat.CATEGORY_EVENT)
+                        .setVibrate(longArrayOf(0L, 180L, 90L, 180L))
+                        .extend(wearableExtender)
                         .setAutoCancel(true)
                         .build()
                     nm.notify(abs(alert.eventId.hashCode()), notification)
@@ -1730,7 +1742,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.10.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.11.0"): String = buildString {
         appendLine("Check out Sunrise Calendar ($versionLabel) for Android, Pixel, Foldables & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()

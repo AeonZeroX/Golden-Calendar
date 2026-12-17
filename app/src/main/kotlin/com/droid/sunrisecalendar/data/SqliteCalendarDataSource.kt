@@ -577,6 +577,11 @@ class SqliteCalendarDataSource(
         val mainEventsPanelWeight = prefs.getFloat(KEY_APP_MAIN_PANEL_WEIGHT, 1.0f).coerceIn(0.6f, 2.2f)
         val compactCalendarHeightDp = prefs.getFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, 200f).coerceIn(110f, 360f)
         val compactDescriptorHeightFraction = prefs.getFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, 0.78f).coerceIn(0.45f, 0.96f)
+        val wearSyncEnabled = prefs.getBoolean(KEY_APP_WEAR_SYNC_ENABLED, true)
+        val wearShowWeatherOnTile = prefs.getBoolean(KEY_APP_WEAR_SHOW_WEATHER, true)
+        val wearHapticReminders = prefs.getBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, true)
+        val wearQuickActionsEnabled = prefs.getBoolean(KEY_APP_WEAR_QUICK_ACTIONS, true)
+        val wearComplicationRaw = prefs.getString(KEY_APP_WEAR_COMPLICATION_STYLE, com.droid.sunrisecalendar.model.WearComplicationStyle.WEATHER_AND_NEXT.name)
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
@@ -600,7 +605,16 @@ class SqliteCalendarDataSource(
             inspectorPanelWidthDp = inspectorPanelWidthDp,
             mainEventsPanelWeight = mainEventsPanelWeight,
             compactCalendarHeightDp = compactCalendarHeightDp,
-            compactEventDescriptorHeightFraction = compactDescriptorHeightFraction
+            compactEventDescriptorHeightFraction = compactDescriptorHeightFraction,
+            wearSyncEnabled = wearSyncEnabled,
+            wearShowWeatherOnTile = wearShowWeatherOnTile,
+            wearHapticReminders = wearHapticReminders,
+            wearQuickActionsEnabled = wearQuickActionsEnabled,
+            wearComplicationStyle = runCatching {
+                com.droid.sunrisecalendar.model.WearComplicationStyle.valueOf(
+                    wearComplicationRaw ?: com.droid.sunrisecalendar.model.WearComplicationStyle.WEATHER_AND_NEXT.name
+                )
+            }.getOrDefault(com.droid.sunrisecalendar.model.WearComplicationStyle.WEATHER_AND_NEXT)
         )
     }
 
@@ -626,6 +640,11 @@ class SqliteCalendarDataSource(
             .putFloat(KEY_APP_MAIN_PANEL_WEIGHT, config.mainEventsPanelWeight.coerceIn(0.6f, 2.2f))
             .putFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, config.compactCalendarHeightDp.coerceIn(110f, 360f))
             .putFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, config.compactEventDescriptorHeightFraction.coerceIn(0.45f, 0.96f))
+            .putBoolean(KEY_APP_WEAR_SYNC_ENABLED, config.wearSyncEnabled)
+            .putBoolean(KEY_APP_WEAR_SHOW_WEATHER, config.wearShowWeatherOnTile)
+            .putBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, config.wearHapticReminders)
+            .putBoolean(KEY_APP_WEAR_QUICK_ACTIONS, config.wearQuickActionsEnabled)
+            .putString(KEY_APP_WEAR_COMPLICATION_STYLE, config.wearComplicationStyle.name)
             .commit()
     }
 
@@ -1724,6 +1743,11 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_MAIN_PANEL_WEIGHT = "app_main_panel_weight"
         private const val KEY_APP_COMPACT_CALENDAR_HEIGHT_DP = "app_compact_calendar_height_dp"
         private const val KEY_APP_COMPACT_DESCRIPTOR_FRACTION = "app_compact_descriptor_fraction"
+        private const val KEY_APP_WEAR_SYNC_ENABLED = "app_wear_sync_enabled"
+        private const val KEY_APP_WEAR_SHOW_WEATHER = "app_wear_show_weather"
+        private const val KEY_APP_WEAR_HAPTIC_REMINDERS = "app_wear_haptic_reminders"
+        private const val KEY_APP_WEAR_QUICK_ACTIONS = "app_wear_quick_actions"
+        private const val KEY_APP_WEAR_COMPLICATION_STYLE = "app_wear_complication_style"
         private const val KEY_DISABLED_DEVICE_CAL_IDS = "disabled_device_cal_ids"
         private const val KEY_DISCOVERED_DEVICE_CALS_JSON = "discovered_device_cals_json"
         private const val KEY_MSFT_SYNC_EMAIL = "msft_sync_email"

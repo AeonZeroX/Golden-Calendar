@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
@@ -155,6 +156,7 @@ import com.droid.sunrisecalendar.ui.sheets.InAppWebViewAuthDialog
 import com.droid.sunrisecalendar.ui.sheets.ShareAppAndCalendarDialog
 import com.droid.sunrisecalendar.ui.sheets.SocialLoginConfirmationDialog
 import com.droid.sunrisecalendar.ui.sheets.SunriseSettingsMenuDialog
+import com.droid.sunrisecalendar.ui.sheets.WearOsCompanionDialog
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
@@ -191,7 +193,8 @@ fun SunriseCalendarApp(
     onPrintSchedulePdf: () -> Unit = {},
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
-    onSyncPostgresNow: () -> Unit = {}
+    onSyncPostgresNow: () -> Unit = {},
+    onSyncToWearWatch: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
@@ -423,6 +426,24 @@ fun SunriseCalendarApp(
                         onRefreshLiveWeather()
                     },
                     onDismiss = { viewModel.setWeatherLocationDialogOpen(false) }
+                )
+            }
+
+            // Pixel Watch & Wear OS Companion Hub Modal
+            if (state.isWearOsDialogOpen) {
+                WearOsCompanionDialog(
+                    appCustomization = state.appCustomization,
+                    events = state.visibleEvents,
+                    weather = state.selectedDateWeather,
+                    today = state.today,
+                    wearSyncStatus = state.wearWatchSyncStatus,
+                    onSyncToWatchNow = onSyncToWearWatch,
+                    onToggleWearSyncEnabled = { viewModel.toggleWearSyncEnabled() },
+                    onToggleWearShowWeather = { viewModel.toggleWearShowWeatherOnTile() },
+                    onToggleWearHapticReminders = { viewModel.toggleWearHapticReminders() },
+                    onToggleWearQuickActions = { viewModel.toggleWearQuickActionsEnabled() },
+                    onSelectWearComplicationStyle = { style -> viewModel.setWearComplicationStyle(style) },
+                    onDismiss = { viewModel.setWearOsDialogOpen(false) }
                 )
             }
 
@@ -832,6 +853,10 @@ private fun SunriseAdaptiveWorkspace(
                 onOpenShare = {
                     drawerScope.launch { drawerState.close() }
                     viewModel.setShareDialogOpen(true)
+                },
+                onOpenWearOs = {
+                    drawerScope.launch { drawerState.close() }
+                    viewModel.setWearOsDialogOpen(true)
                 }
             )
         }
@@ -3104,7 +3129,8 @@ private fun SunriseNavigationDrawerSheet(
     onOpenNewWindow: () -> Unit = {},
     onPrintSchedulePdf: () -> Unit = {},
     onOpenSettings: () -> Unit,
-    onOpenShare: () -> Unit = {}
+    onOpenShare: () -> Unit = {},
+    onOpenWearOs: () -> Unit = {}
 ) {
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
@@ -3419,6 +3445,16 @@ private fun SunriseNavigationDrawerSheet(
                 modifier = Modifier
                     .padding(horizontal = 12.dp, vertical = 1.dp)
                     .height(48.dp)
+            )
+            NavigationDrawerItem(
+                label = { Text("Pixel Watch · Wear OS", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF00897B)) },
+                icon = { Icon(Icons.Default.Watch, contentDescription = null, tint = Color(0xFF00897B)) },
+                selected = false,
+                onClick = onOpenWearOs,
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .testTag("drawer_wear_os_button")
             )
             NavigationDrawerItem(
                 label = { Text("Share App & Calendars", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SunriseCoral) },

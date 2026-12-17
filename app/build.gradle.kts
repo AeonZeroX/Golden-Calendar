@@ -19,8 +19,8 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 26
     targetSdk = 36
-    versionCode = 22
-    versionName = "2.10.0"
+    versionCode = 23
+    versionName = "2.11.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -142,6 +142,7 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.play.services.wearable)
 
   debugImplementation(libs.androidx.compose.ui.tooling)
   debugImplementation(libs.androidx.compose.ui.test.manifest)

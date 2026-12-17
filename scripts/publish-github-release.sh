@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION_TAG="${1:-v2.10.0}"
+VERSION_TAG="${1:-v2.11.0}"
 DOCS_DIR="/storage/emulated/10/Documents"
 REPO_SLUG="AeonZeroX/SunriseCalendar"
 
@@ -41,6 +41,8 @@ ASSETS=()
 for f in \
   "$DOCS_DIR/SunriseCalendar-release.apk" \
   "$DOCS_DIR/SunriseCalendar-release.aab" \
+  "$DOCS_DIR/SunriseCalendar-wear-release.apk" \
+  "$DOCS_DIR/SunriseCalendar-wear-release.aab" \
   "$DOCS_DIR/SunriseCalendar-debug.apk"; do
   if [ -f "$f" ]; then
     ASSETS+=("$f")

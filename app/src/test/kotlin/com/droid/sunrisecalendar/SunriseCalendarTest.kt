@@ -2101,4 +2101,82 @@ class SunriseCalendarTest {
                 .contains("All 3 Meta social apps connected")
         )
     }
+
+    @Test
+    fun wearOsCompanionSync_snapshotSerialization_watchActions_complicationsAndSettingsWorkEndToEnd() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // 1. Serialize snapshot for Pixel Watch (events + live weather + Wear OS settings)
+        val state = vm.uiState.value
+        val snapshotJson = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.serializeSyncSnapshotJson(
+            events = repo.rawEvents.value,
+            weather = state.selectedDateWeather,
+            appConfig = state.appCustomization,
+            today = anchorDate
+        )
+        assertTrue(snapshotJson.contains("\"todayIso\":\"$anchorDate\""))
+        assertTrue(snapshotJson.contains("\"complicationStyle\":\"WEATHER_AND_NEXT\""))
+        assertTrue(snapshotJson.contains("\"events\":["))
+
+        // 2. Complication text across all 3 Pixel Watch face styles
+        com.droid.sunrisecalendar.model.WearComplicationStyle.entries.forEach { style ->
+            vm.setWearComplicationStyle(style)
+            val (shortText, longText) = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.buildWatchFaceComplicationText(
+                events = repo.rawEvents.value,
+                weather = state.selectedDateWeather,
+                appConfig = vm.uiState.value.appCustomization,
+                today = anchorDate,
+                nowTime = LocalTime.of(8, 0)
+            )
+            assertTrue(shortText.isNotBlank())
+            assertTrue(longText.isNotBlank())
+        }
+
+        // 3. Parse & apply watch-originated RSVP, Task Toggle, and Quick-Add Event commands to repository
+        val firstEvent = repo.rawEvents.value.first { it.platform != IntegrationPlatform.TASKS }
+        val rsvpCmd = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.parseWearActionPayload(
+            com.droid.sunrisecalendar.data.WearOsCompanionSyncService.PATH_ACTION_RSVP,
+            """{"eventId":"${firstEvent.id}","rsvp":"MAYBE"}"""
+        )
+        val rsvpMsg = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.applyWearActionToRepository(repo, rsvpCmd, anchorDate)
+        assertTrue(rsvpMsg.contains("Maybe"))
+        assertEquals(RsvpStatus.MAYBE, repo.rawEvents.value.first { it.id == firstEvent.id }.rsvpStatus)
+
+        val firstTask = repo.rawEvents.value.first { it.platform == IntegrationPlatform.TASKS }
+        val wasCompleted = firstTask.isCompleted
+        val taskCmd = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.parseWearActionPayload(
+            com.droid.sunrisecalendar.data.WearOsCompanionSyncService.PATH_ACTION_TOGGLE_TASK,
+            """{"eventId":"${firstTask.id}"}"""
+        )
+        com.droid.sunrisecalendar.data.WearOsCompanionSyncService.applyWearActionToRepository(repo, taskCmd, anchorDate)
+        assertEquals(!wasCompleted, repo.rawEvents.value.first { it.id == firstTask.id }.isCompleted)
+
+        val quickCmd = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.parseWearActionPayload(
+            com.droid.sunrisecalendar.data.WearOsCompanionSyncService.PATH_ACTION_QUICK_EVENT,
+            """{"title":"Walk the dog","durationMinutes":30}"""
+        )
+        val quickMsg = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.applyWearActionToRepository(
+            repo,
+            quickCmd,
+            anchorDate,
+            LocalTime.of(15, 0)
+        )
+        assertTrue(quickMsg.contains("Walk the dog"))
+        assertTrue(repo.rawEvents.value.any { it.title == "Walk the dog" && "#wearos" in it.tags })
+
+        // 4. Wear OS companion dialog & preference toggles
+        vm.setWearOsDialogOpen(true)
+        assertTrue(vm.uiState.value.isWearOsDialogOpen)
+        vm.toggleWearSyncEnabled()
+        assertFalse(vm.uiState.value.appCustomization.wearSyncEnabled)
+        vm.toggleWearShowWeatherOnTile()
+        assertFalse(vm.uiState.value.appCustomization.wearShowWeatherOnTile)
+        vm.toggleWearHapticReminders()
+        assertFalse(vm.uiState.value.appCustomization.wearHapticReminders)
+        vm.toggleWearQuickActionsEnabled()
+        assertFalse(vm.uiState.value.appCustomization.wearQuickActionsEnabled)
+        vm.setWearOsDialogOpen(false)
+        assertFalse(vm.uiState.value.isWearOsDialogOpen)
+    }
 }

@@ -47,6 +47,7 @@ import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
 import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
+import com.droid.sunrisecalendar.data.WearOsCompanionSyncService
 import com.droid.sunrisecalendar.model.BrowserLoginHandoff
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.SocialLoginConfirmation
@@ -95,6 +96,9 @@ class MainActivity : ComponentActivity() {
                 events = sqliteDataSource.loadEvents(),
                 notifiedKeys = sqliteDataSource.loadNotifiedEventKeys()
             )
+            activeViewModel?.let { vm ->
+                syncToPixelWatchAsync(repository, vm, showToast = false)
+            }
         }
 
         setContent {
@@ -157,6 +161,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onSyncPostgresNow = {
                         triggerBackgroundCloudAndPostgresSync(repository, calendarViewModel, manualTrigger = true)
+                    },
+                    onSyncToWearWatch = {
+                        syncToPixelWatchAsync(repository, calendarViewModel, showToast = true)
                     }
                 )
             }
@@ -1011,6 +1018,39 @@ class MainActivity : ComponentActivity() {
             SunriseWidgetProvider.refreshAllWidgets(applicationContext)
             if (manualTrigger) {
                 SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, statusMessage)
+            }
+        }
+    }
+
+    private fun syncToPixelWatchAsync(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        showToast: Boolean
+    ) {
+        val state = viewModel.uiState.value
+        val appConfig = state.appCustomization
+        if (!appConfig.wearSyncEnabled && !showToast) return
+        lifecycleScope.launch {
+            if (showToast) {
+                viewModel.updateWearWatchSyncStatus(
+                    state.wearWatchSyncStatus.copy(syncInProgress = true)
+                )
+            }
+            val resultStatus = withContext(Dispatchers.IO) {
+                WearOsCompanionSyncService.pushSnapshotToWatch(
+                    context = applicationContext,
+                    events = repository.rawEvents.value,
+                    weather = state.selectedDateWeather,
+                    appConfig = appConfig,
+                    today = state.today
+                )
+            }
+            viewModel.updateWearWatchSyncStatus(resultStatus)
+            if (showToast) {
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                    applicationContext,
+                    resultStatus.lastSyncedLabel
+                )
             }
         }
     }
