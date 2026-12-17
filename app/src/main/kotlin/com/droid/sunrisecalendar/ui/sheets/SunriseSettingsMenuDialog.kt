@@ -109,6 +109,7 @@ import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
 import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.ThirdPanelPlacement
 import com.droid.sunrisecalendar.model.TimeZoneSyncOption
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
@@ -153,6 +154,13 @@ fun SunriseSettingsMenuDialog(
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onToggleDarkMode: () -> Unit = {},
     onToggleSocialIntegrationPanel: () -> Unit = {},
+    onTogglePanelsControlMenu: () -> Unit = {},
+    onSelectThirdPanelPlacement: (ThirdPanelPlacement) -> Unit = {},
+    onResizeCalendarPanelBy: (Float) -> Unit = {},
+    onResizeMainEventsPanelBy: (Float) -> Unit = {},
+    onResizeEventDescriptorPanelBy: (Float) -> Unit = {},
+    onResizeThirdPanelBottomBy: (Float) -> Unit = {},
+    onResetPanelSizes: () -> Unit = {},
     onSelectUiScale: (UiScalePreset) -> Unit,
     onSelectLayoutOverride: (LayoutOverrideMode) -> Unit = {},
     onOpenOnboardingAndSso: () -> Unit = {},
@@ -592,6 +600,150 @@ fun SunriseSettingsMenuDialog(
                                         )
                                     }
                                 }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                // Panels Menu & Smaller Foldable (Pixel Fold) 3rd-Panel Placement Controls
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_panels_section"),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Panels View & Pixel Fold 3rd-Panel Layout",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text(
+                                                text = "Expand Panels Resize Bar on Workspace",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Collapse when not in use to keep more calendar space; expand anytime with 1 tap.",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = appCustomization.showPanelsControlMenu,
+                                            onCheckedChange = { onTogglePanelsControlMenu() },
+                                            modifier = Modifier.testTag("settings_show_panels_bar_switch")
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "3rd Panel (Event Descriptor) Position",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = appCustomization.thirdPanelPlacement.description,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ThirdPanelPlacement.entries.forEach { placement ->
+                                            FilterChip(
+                                                selected = appCustomization.thirdPanelPlacement == placement,
+                                                onClick = { onSelectThirdPanelPlacement(placement) },
+                                                label = { Text(placement.label, fontSize = 10.sp) },
+                                                modifier = Modifier.testTag("settings_third_panel_placement_${placement.name}")
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onResizeCalendarPanelBy(-28f) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Cal −", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onResizeCalendarPanelBy(28f) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Cal + (${appCustomization.calendarPanelWidthDp.toInt()})", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onResizeMainEventsPanelBy(-0.15f) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Events −", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onResizeMainEventsPanelBy(0.15f) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Events +", fontSize = 10.sp)
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val isVerticalDock = appCustomization.thirdPanelPlacement == ThirdPanelPlacement.BOTTOM_DOCK ||
+                                            appCustomization.thirdPanelPlacement == ThirdPanelPlacement.LEFT_UNDER_CALENDAR
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (isVerticalDock) onResizeThirdPanelBottomBy(-24f) else onResizeEventDescriptorPanelBy(-28f)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("3rd Pane −", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (isVerticalDock) onResizeThirdPanelBottomBy(24f) else onResizeEventDescriptorPanelBy(28f)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            val sizeVal = if (isVerticalDock) {
+                                                appCustomization.thirdPanelBottomHeightDp.toInt()
+                                            } else {
+                                                appCustomization.inspectorPanelWidthDp.toInt()
+                                            }
+                                            Text("3rd Pane + ($sizeVal)", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onResetPanelSizes() },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("settings_reset_panel_sizes_button")
+                                        ) {
+                                            Text("Reset Panels", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Text(
                                     text = "Display & Font Scaling",

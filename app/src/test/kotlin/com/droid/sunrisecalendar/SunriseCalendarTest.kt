@@ -2179,4 +2179,73 @@ class SunriseCalendarTest {
         vm.setWearOsDialogOpen(false)
         assertFalse(vm.uiState.value.isWearOsDialogOpen)
     }
+
+    @Test
+    fun collapsiblePanelsMenu_andFoldableThirdPanelPlacement_resolveAndPersistCleanly() {
+        // 1. Pixel Fold / Smaller Foldable (740dp -> FOLDABLE_DUAL_PANE) can dock 3rd panel anywhere on screen
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.HIDDEN,
+            CalendarDateUtils.resolveThirdPanelPlacement(
+                adaptiveLayoutMode = AdaptiveLayoutMode.FOLDABLE_DUAL_PANE,
+                windowWidthDp = 740,
+                layoutOverrideMode = com.droid.sunrisecalendar.model.LayoutOverrideMode.AUTO_DETECT,
+                requestedPlacement = com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO
+            )
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK,
+            CalendarDateUtils.resolveThirdPanelPlacement(
+                adaptiveLayoutMode = AdaptiveLayoutMode.FOLDABLE_DUAL_PANE,
+                windowWidthDp = 740,
+                layoutOverrideMode = com.droid.sunrisecalendar.model.LayoutOverrideMode.AUTO_DETECT,
+                requestedPlacement = com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK
+            )
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.LEFT_UNDER_CALENDAR,
+            CalendarDateUtils.resolveThirdPanelPlacement(
+                adaptiveLayoutMode = AdaptiveLayoutMode.FOLDABLE_DUAL_PANE,
+                windowWidthDp = 740,
+                layoutOverrideMode = com.droid.sunrisecalendar.model.LayoutOverrideMode.AUTO_DETECT,
+                requestedPlacement = com.droid.sunrisecalendar.model.ThirdPanelPlacement.LEFT_UNDER_CALENDAR
+            )
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.RIGHT_SIDE,
+            CalendarDateUtils.resolveThirdPanelPlacement(
+                adaptiveLayoutMode = AdaptiveLayoutMode.FOLDABLE_DUAL_PANE,
+                windowWidthDp = 740,
+                layoutOverrideMode = com.droid.sunrisecalendar.model.LayoutOverrideMode.AUTO_DETECT,
+                requestedPlacement = com.droid.sunrisecalendar.model.ThirdPanelPlacement.RIGHT_SIDE
+            )
+        )
+        // Compact phone gracefully adapts RIGHT_SIDE / LEFT_UNDER_CALENDAR to BOTTOM_DOCK
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK,
+            CalendarDateUtils.resolveThirdPanelPlacement(
+                adaptiveLayoutMode = AdaptiveLayoutMode.COMPACT,
+                windowWidthDp = 412,
+                layoutOverrideMode = com.droid.sunrisecalendar.model.LayoutOverrideMode.AUTO_DETECT,
+                requestedPlacement = com.droid.sunrisecalendar.model.ThirdPanelPlacement.RIGHT_SIDE
+            )
+        )
+
+        // 2. Collapsible Panels menu & 3rd panel placement/height state in CalendarViewModel
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertFalse(vm.uiState.value.appCustomization.showPanelsControlMenu)
+        vm.togglePanelsControlMenu()
+        assertTrue(vm.uiState.value.appCustomization.showPanelsControlMenu)
+        vm.setThirdPanelPlacement(com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK)
+        assertEquals(
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK,
+            vm.uiState.value.appCustomization.thirdPanelPlacement
+        )
+        vm.resizeThirdPanelBottomBy(40f)
+        assertEquals(260f, vm.uiState.value.appCustomization.thirdPanelBottomHeightDp, 0.01f)
+        vm.resetPanelSizes()
+        assertEquals(220f, vm.uiState.value.appCustomization.thirdPanelBottomHeightDp, 0.01f)
+        vm.setPanelsControlMenuExpanded(false)
+        assertFalse(vm.uiState.value.appCustomization.showPanelsControlMenu)
+    }
 }

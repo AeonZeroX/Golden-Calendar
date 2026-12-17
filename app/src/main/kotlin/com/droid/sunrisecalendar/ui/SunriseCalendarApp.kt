@@ -143,6 +143,7 @@ import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.model.ThirdPanelPlacement
 import com.droid.sunrisecalendar.model.WeatherLocationPreset
 import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
 import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
@@ -523,6 +524,13 @@ fun SunriseCalendarApp(
                     onSelectThemeMode = { viewModel.setAppThemeMode(it) },
                     onToggleDarkMode = { viewModel.toggleDarkMode() },
                     onToggleSocialIntegrationPanel = { viewModel.toggleSocialIntegrationPanel() },
+                    onTogglePanelsControlMenu = { viewModel.togglePanelsControlMenu() },
+                    onSelectThirdPanelPlacement = { viewModel.setThirdPanelPlacement(it) },
+                    onResizeCalendarPanelBy = { viewModel.resizeCalendarPanelBy(it) },
+                    onResizeMainEventsPanelBy = { viewModel.resizeMainEventsPanelBy(it) },
+                    onResizeEventDescriptorPanelBy = { viewModel.resizeEventDescriptorPanelBy(it) },
+                    onResizeThirdPanelBottomBy = { viewModel.resizeThirdPanelBottomBy(it) },
+                    onResetPanelSizes = { viewModel.resetPanelSizes() },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
                     onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
                     onOpenOnboardingAndSso = { viewModel.reopenOnboarding() },
@@ -707,8 +715,19 @@ private fun SunriseAdaptiveWorkspace(
     val context = LocalContext.current
     val monthTitleFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     val isWideLayout = adaptiveLayoutMode != AdaptiveLayoutMode.COMPACT
-    val showThreePaneDesktop = adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK &&
-        (windowWidthDp >= 1360 || state.layoutOverrideMode == com.droid.sunrisecalendar.model.LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
+    val resolvedThirdPanelPlacement = CalendarDateUtils.resolveThirdPanelPlacement(
+        adaptiveLayoutMode = adaptiveLayoutMode,
+        windowWidthDp = windowWidthDp,
+        layoutOverrideMode = state.layoutOverrideMode,
+        requestedPlacement = state.appCustomization.thirdPanelPlacement
+    )
+    val hasInlineThirdPanel = resolvedThirdPanelPlacement != ThirdPanelPlacement.HIDDEN
+    val showRightThirdPanel = resolvedThirdPanelPlacement == ThirdPanelPlacement.RIGHT_SIDE
+    val showBottomThirdPanel = resolvedThirdPanelPlacement == ThirdPanelPlacement.BOTTOM_DOCK
+    val showLeftUnderCalendarThirdPanel = resolvedThirdPanelPlacement == ThirdPanelPlacement.LEFT_UNDER_CALENDAR
+    val connectedThreadsOrIgHandle = state.socialAuthSessions
+        .firstOrNull { (it.provider == SsoProvider.THREADS || it.provider == SsoProvider.INSTAGRAM) && it.isConnected }
+        ?.accountHandle.orEmpty()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     var isTextInputFocused by remember { mutableStateOf(false) }
@@ -1475,20 +1494,72 @@ private fun SunriseAdaptiveWorkspace(
         }
     ) { innerPadding ->
         if (!isWideLayout) {
-            // COMPACT PHONE SINGLE-PANE VIEW
-            Box(
+            // COMPACT PHONE / OUTER FOLDABLE VIEW (supports optional Bottom Dock 3rd Panel!)
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                ActiveCalendarViewContent(
-                    state = state,
-                    viewModel = viewModel,
-                    onRefreshSystemWidget = onRefreshSystemWidget
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    ActiveCalendarViewContent(
+                        state = state,
+                        viewModel = viewModel,
+                        onRefreshSystemWidget = onRefreshSystemWidget
+                    )
+                }
+                if (showBottomThirdPanel) {
+                    SunriseHorizontalResizeHandle(
+                        testTag = "resize_handle_bottom_descriptor",
+                        onDragDeltaDp = { deltaDp -> viewModel.resizeThirdPanelBottomBy(-deltaDp) },
+                        onReset = { viewModel.resetPanelSizes() }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(state.appCustomization.thirdPanelBottomHeightDp.dp)
+                            .testTag("third_panel_dock_BOTTOM_DOCK")
+                    ) {
+                        SunriseInlineEventInspector(
+                            selectedDate = state.selectedDate,
+                            inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
+                            connectedThreadsHandle = connectedThreadsOrIgHandle,
+                            onEdit = { viewModel.openEditEvent(it) },
+                            onDelete = { viewModel.deleteEvent(it) },
+                            onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
+                            onCreateNew = { viewModel.openCreateEvent(state.selectedDate) },
+                            onCreateFbEvent = {
+                                viewModel.openCreateEvent(
+                                    defaultDate = state.selectedDate,
+                                    entryType = CreationEntryType.EVENT,
+                                    initialPlatform = IntegrationPlatform.FACEBOOK
+                                )
+                            },
+                            onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                            onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         } else {
-            // FOLDABLE DUAL-PANE & TABLET / GOOGLEBOOK MULTI-PANE WORKSPACE
+            // FOLDABLE DUAL-PANE (e.g. Pixel Fold) & TABLET / GOOGLEBOOK MULTI-PANE WORKSPACE
+            val effectiveCalendarWidthDp = when {
+                showRightThirdPanel && windowWidthDp < 1000 ->
+                    state.appCustomization.calendarPanelWidthDp.coerceAtMost((windowWidthDp * 0.28f).coerceAtLeast(180f))
+                windowWidthDp in 600..999 ->
+                    state.appCustomization.calendarPanelWidthDp.coerceAtMost((windowWidthDp - 310).coerceAtLeast(190).toFloat())
+                else -> state.appCustomization.calendarPanelWidthDp
+            }
+            val effectiveRightDescriptorWidthDp = if (showRightThirdPanel && windowWidthDp < 1000) {
+                state.appCustomization.inspectorPanelWidthDp.coerceAtMost((windowWidthDp * 0.30f).coerceAtLeast(180f))
+            } else {
+                state.appCustomization.inspectorPanelWidthDp
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1540,31 +1611,71 @@ private fun SunriseAdaptiveWorkspace(
 
                 VerticalDivider(color = SunriseDivider, thickness = 1.dp)
 
-                // Left Pane (User-Resizable Calendar View Sidebar)
-                SunriseDualPaneLeftSidebar(
-                    monthGridDates = state.monthGridDates,
-                    selectedDate = state.selectedDate,
-                    today = state.today,
-                    weather = state.selectedDateWeather,
-                    eventsByDate = state.eventsByDate,
-                    accounts = state.platformAccounts,
-                    onSelectDate = { viewModel.selectDate(it) },
-                    onOpenLoginPrompt = { platform ->
-                        when (platform) {
-                            IntegrationPlatform.GOOGLE_CALENDAR -> viewModel.openSsoPrompt(SsoProvider.GOOGLE)
-                            IntegrationPlatform.MICROSOFT -> viewModel.openSsoPrompt(SsoProvider.MICROSOFT)
-                            IntegrationPlatform.FACEBOOK -> viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
-                            IntegrationPlatform.THREADS -> viewModel.openSsoPrompt(SsoProvider.THREADS)
-                            else -> viewModel.openPlatformLoginPrompt(platform)
-                        }
-                    },
-                    onTogglePlatform = { viewModel.togglePlatform(it) },
-                    onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
+                // Left Pane: User-Resizable Calendar View Sidebar (+ optional Stacked 3rd Panel below on Pixel Fold!)
+                Column(
                     modifier = Modifier
-                        .width(state.appCustomization.calendarPanelWidthDp.dp)
+                        .width(effectiveCalendarWidthDp.dp)
                         .fillMaxHeight()
                         .testTag("resizable_calendar_panel")
-                )
+                ) {
+                    SunriseDualPaneLeftSidebar(
+                        monthGridDates = state.monthGridDates,
+                        selectedDate = state.selectedDate,
+                        today = state.today,
+                        weather = state.selectedDateWeather,
+                        eventsByDate = state.eventsByDate,
+                        accounts = state.platformAccounts,
+                        onSelectDate = { viewModel.selectDate(it) },
+                        onOpenLoginPrompt = { platform ->
+                            when (platform) {
+                                IntegrationPlatform.GOOGLE_CALENDAR -> viewModel.openSsoPrompt(SsoProvider.GOOGLE)
+                                IntegrationPlatform.MICROSOFT -> viewModel.openSsoPrompt(SsoProvider.MICROSOFT)
+                                IntegrationPlatform.FACEBOOK -> viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
+                                IntegrationPlatform.THREADS -> viewModel.openSsoPrompt(SsoProvider.THREADS)
+                                else -> viewModel.openPlatformLoginPrompt(platform)
+                            }
+                        },
+                        onTogglePlatform = { viewModel.togglePlatform(it) },
+                        onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+
+                    if (showLeftUnderCalendarThirdPanel) {
+                        SunriseHorizontalResizeHandle(
+                            testTag = "resize_handle_left_descriptor",
+                            onDragDeltaDp = { deltaDp -> viewModel.resizeThirdPanelBottomBy(-deltaDp) },
+                            onReset = { viewModel.resetPanelSizes() }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(state.appCustomization.thirdPanelBottomHeightDp.dp)
+                                .testTag("third_panel_dock_LEFT_UNDER_CALENDAR")
+                        ) {
+                            SunriseInlineEventInspector(
+                                selectedDate = state.selectedDate,
+                                inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
+                                connectedThreadsHandle = connectedThreadsOrIgHandle,
+                                onEdit = { viewModel.openEditEvent(it) },
+                                onDelete = { viewModel.deleteEvent(it) },
+                                onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
+                                onCreateNew = { viewModel.openCreateEvent(state.selectedDate) },
+                                onCreateFbEvent = {
+                                    viewModel.openCreateEvent(
+                                        defaultDate = state.selectedDate,
+                                        entryType = CreationEntryType.EVENT,
+                                        initialPlatform = IntegrationPlatform.FACEBOOK
+                                    )
+                                },
+                                onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                                onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
 
                 // Draggable Splitter Handle 1: Calendar View <-> Main Events View
                 SunriseVerticalResizeHandle(
@@ -1573,59 +1684,159 @@ private fun SunriseAdaptiveWorkspace(
                     onReset = { viewModel.resetPanelSizes() }
                 )
 
-                // Center Pane: User-Resizable Main Events View + Precision Panel Resize Controls
+                // Center Pane: Collapsible Panels Menu + User-Resizable Main Events View (+ optional Bottom Dock 3rd Panel!)
                 Column(
                     modifier = Modifier
                         .weight(state.appCustomization.mainEventsPanelWeight)
-                        .widthIn(min = 240.dp)
+                        .widthIn(min = 210.dp)
                         .fillMaxHeight()
                         .testTag("resizable_main_events_panel")
                 ) {
-                    Row(
+                    // Collapsible Panels Menu Header Bar (compact 1-tap toggle so workspace stays spacious until needed)
+                    val panelsExpanded = state.appCustomization.showPanelsControlMenu
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .testTag("panel_resize_controls_bar"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "PANELS",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        PanelQuickResizeStepper(
-                            label = "Calendar ${state.appCustomization.calendarPanelWidthDp.toInt()}dp",
-                            onShrink = { viewModel.resizeCalendarPanelBy(-28f) },
-                            onGrow = { viewModel.resizeCalendarPanelBy(28f) }
-                        )
-                        PanelQuickResizeStepper(
-                            label = "Events ${(state.appCustomization.mainEventsPanelWeight * 100).toInt()}%",
-                            onShrink = { viewModel.resizeMainEventsPanelBy(-0.15f) },
-                            onGrow = { viewModel.resizeMainEventsPanelBy(0.15f) }
-                        )
-                        if (showThreePaneDesktop) {
-                            PanelQuickResizeStepper(
-                                label = "Descriptor ${state.appCustomization.inspectorPanelWidthDp.toInt()}dp",
-                                onShrink = { viewModel.resizeEventDescriptorPanelBy(-28f) },
-                                onGrow = { viewModel.resizeEventDescriptorPanelBy(28f) }
-                            )
-                        }
-                        Text(
-                            text = "Reset",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = SunriseCoral,
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { viewModel.resetPanelSizes() }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .testTag("reset_panel_sizes_button")
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.togglePanelsControlMenu() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("toggle_panels_menu_button")
+                            ) {
+                                Text(
+                                    text = if (panelsExpanded) "PANELS ▴" else "PANELS ▾",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SunriseCoral
+                                )
+                                Text(
+                                    text = "3rd Pane: ${resolvedThirdPanelPlacement.shortLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (panelsExpanded) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SunriseCoral,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { viewModel.resetPanelSizes() }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag("reset_panel_sizes_button")
+                                    )
+                                    Text(
+                                        text = "Hide",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { viewModel.setPanelsControlMenuExpanded(false) }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag("collapse_panels_menu_button")
+                                    )
+                                }
+                            }
+                        }
+
+                        if (panelsExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 6.dp)
+                                    .testTag("panel_resize_controls_bar"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PanelQuickResizeStepper(
+                                        label = "Calendar ${state.appCustomization.calendarPanelWidthDp.toInt()}dp",
+                                        onShrink = { viewModel.resizeCalendarPanelBy(-28f) },
+                                        onGrow = { viewModel.resizeCalendarPanelBy(28f) }
+                                    )
+                                    PanelQuickResizeStepper(
+                                        label = "Events ${(state.appCustomization.mainEventsPanelWeight * 100).toInt()}%",
+                                        onShrink = { viewModel.resizeMainEventsPanelBy(-0.15f) },
+                                        onGrow = { viewModel.resizeMainEventsPanelBy(0.15f) }
+                                    )
+                                    if (showRightThirdPanel) {
+                                        PanelQuickResizeStepper(
+                                            label = "Descriptor ${state.appCustomization.inspectorPanelWidthDp.toInt()}dp",
+                                            onShrink = { viewModel.resizeEventDescriptorPanelBy(-28f) },
+                                            onGrow = { viewModel.resizeEventDescriptorPanelBy(28f) }
+                                        )
+                                    } else if (showBottomThirdPanel || showLeftUnderCalendarThirdPanel) {
+                                        PanelQuickResizeStepper(
+                                            label = "3rd Pane ${state.appCustomization.thirdPanelBottomHeightDp.toInt()}dp",
+                                            onShrink = { viewModel.resizeThirdPanelBottomBy(-24f) },
+                                            onGrow = { viewModel.resizeThirdPanelBottomBy(24f) }
+                                        )
+                                    }
+                                }
+
+                                // 3rd Panel Position Selector (lets Pixel Fold / smaller foldable users dock 3rd pane anywhere!)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "3rd Panel:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ThirdPanelPlacement.entries.forEach { placement ->
+                                        val isSelected = state.appCustomization.thirdPanelPlacement == placement
+                                        Surface(
+                                            color = if (isSelected) SunriseCoral else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { viewModel.setThirdPanelPlacement(placement) }
+                                                .testTag("panels_menu_placement_${placement.name}")
+                                        ) {
+                                            Text(
+                                                text = placement.shortLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                     Box(
                         modifier = Modifier
@@ -1638,13 +1849,45 @@ private fun SunriseAdaptiveWorkspace(
                             onRefreshSystemWidget = onRefreshSystemWidget
                         )
                     }
+
+                    // Bottom Dock 3rd Panel (ideal for Pixel Fold & smaller foldables!)
+                    if (showBottomThirdPanel) {
+                        SunriseHorizontalResizeHandle(
+                            testTag = "resize_handle_bottom_descriptor",
+                            onDragDeltaDp = { deltaDp -> viewModel.resizeThirdPanelBottomBy(-deltaDp) },
+                            onReset = { viewModel.resetPanelSizes() }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(state.appCustomization.thirdPanelBottomHeightDp.dp)
+                                .testTag("third_panel_dock_BOTTOM_DOCK")
+                        ) {
+                            SunriseInlineEventInspector(
+                                selectedDate = state.selectedDate,
+                                inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
+                                connectedThreadsHandle = connectedThreadsOrIgHandle,
+                                onEdit = { viewModel.openEditEvent(it) },
+                                onDelete = { viewModel.deleteEvent(it) },
+                                onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
+                                onCreateNew = { viewModel.openCreateEvent(state.selectedDate) },
+                                onCreateFbEvent = {
+                                    viewModel.openCreateEvent(
+                                        defaultDate = state.selectedDate,
+                                        entryType = CreationEntryType.EVENT,
+                                        initialPlatform = IntegrationPlatform.FACEBOOK
+                                    )
+                                },
+                                onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
+                                onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
 
-                // Tablet & Googlebook 3rd Pane: User-Resizable Inline Event Descriptor Dock
-                if (showThreePaneDesktop) {
-                    val connectedThreadsHandle = state.socialAuthSessions
-                        .firstOrNull { (it.provider == SsoProvider.THREADS || it.provider == SsoProvider.INSTAGRAM) && it.isConnected }
-                        ?.accountHandle.orEmpty()
+                // Right-Side 3rd Pane: User-Resizable Inline Event Descriptor Dock (Tablets, Googlebook, or Pixel Fold when set to Right!)
+                if (showRightThirdPanel) {
                     // Draggable Splitter Handle 2: Main Events View <-> Event Descriptor
                     SunriseVerticalResizeHandle(
                         testTag = "resize_handle_main_descriptor",
@@ -1654,7 +1897,7 @@ private fun SunriseAdaptiveWorkspace(
                     SunriseInlineEventInspector(
                         selectedDate = state.selectedDate,
                         inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
-                        connectedThreadsHandle = connectedThreadsHandle,
+                        connectedThreadsHandle = connectedThreadsOrIgHandle,
                         onEdit = { viewModel.openEditEvent(it) },
                         onDelete = { viewModel.deleteEvent(it) },
                         onUpdateRsvp = { id, status -> viewModel.updateRsvpStatus(id, status) },
@@ -1669,7 +1912,7 @@ private fun SunriseAdaptiveWorkspace(
                         onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
                         onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
                         modifier = Modifier
-                            .width(state.appCustomization.inspectorPanelWidthDp.dp)
+                            .width(effectiveRightDescriptorWidthDp.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -1678,7 +1921,7 @@ private fun SunriseAdaptiveWorkspace(
     }
     }
 
-    // Event Detail Modal (used on Phone & Foldable 2-pane when an event is tapped)
+    // Event Detail Modal (used when inline 3rd panel is hidden)
     val connectedThreadsHandle = state.socialAuthSessions
         .firstOrNull { it.provider == SsoProvider.THREADS && it.isConnected }
         ?.accountHandle.orEmpty()
@@ -1686,7 +1929,7 @@ private fun SunriseAdaptiveWorkspace(
         .firstOrNull { it.provider == SsoProvider.FACEBOOK && it.isConnected }
         ?.accountHandle.orEmpty()
 
-    if (!showThreePaneDesktop) {
+    if (!hasInlineThirdPanel) {
         state.inspectingEvent?.let { inspecting ->
             EventDetailDialog(
                 event = inspecting,

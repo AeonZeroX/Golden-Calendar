@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sunrise Calendar — Unified Schedule, Social Events &amp; Live Weather for Android</title>
-  <meta name="description" content="Sunrise Calendar Remix (v2.11.0) brings Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO with external browser fallback and login confirmations, Wear OS Pixel Watch app + Tile + Watch Face Complication, Google Maps mini-maps, hourly live weather, and resizable 3-panel layouts to Android, Pixel, Foldables, Googlebook, and Pixel Watch." />
+  <meta name="description" content="Sunrise Calendar Remix (v2.12.0) brings Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO, Wear OS Pixel Watch support, collapsible Panels controls with Pixel Fold 3rd-panel docking, Google Maps mini-maps, and hourly live weather to Android, Pixel Fold, Foldables, Googlebook, and Pixel Watch." />
   <meta property="og:title" content="Sunrise Calendar for Android, Foldables &amp; Googlebook" />
   <meta property="og:description" content="One sunlit calendar for Google, Outlook 365, Facebook Events, Instagram &amp; Threads — with live hourly weather, mini maps, and resizable widgets." />
   <meta property="og:type" content="website" />
@@ -825,14 +825,14 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="pill-badge">✨ Version 2.11.0 · Now with Wear OS for Pixel Watch!</div>
+          <div class="pill-badge">✨ Version 2.12.0 · Pixel Fold 3rd-Panel Docking, Collapsible Panels &amp; Wear OS</div>
           <h1>Every calendar &amp; social event, <span class="gradient-text">in one sunlit view.</span></h1>
           <p class="hero-sub">
-            A modern native Jetpack Compose revival of classic Sunrise Calendar — unifying Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO, a standalone Wear OS Pixel Watch app (with Tile &amp; Watch Face Complication), auto-resolved Google Maps mini-maps, hourly live weather, and user-resizable multi-pane layouts.
+            A modern native Jetpack Compose revival of classic Sunrise Calendar — unifying Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO, a standalone Wear OS Pixel Watch app (with Tile &amp; Watch Face Complication), collapsible Panels controls with flexible Pixel Fold 3rd-panel docking, auto-resolved Google Maps mini-maps, and hourly live weather.
           </p>
           <div class="cta-row">
             <a class="btn-primary" id="heroApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk">
-              ⬇ Download Android APK (v2.11.0)
+              ⬇ Download Android APK (v2.12.0)
             </a>
             <a class="btn-secondary" id="heroWearApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk">
               ⌚ Pixel Watch APK (Wear OS)
@@ -941,7 +941,20 @@
         <div class="changelog-grid">
           <article class="release-card featured">
             <div class="release-head">
-              <span class="ver-tag">✨ v2.11.0 · Latest</span>
+              <span class="ver-tag">✨ v2.12.0 · Latest</span>
+              <span class="release-kind">Pixel Fold &amp; Panels UX</span>
+            </div>
+            <h3>Collapsible Panels Menu &amp; Pixel Fold 3rd-Panel Docking</h3>
+            <ul class="release-list">
+              <li><strong>Collapsible Panels Menu:</strong> Panels toolbar now starts neatly collapsed (<code>PANELS ▾</code>) to maximize schedule space and expands on demand with 1 tap.</li>
+              <li><strong>Panels in Main Settings:</strong> Full panel sizing, collapse toggle, and 3rd-panel placement controls integrated directly into the unified Main Settings menu.</li>
+              <li><strong>3rd Panel Anywhere on Pixel Fold:</strong> Smaller foldable users can now dock the Event Descriptor &amp; Mini-Map panel at the <em>Bottom</em>, <em>Under Calendar (Left)</em>, or on the <em>Right Side</em> — or keep it hidden as a tap-to-open modal.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.11.0</span>
               <span class="release-kind">Wear OS · Pixel Watch</span>
             </div>
             <h3>Full Pixel Watch &amp; Wear OS Companion</h3>
@@ -1145,7 +1158,7 @@
         <div class="download-panel">
           <div>
             <div class="section-kicker">Get Sunrise Calendar</div>
-            <h2>Download v2.11.0 for Android &amp; Pixel Watch</h2>
+            <h2>Download v2.12.0 for Android &amp; Pixel Watch</h2>
             <p class="section-sub" style="margin-bottom: 18px;">
               Install the signed release APKs right now on Android phones, Pixel devices, foldables, tablets, Googlebook, and Pixel Watch (Wear OS) — or grab the signed Play Store App Bundles (<code>.aab</code>) from GitHub Releases.
             </p>
@@ -1168,7 +1181,7 @@
           <div class="download-box-card">
             <div class="release-meta">
               <strong>Latest Release</strong>
-              <span>v2.11.0 (Phone Build 23 · Wear Build 2301)</span>
+              <span>v2.12.0 (Phone Build 24 · Wear Build 2401)</span>
             </div>
             <div class="release-meta">
               <strong>Compatibility</strong>
@@ -1201,7 +1214,7 @@
 
   <footer>
     <div class="container footer-row">
-      <div><strong>Sunrise Calendar Remix</strong> · Built with Kotlin, Jetpack Compose &amp; Wear OS · v2.11.0</div>
+      <div><strong>Sunrise Calendar Remix</strong> · Built with Kotlin, Jetpack Compose &amp; Wear OS · v2.12.0</div>
       <div class="footer-links">
         <a href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener">GitHub Repo</a>
         <a href="https://github.com/AeonZeroX/SunriseCalendar/releases" target="_blank" rel="noopener">Releases</a>
@@ -1249,7 +1262,7 @@
         shareBtn.addEventListener("click", function () {
           var shareData = {
             title: "Sunrise Calendar for Android & Pixel Watch",
-            text: "Check out Sunrise Calendar v2.11.0 — Google, Outlook 365, Facebook/Instagram/Threads SSO, Wear OS for Pixel Watch & hourly live weather!",
+            text: "Check out Sunrise Calendar v2.12.0 — Google, Outlook 365, Facebook/Instagram/Threads SSO, Pixel Fold 3rd-panel docking, Wear OS for Pixel Watch & hourly live weather!",
             url: window.location.href
           };
           if (navigator.share) {

@@ -457,19 +457,45 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("widget_body_MONTH").assertExists()
 
-        // 7. Test Foldable Dual-Pane & Tablet/Googlebook layouts
+        // 7. Test Foldable Dual-Pane (Pixel Fold) collapsible Panels menu + optional 3rd panel placement + Tablet/Googlebook layouts
         viewModel.setViewMode(CalendarViewMode.AGENDA)
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_FOLDABLE_DUAL_PANE)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("foldable_dual_pane_workspace").assertExists()
-
+        // Panels menu starts collapsed cleanly to preserve foldable screen real estate
+        composeTestRule.onNodeWithTag("toggle_panels_menu_button").assertExists()
+        composeTestRule.onNodeWithTag("panel_resize_controls_bar").assertDoesNotExist()
+        // Expand Panels menu & dock the 3rd Event Descriptor panel on Pixel Fold (Bottom Dock, then Left Under Calendar)
+        viewModel.togglePanelsControlMenu()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("panel_resize_controls_bar").assertExists()
+        composeTestRule.onNodeWithTag("panels_menu_placement_BOTTOM_DOCK").assertExists()
+        composeTestRule.onNodeWithTag("panels_menu_placement_LEFT_UNDER_CALENDAR").assertExists()
+        composeTestRule.onNodeWithTag("collapse_panels_menu_button").assertExists()
+        viewModel.setThirdPanelPlacement(com.droid.sunrisecalendar.model.ThirdPanelPlacement.BOTTOM_DOCK)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("third_panel_dock_BOTTOM_DOCK").assertExists()
+        composeTestRule.onNodeWithTag("resize_handle_bottom_descriptor").assertExists()
+        viewModel.setThirdPanelPlacement(com.droid.sunrisecalendar.model.ThirdPanelPlacement.LEFT_UNDER_CALENDAR)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("third_panel_dock_LEFT_UNDER_CALENDAR").assertExists()
+        composeTestRule.onNodeWithTag("resize_handle_left_descriptor").assertExists()
+        viewModel.setPanelsControlMenuExpanded(false)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("panel_resize_controls_bar").assertDoesNotExist()
+        // Restore AUTO and verify Tablet/Googlebook 3-pane desktop
+        viewModel.setThirdPanelPlacement(com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO)
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("EVENT INSPECTOR").assertExists()
         composeTestRule.onNodeWithTag("resize_handle_calendar_main").assertExists()
         composeTestRule.onNodeWithTag("resize_handle_main_descriptor").assertExists()
+        viewModel.setPanelsControlMenuExpanded(true)
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("panel_resize_controls_bar").assertExists()
         composeTestRule.onNodeWithTag("reset_panel_sizes_button").assertExists()
+        viewModel.setPanelsControlMenuExpanded(false)
+        composeTestRule.waitForIdle()
 
         // Verify Side Pane automatically resolves Google Maps links into a live Mini Map for FB Events
         viewModel.addFacebookEventFromUrl(
@@ -501,6 +527,9 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("settings_theme_mode_DARK").assertExists()
         composeTestRule.onNodeWithTag("settings_show_social_panel_switch").assertExists()
         composeTestRule.onNodeWithTag("settings_layout_mode_AUTO_DETECT").assertExists()
+        composeTestRule.onNodeWithTag("settings_panels_section").assertExists()
+        composeTestRule.onNodeWithTag("settings_show_panels_bar_switch").assertExists()
+        composeTestRule.onNodeWithTag("settings_third_panel_placement_BOTTOM_DOCK").assertExists()
         composeTestRule.onNodeWithTag("settings_ui_scale_STANDARD_100").assertExists()
         viewModel.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
         composeTestRule.waitForIdle()

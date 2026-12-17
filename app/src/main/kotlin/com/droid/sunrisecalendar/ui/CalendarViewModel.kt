@@ -34,6 +34,7 @@ import com.droid.sunrisecalendar.data.OAuthTokenResult
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.SunriseUserProfile
+import com.droid.sunrisecalendar.model.ThirdPanelPlacement
 import com.droid.sunrisecalendar.model.TwoFactorAuthState
 import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WearComplicationStyle
@@ -519,13 +520,44 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(appCustomization = updated)
     }
 
+    fun resizeThirdPanelBottomBy(deltaDp: Float) {
+        val current = _uiState.value.appCustomization
+        val nextHeight = (current.thirdPanelBottomHeightDp + deltaDp).coerceIn(140f, 420f)
+        val updated = current.copy(thirdPanelBottomHeightDp = nextHeight)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun setPanelsControlMenuExpanded(expanded: Boolean) {
+        val updated = _uiState.value.appCustomization.copy(showPanelsControlMenu = expanded)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (expanded) "Expanded Panels resize & layout menu" else "Collapsed Panels menu"
+        )
+    }
+
+    fun togglePanelsControlMenu() {
+        setPanelsControlMenuExpanded(!_uiState.value.appCustomization.showPanelsControlMenu)
+    }
+
+    fun setThirdPanelPlacement(placement: ThirdPanelPlacement) {
+        val updated = _uiState.value.appCustomization.copy(thirdPanelPlacement = placement)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "3rd Event Descriptor panel set to ${placement.label}"
+        )
+    }
+
     fun resetPanelSizes() {
         val updated = _uiState.value.appCustomization.copy(
             calendarPanelWidthDp = 300f,
             inspectorPanelWidthDp = 305f,
             mainEventsPanelWeight = 1.0f,
             compactCalendarHeightDp = 200f,
-            compactEventDescriptorHeightFraction = 0.78f
+            compactEventDescriptorHeightFraction = 0.78f,
+            thirdPanelBottomHeightDp = 220f
         )
         repository.saveAppCustomization(updated)
         _uiState.value = _uiState.value.copy(

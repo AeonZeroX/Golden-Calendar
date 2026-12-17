@@ -404,6 +404,34 @@ enum class WearComplicationStyle(val label: String, val description: String) {
     WEATHER_AND_NEXT("Next Event + Live Weather", "Combines your upcoming event with hourly live temperature")
 }
 
+enum class ThirdPanelPlacement(val label: String, val shortLabel: String, val description: String) {
+    AUTO(
+        label = "Auto (Wide Screens)",
+        shortLabel = "Auto",
+        description = "Docks on right on wide tablets/Googlebook; pops up on smaller foldables"
+    ),
+    RIGHT_SIDE(
+        label = "Right Side",
+        shortLabel = "Right",
+        description = "Place 3rd Event Descriptor panel on the right (works on Pixel Fold & tablets)"
+    ),
+    BOTTOM_DOCK(
+        label = "Bottom Dock",
+        shortLabel = "Bottom",
+        description = "Dock 3rd Event Descriptor below Events — ideal for Pixel Fold & smaller foldables"
+    ),
+    LEFT_UNDER_CALENDAR(
+        label = "Under Calendar",
+        shortLabel = "Left Bottom",
+        description = "Stack 3rd Event Descriptor under the left Calendar panel on Pixel Fold"
+    ),
+    HIDDEN(
+        label = "Hidden (Modal)",
+        shortLabel = "Hidden",
+        description = "Hide inline 3rd panel and open Event Details in a dialog on tap"
+    )
+}
+
 data class WearWatchSyncStatus(
     val isWatchPaired: Boolean = false,
     val connectedWatchName: String = "",
@@ -433,6 +461,9 @@ data class AppCustomizationConfig(
     val mainEventsPanelWeight: Float = 1.0f,
     val compactCalendarHeightDp: Float = 200f,
     val compactEventDescriptorHeightFraction: Float = 0.78f,
+    val showPanelsControlMenu: Boolean = false,
+    val thirdPanelPlacement: ThirdPanelPlacement = ThirdPanelPlacement.AUTO,
+    val thirdPanelBottomHeightDp: Float = 220f,
     val wearSyncEnabled: Boolean = true,
     val wearShowWeatherOnTile: Boolean = true,
     val wearHapticReminders: Boolean = true,
@@ -798,6 +829,40 @@ object CalendarDateUtils {
                 widthDp >= 900 -> AdaptiveLayoutMode.TABLET_GOOGLEBOOK
                 widthDp >= 600 -> AdaptiveLayoutMode.FOLDABLE_DUAL_PANE
                 else -> AdaptiveLayoutMode.COMPACT
+            }
+        }
+    }
+
+    /**
+     * Resolves where the 3rd panel (Event Descriptor / Mini-Map Inspector) renders on screen.
+     * On smaller foldables (e.g. Pixel Fold at 600–899dp), users can explicitly dock the 3rd panel
+     * on the Right Side, Bottom Dock, or Under Calendar (Left) — or keep it Hidden (modal on tap).
+     */
+    fun resolveThirdPanelPlacement(
+        adaptiveLayoutMode: AdaptiveLayoutMode,
+        windowWidthDp: Int,
+        layoutOverrideMode: LayoutOverrideMode,
+        requestedPlacement: ThirdPanelPlacement
+    ): ThirdPanelPlacement = when (requestedPlacement) {
+        ThirdPanelPlacement.HIDDEN -> ThirdPanelPlacement.HIDDEN
+        ThirdPanelPlacement.AUTO -> {
+            val wideThreePane = adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK &&
+                (windowWidthDp >= 1360 || layoutOverrideMode == LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
+            if (wideThreePane) ThirdPanelPlacement.RIGHT_SIDE else ThirdPanelPlacement.HIDDEN
+        }
+        ThirdPanelPlacement.RIGHT_SIDE -> {
+            if (adaptiveLayoutMode == AdaptiveLayoutMode.COMPACT) {
+                ThirdPanelPlacement.BOTTOM_DOCK
+            } else {
+                ThirdPanelPlacement.RIGHT_SIDE
+            }
+        }
+        ThirdPanelPlacement.BOTTOM_DOCK -> ThirdPanelPlacement.BOTTOM_DOCK
+        ThirdPanelPlacement.LEFT_UNDER_CALENDAR -> {
+            if (adaptiveLayoutMode == AdaptiveLayoutMode.COMPACT) {
+                ThirdPanelPlacement.BOTTOM_DOCK
+            } else {
+                ThirdPanelPlacement.LEFT_UNDER_CALENDAR
             }
         }
     }

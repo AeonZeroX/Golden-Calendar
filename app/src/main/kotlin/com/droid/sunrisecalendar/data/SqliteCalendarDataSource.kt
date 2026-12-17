@@ -577,6 +577,12 @@ class SqliteCalendarDataSource(
         val mainEventsPanelWeight = prefs.getFloat(KEY_APP_MAIN_PANEL_WEIGHT, 1.0f).coerceIn(0.6f, 2.2f)
         val compactCalendarHeightDp = prefs.getFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, 200f).coerceIn(110f, 360f)
         val compactDescriptorHeightFraction = prefs.getFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, 0.78f).coerceIn(0.45f, 0.96f)
+        val showPanelsControlMenu = prefs.getBoolean(KEY_APP_SHOW_PANELS_MENU, false)
+        val thirdPanelPlacementRaw = prefs.getString(
+            KEY_APP_THIRD_PANEL_PLACEMENT,
+            com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO.name
+        )
+        val thirdPanelBottomHeightDp = prefs.getFloat(KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP, 220f).coerceIn(140f, 420f)
         val wearSyncEnabled = prefs.getBoolean(KEY_APP_WEAR_SYNC_ENABLED, true)
         val wearShowWeatherOnTile = prefs.getBoolean(KEY_APP_WEAR_SHOW_WEATHER, true)
         val wearHapticReminders = prefs.getBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, true)
@@ -606,6 +612,13 @@ class SqliteCalendarDataSource(
             mainEventsPanelWeight = mainEventsPanelWeight,
             compactCalendarHeightDp = compactCalendarHeightDp,
             compactEventDescriptorHeightFraction = compactDescriptorHeightFraction,
+            showPanelsControlMenu = showPanelsControlMenu,
+            thirdPanelPlacement = runCatching {
+                com.droid.sunrisecalendar.model.ThirdPanelPlacement.valueOf(
+                    thirdPanelPlacementRaw ?: com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO.name
+                )
+            }.getOrDefault(com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO),
+            thirdPanelBottomHeightDp = thirdPanelBottomHeightDp,
             wearSyncEnabled = wearSyncEnabled,
             wearShowWeatherOnTile = wearShowWeatherOnTile,
             wearHapticReminders = wearHapticReminders,
@@ -640,6 +653,9 @@ class SqliteCalendarDataSource(
             .putFloat(KEY_APP_MAIN_PANEL_WEIGHT, config.mainEventsPanelWeight.coerceIn(0.6f, 2.2f))
             .putFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, config.compactCalendarHeightDp.coerceIn(110f, 360f))
             .putFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, config.compactEventDescriptorHeightFraction.coerceIn(0.45f, 0.96f))
+            .putBoolean(KEY_APP_SHOW_PANELS_MENU, config.showPanelsControlMenu)
+            .putString(KEY_APP_THIRD_PANEL_PLACEMENT, config.thirdPanelPlacement.name)
+            .putFloat(KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP, config.thirdPanelBottomHeightDp.coerceIn(140f, 420f))
             .putBoolean(KEY_APP_WEAR_SYNC_ENABLED, config.wearSyncEnabled)
             .putBoolean(KEY_APP_WEAR_SHOW_WEATHER, config.wearShowWeatherOnTile)
             .putBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, config.wearHapticReminders)
@@ -1743,6 +1759,9 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_MAIN_PANEL_WEIGHT = "app_main_panel_weight"
         private const val KEY_APP_COMPACT_CALENDAR_HEIGHT_DP = "app_compact_calendar_height_dp"
         private const val KEY_APP_COMPACT_DESCRIPTOR_FRACTION = "app_compact_descriptor_fraction"
+        private const val KEY_APP_SHOW_PANELS_MENU = "app_show_panels_menu"
+        private const val KEY_APP_THIRD_PANEL_PLACEMENT = "app_third_panel_placement"
+        private const val KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP = "app_third_panel_bottom_height_dp"
         private const val KEY_APP_WEAR_SYNC_ENABLED = "app_wear_sync_enabled"
         private const val KEY_APP_WEAR_SHOW_WEATHER = "app_wear_show_weather"
         private const val KEY_APP_WEAR_HAPTIC_REMINDERS = "app_wear_haptic_reminders"
