@@ -3,9 +3,13 @@ name: Sunrise Calendar Android CI & Release
 on:
   push:
     branches: [ "main", "master" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -25,33 +29,61 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Generate CI Signing Keystore
+      - name: Configure Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
         run: |
           mkdir -p app/keystore
-          keytool -genkeypair -v \
-            -keystore app/keystore/release.jks \
-            -alias releaseKey \
-            -keyalg RSA \
-            -keysize 4096 \
-            -sigalg SHA256withRSA \
-            -validity 10000 \
-            -storepass "${{ secrets.KEYSTORE_PASSWORD || 'sunrise2026' }}" \
-            -keypass "${{ secrets.KEY_PASSWORD || 'sunrise2026' }}" \
-            -dname "CN=Sunrise Calendar, OU=Mobile, O=Droid, L=Mountain View, ST=CA, C=US"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/keystore/release.jks
+          else
+            keytool -genkeypair -v \
+              -keystore app/keystore/release.jks \
+              -alias "${KEY_ALIAS:-releaseKey}" \
+              -keyalg RSA \
+              -keysize 4096 \
+              -sigalg SHA256withRSA \
+              -validity 10000 \
+              -storepass "${KEYSTORE_PASSWORD:-sunrise2026}" \
+              -keypass "${KEY_PASSWORD:-sunrise2026}" \
+              -dname "CN=Sunrise Calendar, OU=Mobile, O=Droid, L=Mountain View, ST=CA, C=US"
+          fi
 
-      - name: Run Unit & Robolectric Integration Tests + Coverage
-        run: ./gradlew testDebugUnitTest jacocoTestReport
+      - name: Run Unit & Robolectric Integration Tests
+        run: ./gradlew testDebugUnitTest
 
       - name: Run Android Lint Static Analysis
         run: ./gradlew lintDebug
 
-      - name: Assemble Signed Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease
+      - name: Assemble Signed APKs & Play Store App Bundle (.aab)
+        env:
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew assembleDebug assembleRelease bundleRelease
 
-      - name: Upload Signed SunriseCalendar APKs
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SunriseCalendar-APKs
+          name: SunriseCalendar-Builds
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+
+      - name: Publish GitHub Release on Version Tag (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          gh release create "$TAG" \
+            app/build/outputs/apk/release/SunriseCalendar-release.apk \
+            app/build/outputs/bundle/release/SunriseCalendar-release.aab \
+            app/build/outputs/apk/debug/SunriseCalendar-debug.apk \
+            --title "Sunrise Calendar $TAG" \
+            --generate-notes \
+            --latest

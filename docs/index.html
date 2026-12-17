@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunrise Calendar — Unified Schedule, Social Events &amp; Live Weather for Android</title>
+  <meta name="description" content="Sunrise Calendar Remix (v2.8.1) brings Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO, Google Maps mini-maps, hourly live weather, and resizable 3-panel layouts to Android, Pixel, Foldables, and Googlebook." />
+  <meta property="og:title" content="Sunrise Calendar for Android, Foldables &amp; Googlebook" />
+  <meta property="og:description" content="One sunlit calendar for Google, Outlook 365, Facebook Events, Instagram &amp; Threads — with live hourly weather, mini maps, and resizable widgets." />
+  <meta property="og:type" content="website" />
+  <style>
+    :root {
+      --coral: #ff5a36;
+      --amber: #ffb340;
+      --gradient: linear-gradient(135deg, #ff5a36 0%, #ff8c38 55%, #ffb340 100%);
+      --ig-gradient: linear-gradient(135deg, #f58529 0%, #dd2a7b 45%, #8134af 78%, #515bd4 100%);
+      --bg: #faf8f5;
+      --surface: #ffffff;
+      --surface-alt: #f3efe9;
+      --text: #1b1f26;
+      --muted: #5d6675;
+      --border: #e6dfd5;
+      --shadow: 0 18px 45px rgba(27, 31, 38, 0.08);
+      --radius: 20px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f131a;
+      --surface: #171c26;
+      --surface-alt: #202735;
+      --text: #f3f6fb;
+      --muted: #9aa6ba;
+      --border: #2a3344;
+      --shadow: 0 22px 55px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Google Sans", "Roboto", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: min(1140px, 92vw);
+      margin: 0 auto;
+    }
+
+    /* Sticky Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.1rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      background: var(--gradient);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 900;
+      font-size: 1rem;
+      box-shadow: 0 6px 16px rgba(255, 90, 54, 0.35);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .nav-links a:hover { color: var(--coral); }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .theme-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--gradient);
+      color: #fff;
+      font-weight: 800;
+      padding: 13px 22px;
+      border-radius: 14px;
+      border: none;
+      box-shadow: 0 12px 26px rgba(255, 90, 54, 0.32);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 32px rgba(255, 90, 54, 0.4);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 700;
+      padding: 13px 20px;
+      border-radius: 14px;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--coral);
+      transform: translateY(-2px);
+    }
+
+    .btn-sm {
+      padding: 9px 15px;
+      font-size: 0.86rem;
+      border-radius: 12px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--coral) 12%, var(--surface));
+      border: 1px solid color-mix(in srgb, var(--coral) 32%, transparent);
+      color: var(--coral);
+      font-size: 0.82rem;
+      font-weight: 800;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      font-size: clamp(2.3rem, 4.4vw, 3.65rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 900;
+      margin-bottom: 18px;
+    }
+
+    .gradient-text {
+      background: var(--gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-sub {
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 560px;
+      margin-bottom: 26px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .meta-strip span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Interactive App Preview Mockup */
+    .preview-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .preview-ribbon {
+      height: 5px;
+      background: var(--gradient);
+    }
+
+    .preview-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 8px;
+      gap: 10px;
+    }
+
+    .preview-title {
+      font-weight: 800;
+      font-size: 1.05rem;
+    }
+
+    .preview-today {
+      background: var(--coral);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 8px;
+    }
+
+    .preview-weather {
+      margin: 0 14px 10px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .preview-socials {
+      margin: 0 14px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .social-chip {
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+
+    .chip-gcal { background: rgba(66, 133, 244, 0.14); color: #4285f4; border-color: rgba(66, 133, 244, 0.35); }
+    .chip-msft { background: rgba(0, 120, 212, 0.14); color: #0078d4; border-color: rgba(0, 120, 212, 0.35); }
+    .chip-fb { background: rgba(24, 119, 242, 0.14); color: #1877f2; border-color: rgba(24, 119, 242, 0.35); }
+    .chip-ig { background: var(--ig-gradient); color: #fff; }
+    .chip-th { background: rgba(124, 77, 255, 0.14); color: #7c4dff; border-color: rgba(124, 77, 255, 0.35); }
+
+    .preview-panes {
+      display: grid;
+      grid-template-columns: 1.2fr 0.85fr;
+      border-top: 1px solid var(--border);
+    }
+
+    .pane-agenda {
+      padding: 14px;
+      border-right: 2px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pane-label {
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      font-weight: 800;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .event-card {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-alt);
+      border-left: 4px solid var(--coral);
+    }
+
+    .event-card.blue { border-left-color: #1877f2; }
+    .event-card.violet { border-left-color: #7c4dff; }
+    .event-card.msft { border-left-color: #0078d4; }
+
+    .event-time {
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: var(--coral);
+    }
+
+    .event-card.blue .event-time { color: #1877f2; }
+    .event-card.violet .event-time { color: #7c4dff; }
+    .event-card.msft .event-time { color: #0078d4; }
+
+    .event-name {
+      font-size: 0.84rem;
+      font-weight: 800;
+      margin: 2px 0;
+    }
+
+    .event-meta {
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .pane-inspector {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .mini-map {
+      height: 92px;
+      border-radius: 12px;
+      background:
+        radial-gradient(circle at 52% 48%, rgba(255, 90, 54, 0.28) 0 18px, transparent 19px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.2) 1px, transparent 1px) 0 0 / 18px 18px,
+        linear-gradient(rgba(148, 163, 184, 0.2) 1px, transparent 1px) 0 0 / 18px 18px,
+        var(--surface-alt);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: flex-end;
+      padding: 8px;
+      position: relative;
+    }
+
+    .mini-map::after {
+      content: "📍";
+      position: absolute;
+      top: 30%;
+      left: 46%;
+      font-size: 1.15rem;
+    }
+
+    .mini-map-tag {
+      font-size: 0.68rem;
+      font-weight: 800;
+      background: var(--surface);
+      padding: 3px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    /* Platform Logos Strip */
+    .platforms-band {
+      padding: 20px 0 42px;
+    }
+
+    .platforms-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .platforms-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 800;
+      color: var(--muted);
+    }
+
+    .platforms-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Sections */
+    section { padding: 52px 0; }
+
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 32px;
+    }
+
+    .section-kicker {
+      color: var(--coral);
+      font-size: 0.82rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 8px;
+    }
+
+    h2 {
+      font-size: clamp(1.7rem, 3vw, 2.35rem);
+      font-weight: 900;
+      letter-spacing: -0.025em;
+      margin-bottom: 10px;
+    }
+
+    .section-sub {
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.16s ease, border-color 0.16s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-3px);
+      border-color: color-mix(in srgb, var(--coral) 50%, var(--border));
+    }
+
+    .feature-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--coral) 13%, var(--surface-alt));
+      display: grid;
+      place-items: center;
+      font-size: 1.25rem;
+    }
+
+    .feature-card h3 {
+      font-size: 1.05rem;
+      font-weight: 800;
+    }
+
+    .feature-card p {
+      font-size: 0.91rem;
+      color: var(--muted);
+    }
+
+    /* Download Box */
+    .download-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 34px;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 30px;
+      align-items: center;
+    }
+
+    .download-steps {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .download-steps li {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .step-num {
+      flex: 0 0 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gradient);
+      color: #fff;
+      font-weight: 900;
+      font-size: 0.8rem;
+      display: grid;
+      place-items: center;
+    }
+
+    .download-box-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .release-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.84rem;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 46px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-weight: 600;
+    }
+
+    .footer-links a:hover { color: var(--coral); }
+
+    @media (max-width: 880px) {
+      .hero-grid, .download-panel { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .preview-panes { grid-template-columns: 1fr; }
+      .pane-agenda { border-right: none; border-bottom: 2px dashed var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-bar">
+      <a href="#" class="brand">
+        <span class="brand-icon">☀</span>
+        <span>Sunrise Calendar</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#platforms">Integrations</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle Light or Dark preview">🌙 Dark</button>
+        <a class="btn-primary btn-sm" href="#download">Download APK</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill-badge">✨ Version 2.8.1 · Android, Pixel, Foldables &amp; Googlebook</div>
+          <h1>Every calendar &amp; social event, <span class="gradient-text">in one sunlit view.</span></h1>
+          <p class="hero-sub">
+            A modern native Jetpack Compose revival of classic Sunrise Calendar — unifying Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram &amp; Threads SSO, auto-resolved Google Maps mini-maps, hourly live weather, and user-resizable multi-pane layouts.
+          </p>
+          <div class="cta-row">
+            <a class="btn-primary" id="heroApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk">
+              ⬇ Download Android APK (v2.8.1)
+            </a>
+            <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest" target="_blank" rel="noopener">
+              📦 All Releases &amp; Play Bundle (.aab)
+            </a>
+          </div>
+          <div class="meta-strip">
+            <span>✅ Android 8.0+ (API 26–36)</span>
+            <span>📱 Tuned for Pixel 10 Pro &amp; Foldables</span>
+            <span>💻 Googlebook Tier-1 Desktop Ready</span>
+          </div>
+        </div>
+
+        <!-- Live Stylized UI Preview Card -->
+        <div class="preview-shell" aria-label="Sunrise Calendar app interface preview">
+          <div class="preview-ribbon"></div>
+          <div class="preview-topbar">
+            <div>
+              <div class="preview-title">December 2026 ▾</div>
+            </div>
+            <span class="preview-today">TODAY 17</span>
+          </div>
+          <div class="preview-weather">
+            <span>📍 Auto-Located · ☀️ 71°F · Hourly Live Sync</span>
+            <span style="color: var(--coral); font-weight: 800;">Socials (5) ▾</span>
+          </div>
+          <div class="preview-socials">
+            <span class="social-chip chip-gcal">Google Calendar</span>
+            <span class="social-chip chip-msft">Outlook 365</span>
+            <span class="social-chip chip-fb">Facebook Events</span>
+            <span class="social-chip chip-ig">Instagram</span>
+            <span class="social-chip chip-th">Threads SSO</span>
+          </div>
+          <div class="preview-panes">
+            <div class="pane-agenda">
+              <div class="pane-label">Main Events View · Resizable</div>
+              <div class="event-card">
+                <div class="event-time">9:30 AM · Google Calendar</div>
+                <div class="event-name">Design Craft &amp; Product Sync</div>
+                <div class="event-meta">Google Meet · Studio 4B</div>
+              </div>
+              <div class="event-card msft">
+                <div class="event-time">1:00 PM · Microsoft 365</div>
+                <div class="event-name">Q4 Roadmap &amp; To Do Review</div>
+                <div class="event-meta">Microsoft Teams · Contacts Synced</div>
+              </div>
+              <div class="event-card blue">
+                <div class="event-time">6:30 PM · Facebook Events</div>
+                <div class="event-name">Sunset Vinyl &amp; Rooftop Listening</div>
+                <div class="event-meta">Going · Google Maps Mini-Map Ready</div>
+              </div>
+              <div class="event-card violet">
+                <div class="event-time">8:00 PM · Instagram &amp; Threads</div>
+                <div class="event-name">Creator Live Q&amp;A Session</div>
+                <div class="event-meta">@sunrise.studio · Reminder set</div>
+              </div>
+            </div>
+            <div class="pane-inspector">
+              <div class="pane-label">Event Descriptor · Resizable</div>
+              <div class="event-name" style="font-size: 0.92rem;">Sunset Vinyl &amp; Rooftop Listening</div>
+              <div class="event-meta">Thu, Dec 17 · 6:30 PM – 9:00 PM</div>
+              <div class="mini-map">
+                <span class="mini-map-tag">Auto Mini-Map · Ferry Building, SF</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">
+                <span class="social-chip chip-fb">Going ✓</span>
+                <span class="social-chip chip-gcal">Directions ↗</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Integrations Strip -->
+    <div class="platforms-band" id="platforms">
+      <div class="container">
+        <div class="platforms-card">
+          <div class="platforms-title">Connected Ecosystems</div>
+          <div class="platforms-pills">
+            <span class="social-chip chip-gcal">Google Calendar &amp; Tasks</span>
+            <span class="social-chip chip-msft">Microsoft 365 Outlook, Contacts &amp; To Do</span>
+            <span class="social-chip chip-fb">Facebook Events API &amp; Web Sync</span>
+            <span class="social-chip chip-ig">Instagram Login</span>
+            <span class="social-chip chip-th">Threads SSO</span>
+            <span class="social-chip" style="background: var(--surface-alt); color: var(--text); border-color: var(--border);">RFC 5545 .ics + PostgreSQL Sync</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Features Grid -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Everything Built In</div>
+          <h2>Designed for phones, foldables, tablets &amp; desktop Android.</h2>
+          <p class="section-sub">
+            Built from the ground up in Kotlin and Material 3 Jetpack Compose with local-first SQLite speed and seamless cloud &amp; social syncing.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon">🔗</div>
+            <h3>Collapsible Social Linking &amp; Events</h3>
+            <p>Connect Google, Microsoft 365 Outlook (Calendar, Contacts &amp; To Do), Facebook Events, Instagram (with Threads SSO fallback), and Threads. Keep the social bar collapsed until you need it — tap any network to inspect its live events inline.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🗺️</div>
+            <h3>Auto-Resolved Google Maps Mini-Maps</h3>
+            <p>Drop any Google Maps link or venue into an event and Sunrise automatically resolves coordinates and renders an interactive Mini-Map right inside Event Details and the Desktop Side Pane.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🌤️</div>
+            <h3>One-Click Auto-Locate &amp; Hourly Live Weather</h3>
+            <p>Update your forecast to your exact city in one click (GPS/Network or IP geolocation for laptops) with automatic once-per-hour live Open-Meteo &amp; OpenWeather refreshes across both the app and widgets.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">↔️</div>
+            <h3>User-Resizable 3-Panel Workspace</h3>
+            <p>Drag splitter handles or use precision steppers to resize the Calendar View, Main Events View, and Event Descriptor at will — across Foldables, Tablets, Googlebooks, and mobile portrait.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🎨</div>
+            <h3>Unified Settings, Dark Mode &amp; Pixel Fonts</h3>
+            <p>One consolidated Settings &amp; Theming menu combining Material You Light/Dark/System modes, native Android/Pixel typography, brand accent palettes, display scaling, and foldable posture controls.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🧩</div>
+            <h3>Synced Resizable Home Screen Widgets</h3>
+            <p>Agenda, Day, Week, and Month widgets that automatically match your Dark/Light theme, brand accent, Pixel typography, and live hourly weather — with responsive sizing for Pixel 10 Pro and foldables.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">💻</div>
+            <h3>Googlebook Adaptive Tier 1 Ready</h3>
+            <p>Full hardware keyboard shortcuts (Ctrl+N, Ctrl+T, Ctrl+F, Ctrl+D, Ctrl+P, Alt+1–4), multi-window adjacent launch, Android PrintManager PDF schedule export, and live offline status indicators.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🔒</div>
+            <h3>Local-First SQLite + Security Suite</h3>
+            <p>WAL-mode SQLite persistence on-device with optional PostgreSQL/PostgREST sync, Passkeys (WebAuthn), 2FA TOTP QR setup, recurring series &amp; exception handling, and physical .ics import/export.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download & Install Section -->
+    <section id="download">
+      <div class="container">
+        <div class="download-panel">
+          <div>
+            <div class="section-kicker">Get Sunrise Calendar</div>
+            <h2>Download v2.8.1 for Android</h2>
+            <p class="section-sub" style="margin-bottom: 18px;">
+              Install the signed release APK right now on Android phones, Pixel devices, foldables, tablets, or Googlebook — or grab the signed Play Store App Bundle (<code>.aab</code>) from GitHub Releases.
+            </p>
+            <ol class="download-steps">
+              <li>
+                <span class="step-num">1</span>
+                <span>Tap <strong>Download Release APK</strong> to get <code>SunriseCalendar-release.apk</code> (1.7 MB, signed &amp; R8-optimized).</span>
+              </li>
+              <li>
+                <span class="step-num">2</span>
+                <span>Open the downloaded APK on your Android device and allow installation from your browser/files app if prompted.</span>
+              </li>
+              <li>
+                <span class="step-num">3</span>
+                <span>Launch Sunrise Calendar, connect your phone calendars or Google / Microsoft 365 / Facebook / Instagram / Threads accounts, and add the Home Screen Widget.</span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="download-box-card">
+            <div class="release-meta">
+              <strong>Latest Release</strong>
+              <span>v2.8.1 (Build 20)</span>
+            </div>
+            <div class="release-meta">
+              <strong>Compatibility</strong>
+              <span>Android 8.0 – 16 · ARM64 &amp; x86_64</span>
+            </div>
+            <div class="release-meta" style="border-bottom: none; padding-bottom: 4px;">
+              <strong>Package ID</strong>
+              <span><code>com.droid.sunrisecalendar</code></span>
+            </div>
+            <a class="btn-primary" id="cardApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk" style="width: 100%;">
+              ⬇ Download Release APK (1.7 MB)
+            </a>
+            <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.aab" style="width: 100%;">
+              🏪 Download Play Store Bundle (.aab)
+            </a>
+            <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener" style="width: 100%;">
+              💻 View Source &amp; Releases on GitHub
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-row">
+      <div><strong>Sunrise Calendar Remix</strong> · Built with Kotlin &amp; Jetpack Compose · v2.8.1</div>
+      <div class="footer-links">
+        <a href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/AeonZeroX/SunriseCalendar/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/AeonZeroX/SunriseCalendar/issues" target="_blank" rel="noopener">Report an Issue</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var toggle = document.getElementById("themeToggle");
+      var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      var saved = localStorage.getItem("sunrise_splash_theme");
+      var initial = saved || (prefersDark ? "dark" : "light");
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        toggle.textContent = theme === "dark" ? "☀️ Light" : "🌙 Dark";
+      }
+
+      applyTheme(initial);
+      toggle.addEventListener("click", function () {
+        var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("sunrise_splash_theme", next);
+        applyTheme(next);
+      });
+    })();
+  </script>
+</body>
+</html>
