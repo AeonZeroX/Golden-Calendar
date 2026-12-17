@@ -547,10 +547,22 @@ class MainActivity : ComponentActivity() {
         provider: SsoProvider,
         loginHint: String
     ) {
-        val registration = registrationFor(provider)
-        val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
+        val useThreadsSsoFallback = provider == SsoProvider.INSTAGRAM && loginHint.equals("__threads_sso__", ignoreCase = true)
+        val cleanHint = if (useThreadsSsoFallback) "" else loginHint
+        val request = if (provider == SsoProvider.INSTAGRAM && !useThreadsSsoFallback) {
+            RealOAuthLoginService.buildInstagramWithThreadsFallbackRequest(
+                instagramRegistration = registrationFor(SsoProvider.INSTAGRAM),
+                threadsRegistration = registrationFor(SsoProvider.THREADS),
+                loginHint = cleanHint
+            )
+        } else {
+            val regProvider = if (useThreadsSsoFallback) SsoProvider.THREADS else provider
+            RealOAuthLoginService.buildAuthorizationRequest(registrationFor(regProvider), cleanHint)
+        }
         savePendingOAuthRequest(request)
         val targetUrl = when {
+            useThreadsSsoFallback && request.usesRealOAuth -> request.authorizationUrl
+            useThreadsSsoFallback -> InstagramWebSessionExtractor.THREADS_SSO_FALLBACK_URL
             request.usesRealOAuth -> request.authorizationUrl
             provider == SsoProvider.FACEBOOK -> FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL
             provider == SsoProvider.THREADS -> ThreadsWebSessionExtractor.THREADS_LOGIN_URL
@@ -638,15 +650,30 @@ class MainActivity : ComponentActivity() {
 
     private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
         val registration = registrationFor(provider)
+        val threadsRegistration = registrationFor(SsoProvider.THREADS)
+        val useInstagramWithThreadsFallback = provider == SsoProvider.INSTAGRAM
+        val hasOAuthConfig = if (useInstagramWithThreadsFallback) {
+            registration.isConfigured || threadsRegistration.isConfigured
+        } else {
+            registration.isConfigured
+        }
         if (provider == SsoProvider.FACEBOOK ||
-            ((provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) && !registration.isConfigured)
+            ((provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) && !hasOAuthConfig)
         ) {
             activeViewModel?.let { vm ->
                 launchInAppProviderLogin(vm, provider, loginHint)
                 return
             }
         }
-        val request = RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
+        val request = if (useInstagramWithThreadsFallback) {
+            RealOAuthLoginService.buildInstagramWithThreadsFallbackRequest(
+                instagramRegistration = registration,
+                threadsRegistration = threadsRegistration,
+                loginHint = loginHint
+            )
+        } else {
+            RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
+        }
         savePendingOAuthRequest(request)
         val launched = SunriseCustomTabsLauncher.launchOAuthUrl(this, request.authorizationUrl)
         if (launched) {

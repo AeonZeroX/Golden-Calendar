@@ -188,10 +188,17 @@ object RealOAuthLoginService {
             "redirect_uri" to registration.redirectUri,
             "response_type" to "code",
             "scope" to scopesFor(provider).joinToString(scopeSeparator),
-            "state" to state,
-            "code_challenge" to codeChallengeS256(verifier),
-            "code_challenge_method" to "S256"
+            "state" to state
         )
+        // Meta Instagram Business Login & Threads OAuth do not use PKCE code_challenge;
+        // sending code_challenge can cause Instagram's authorize gateway to reject login.
+        if (provider == SsoProvider.INSTAGRAM) {
+            params["enable_fb_login"] = "0"
+            params["force_authentication"] = "1"
+        } else if (provider != SsoProvider.THREADS) {
+            params["code_challenge"] = codeChallengeS256(verifier)
+            params["code_challenge_method"] = "S256"
+        }
         if (provider == SsoProvider.GOOGLE) {
             params["access_type"] = "offline"
             params["prompt"] = "consent"
@@ -209,6 +216,32 @@ object RealOAuthLoginService {
             redirectUri = registration.redirectUri,
             authorizationUrl = "${authorizationEndpoint(provider)}?$query",
             usesRealOAuth = true
+        )
+    }
+
+    /**
+     * Builds an Instagram login authorization request, automatically falling back to Threads SSO OAuth
+     * (which authenticates via Instagram) when Instagram App OAuth is not configured but Threads OAuth is,
+     * or falling back cleanly to the real Instagram Login page (`instagram.com/accounts/login/`).
+     */
+    fun buildInstagramWithThreadsFallbackRequest(
+        instagramRegistration: OAuthClientRegistration,
+        threadsRegistration: OAuthClientRegistration,
+        loginHint: String = ""
+    ): PendingOAuthRequest {
+        if (instagramRegistration.isConfigured) {
+            return buildAuthorizationRequest(instagramRegistration, loginHint)
+        }
+        if (threadsRegistration.isConfigured) {
+            return buildAuthorizationRequest(threadsRegistration, loginHint)
+        }
+        return PendingOAuthRequest(
+            provider = SsoProvider.INSTAGRAM,
+            state = generateState(),
+            codeVerifier = generateCodeVerifier(),
+            redirectUri = instagramRegistration.redirectUri,
+            authorizationUrl = InstagramWebSessionExtractor.INSTAGRAM_LOGIN_URL,
+            usesRealOAuth = false
         )
     }
 
@@ -352,21 +385,27 @@ object RealOAuthLoginService {
             "client_id" to registration.clientId,
             "grant_type" to "authorization_code",
             "code" to code,
-            "redirect_uri" to registration.redirectUri,
-            "code_verifier" to codeVerifier
+            "redirect_uri" to registration.redirectUri
         )
+        if (registration.provider != SsoProvider.INSTAGRAM && registration.provider != SsoProvider.THREADS && codeVerifier.isNotBlank()) {
+            params["code_verifier"] = codeVerifier
+        }
         if (registration.clientSecret.isNotBlank()) params["client_secret"] = registration.clientSecret
         return params.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }
     }
 
     fun parseTokenResponse(json: String): OAuthTokenResult = runCatching {
         val obj = runCatching { JSONObject(json) }.getOrNull()
+        val dataFirst = runCatching { obj?.optJSONArray("data")?.optJSONObject(0) }.getOrNull()
         fun str(key: String): String {
             val fromObj = obj?.optString(key).orEmpty()
             if (fromObj.isNotBlank()) return fromObj
+            val fromData = dataFirst?.optString(key).orEmpty()
+            if (fromData.isNotBlank()) return fromData
             return extractJsonString(json, key)
         }
         val expires = obj?.optLong("expires_in", 0L)?.takeIf { it > 0L }
+            ?: dataFirst?.optLong("expires_in", 0L)?.takeIf { it > 0L }
             ?: Regex(""""expires_in"\s*:\s*(\d+)""").find(json)?.groupValues?.getOrNull(1)?.toLongOrNull()
             ?: 0L
         OAuthTokenResult(
@@ -374,7 +413,7 @@ object RealOAuthLoginService {
             refreshToken = str("refresh_token"),
             idToken = str("id_token"),
             expiresInSeconds = expires,
-            error = str("error_description").ifBlank { str("error") }
+            error = str("error_description").ifBlank { str("error_message") }.ifBlank { str("error") }
         )
     }.getOrElse { OAuthTokenResult(accessToken = "", error = "Malformed token response") }
 
@@ -418,21 +457,25 @@ object RealOAuthLoginService {
     }
 
     fun parseProfileResponse(provider: SsoProvider, json: String): OAuthAccountProfile = runCatching {
-        val obj = JSONObject(json)
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+        fun str(key: String): String = obj?.optString(key).orEmpty().ifBlank { extractJsonString(json, key) }
         when (provider) {
-            SsoProvider.GOOGLE -> OAuthAccountProfile(obj.optString("sub"), obj.optString("email"), obj.optString("name"))
+            SsoProvider.GOOGLE -> OAuthAccountProfile(str("sub"), str("email"), str("name"))
             SsoProvider.MICROSOFT -> OAuthAccountProfile(
-                obj.optString("id"),
-                obj.optString("mail").ifBlank { obj.optString("userPrincipalName") },
-                obj.optString("displayName")
+                str("id"),
+                str("mail").ifBlank { str("userPrincipalName") },
+                str("displayName")
             )
-            SsoProvider.FACEBOOK -> OAuthAccountProfile(obj.optString("id"), obj.optString("email"), obj.optString("name"))
-            SsoProvider.THREADS -> OAuthAccountProfile(obj.optString("id"), "", "@" + obj.optString("username").removePrefix("@"))
-            SsoProvider.INSTAGRAM -> OAuthAccountProfile(
-                obj.optString("id"),
-                obj.optString("name"),
-                "@" + obj.optString("username").removePrefix("@")
-            )
+            SsoProvider.FACEBOOK -> OAuthAccountProfile(str("id"), str("email"), str("name"))
+            SsoProvider.THREADS -> {
+                val uname = str("username").removePrefix("@")
+                OAuthAccountProfile(str("id"), "", if (uname.isNotBlank()) "@$uname" else "")
+            }
+            SsoProvider.INSTAGRAM -> {
+                val uname = str("username").removePrefix("@")
+                val display = if (uname.isNotBlank()) "@$uname" else str("name")
+                OAuthAccountProfile(str("id"), "", display)
+            }
         }
     }.getOrElse { OAuthAccountProfile("", "", "") }
 
@@ -2523,33 +2566,52 @@ object ThreadsWebSessionExtractor {
 
 data class ExtractedInstagramSessionPayload(
     val username: String,
-    val extractedEvents: List<CalendarEvent>
+    val extractedEvents: List<CalendarEvent>,
+    val viaThreadsSso: Boolean = false
 )
 
 /**
- * In-App Instagram Login & Event Caption Extractor for `instagram.com` embedded WebView login.
+ * In-App Instagram Login & Event Caption Extractor for `instagram.com` and Threads SSO fallback (`threads.net/login`).
  * Extracts the authenticated `@username` and any visible event/live/meetup captions (including Google Maps links).
  */
 object InstagramWebSessionExtractor {
     const val INSTAGRAM_LOGIN_URL = "https://www.instagram.com/accounts/login/"
     const val INSTAGRAM_HOME_URL = "https://www.instagram.com/"
+    const val THREADS_SSO_FALLBACK_URL = "https://www.threads.net/login"
 
     val DOM_EXTRACTION_JAVASCRIPT = """
         (function() {
+            var host = (window.location.hostname || '').toLowerCase();
+            var viaThreads = host.indexOf('threads') !== -1;
             var username = '';
-            var pathMatch = (window.location.pathname || '').match(/^\/([A-Za-z0-9._]+)\/?$/);
-            var reserved = {accounts:1, explore:1, reels:1, direct:1, stories:1, p:1};
-            if (pathMatch && !reserved[pathMatch[1].toLowerCase()]) { username = '@' + pathMatch[1]; }
+            var path = window.location.pathname || '';
+            var threadsMatch = path.match(/^\/@([A-Za-z0-9._]+)/);
+            if (threadsMatch) { username = '@' + threadsMatch[1]; }
+            var reserved = {accounts:1, explore:1, reels:1, direct:1, stories:1, p:1, login:1, oauth:1, about:1};
             if (!username) {
-                var navLink = document.querySelector('a[href^="/"][role="link"] img[alt*="profile picture"]');
-                if (navLink && navLink.parentElement) {
-                    var hm = (navLink.closest('a').getAttribute('href') || '').match(/^\/([A-Za-z0-9._]+)\/?$/);
-                    if (hm && !reserved[hm[1].toLowerCase()]) username = '@' + hm[1];
+                var pathMatch = path.match(/^\/([A-Za-z0-9._]+)\/?$/);
+                if (pathMatch && !reserved[pathMatch[1].toLowerCase()]) { username = '@' + pathMatch[1]; }
+            }
+            if (!username) {
+                var navLink = document.querySelector('a[href^="/"][role="link"] img[alt*="profile picture"], a[href^="/@"]');
+                if (navLink) {
+                    var anchor = navLink.tagName === 'A' ? navLink : navLink.closest('a');
+                    var hrefAttr = anchor ? (anchor.getAttribute('href') || '') : '';
+                    var tm = hrefAttr.match(/^\/@([A-Za-z0-9._]+)/);
+                    var im = hrefAttr.match(/^\/([A-Za-z0-9._]+)\/?$/);
+                    if (tm) username = '@' + tm[1];
+                    else if (im && !reserved[im[1].toLowerCase()]) username = '@' + im[1];
                 }
+            }
+            if (!username) {
+                var ogTitle = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]');
+                var ogContent = ogTitle ? (ogTitle.getAttribute('content') || '') : '';
+                var ogMatch = ogContent.match(/@([A-Za-z0-9._]+)/);
+                if (ogMatch) username = '@' + ogMatch[1];
             }
             var posts = [];
             var seen = {};
-            var articles = document.querySelectorAll('article, main section');
+            var articles = document.querySelectorAll('article, main section, [data-pressable-container="true"]');
             for (var i = 0; i < articles.length && posts.length < 20; i++) {
                 var el = articles[i];
                 var text = (el.innerText || '').trim();
@@ -2558,16 +2620,16 @@ object InstagramWebSessionExtractor {
                 if (lower.indexOf('event') === -1 && lower.indexOf('live') === -1 &&
                     lower.indexOf('meetup') === -1 && lower.indexOf('concert') === -1 &&
                     lower.indexOf('rsvp') === -1 && lower.indexOf('pop-up') === -1 &&
-                    lower.indexOf('maps.google') === -1 && lower.indexOf('maps.app.goo.gl') === -1 &&
-                    lower.indexOf('google.com/maps') === -1) continue;
-                var linkEl = el.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+                    lower.indexOf('ama') === -1 && lower.indexOf('maps.google') === -1 &&
+                    lower.indexOf('maps.app.goo.gl') === -1 && lower.indexOf('google.com/maps') === -1) continue;
+                var linkEl = el.querySelector('a[href*="/p/"], a[href*="/reel/"], a[href*="/post/"]');
                 var href = linkEl ? (linkEl.href || '') : window.location.href;
                 var key = href + '|' + text.slice(0, 40);
                 if (seen[key]) continue;
                 seen[key] = true;
                 var timeEl = el.querySelector('time');
                 posts.push({
-                    id: 'ig-web-' + (i + 1),
+                    id: (viaThreads ? 'ig-th-web-' : 'ig-web-') + (i + 1),
                     caption: text.slice(0, 320),
                     timestamp: timeEl ? (timeEl.getAttribute('datetime') || '') : '',
                     permalink: href,
@@ -2576,6 +2638,8 @@ object InstagramWebSessionExtractor {
             }
             return JSON.stringify({
                 username: username || '@instagram_user',
+                viaThreadsSso: viaThreads,
+                sourceHost: host,
                 data: posts
             });
         })();
@@ -2594,6 +2658,9 @@ object InstagramWebSessionExtractor {
             } else raw
         }
         val root = runCatching { JSONObject(unwrapped) }.getOrNull()
+        val viaThreads = (root != null && root.has("viaThreadsSso") && root.optBoolean("viaThreadsSso", false)) ||
+            Regex(""""viaThreadsSso"\s*:\s*true""").containsMatchIn(unwrapped) ||
+            unwrapped.contains("threads.net", ignoreCase = true)
         val parsedUsername = root?.optString("username")?.trim().orEmpty().ifBlank {
             Regex(""""username"\s*:\s*"([^"]*)"""").find(unwrapped)?.groupValues?.getOrNull(1).orEmpty()
         }.let { raw ->
@@ -2607,7 +2674,8 @@ object InstagramWebSessionExtractor {
         val events = LiveCloudCalendarFetcher.parseInstagramMediaAsEvents(unwrapped, anchorDate)
         return ExtractedInstagramSessionPayload(
             username = parsedUsername,
-            extractedEvents = events
+            extractedEvents = events,
+            viaThreadsSso = viaThreads
         )
     }
 }

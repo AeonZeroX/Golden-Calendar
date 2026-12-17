@@ -7,6 +7,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,6 +113,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1242,23 +1247,37 @@ private fun SunriseAdaptiveWorkspace(
                     }
                 }
 
-                // Compact Phone Mode: Expandable Mini-Month Scrubber in Top Header
+                // Compact Phone Mode: User-Resizable Calendar Mini-Month Scrubber in Top Header
                 AnimatedVisibility(
                     visible = !isWideLayout &&
                         state.isMiniMonthExpanded &&
                         (state.viewMode == CalendarViewMode.AGENDA || state.viewMode == CalendarViewMode.DAY)
                 ) {
-                    SunriseMiniMonthScrubber(
-                        monthGridDates = state.monthGridDates,
-                        selectedDate = state.selectedDate,
-                        today = state.today,
-                        eventsByDate = state.eventsByDate,
-                        showAllSixWeeks = false,
-                        onSelectDate = { viewModel.selectDate(it) }
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 110.dp, max = state.appCustomization.compactCalendarHeightDp.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            SunriseMiniMonthScrubber(
+                                monthGridDates = state.monthGridDates,
+                                selectedDate = state.selectedDate,
+                                today = state.today,
+                                eventsByDate = state.eventsByDate,
+                                showAllSixWeeks = state.appCustomization.compactCalendarHeightDp >= 225f,
+                                onSelectDate = { viewModel.selectDate(it) }
+                            )
+                        }
+                        SunriseHorizontalResizeHandle(
+                            testTag = "resize_handle_compact_calendar_events",
+                            onDragDeltaDp = { deltaDp -> viewModel.resizeCompactCalendarHeightBy(deltaDp) },
+                            onReset = { viewModel.resetPanelSizes() }
+                        )
+                    }
                 }
 
-                HorizontalDivider(color = SunriseDivider, thickness = 1.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
             }
         },
         floatingActionButton = {
@@ -1371,7 +1390,7 @@ private fun SunriseAdaptiveWorkspace(
 
                 VerticalDivider(color = SunriseDivider, thickness = 1.dp)
 
-                // Left Pane (Foldable Dual-Pane Left Half / Tablet Sidebar)
+                // Left Pane (User-Resizable Calendar View Sidebar)
                 SunriseDualPaneLeftSidebar(
                     monthGridDates = state.monthGridDates,
                     selectedDate = state.selectedDate,
@@ -1392,32 +1411,96 @@ private fun SunriseAdaptiveWorkspace(
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
                     modifier = Modifier
-                        .width(if (adaptiveLayoutMode == AdaptiveLayoutMode.TABLET_GOOGLEBOOK) 300.dp else 310.dp)
+                        .width(state.appCustomization.calendarPanelWidthDp.dp)
                         .fillMaxHeight()
+                        .testTag("resizable_calendar_panel")
                 )
 
-                // Hinge-Safe Foldable Gutter Divider
-                VerticalDivider(color = SunriseDivider, thickness = 1.5.dp)
+                // Draggable Splitter Handle 1: Calendar View <-> Main Events View
+                SunriseVerticalResizeHandle(
+                    testTag = "resize_handle_calendar_main",
+                    onDragDeltaDp = { deltaDp -> viewModel.resizeCalendarPanelBy(deltaDp) },
+                    onReset = { viewModel.resetPanelSizes() }
+                )
 
-                // Right / Center Pane: Active Calendar View
-                Box(
+                // Center Pane: User-Resizable Main Events View + Precision Panel Resize Controls
+                Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(state.appCustomization.mainEventsPanelWeight)
+                        .widthIn(min = 240.dp)
                         .fillMaxHeight()
+                        .testTag("resizable_main_events_panel")
                 ) {
-                    ActiveCalendarViewContent(
-                        state = state,
-                        viewModel = viewModel,
-                        onRefreshSystemWidget = onRefreshSystemWidget
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("panel_resize_controls_bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "PANELS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PanelQuickResizeStepper(
+                            label = "Calendar ${state.appCustomization.calendarPanelWidthDp.toInt()}dp",
+                            onShrink = { viewModel.resizeCalendarPanelBy(-28f) },
+                            onGrow = { viewModel.resizeCalendarPanelBy(28f) }
+                        )
+                        PanelQuickResizeStepper(
+                            label = "Events ${(state.appCustomization.mainEventsPanelWeight * 100).toInt()}%",
+                            onShrink = { viewModel.resizeMainEventsPanelBy(-0.15f) },
+                            onGrow = { viewModel.resizeMainEventsPanelBy(0.15f) }
+                        )
+                        if (showThreePaneDesktop) {
+                            PanelQuickResizeStepper(
+                                label = "Descriptor ${state.appCustomization.inspectorPanelWidthDp.toInt()}dp",
+                                onShrink = { viewModel.resizeEventDescriptorPanelBy(-28f) },
+                                onGrow = { viewModel.resizeEventDescriptorPanelBy(28f) }
+                            )
+                        }
+                        Text(
+                            text = "Reset",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = SunriseCoral,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { viewModel.resetPanelSizes() }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("reset_panel_sizes_button")
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        ActiveCalendarViewContent(
+                            state = state,
+                            viewModel = viewModel,
+                            onRefreshSystemWidget = onRefreshSystemWidget
+                        )
+                    }
                 }
 
-                // Tablet & Googlebook 3rd Pane: Inline Event Inspector Dock (shown on >= 1360dp or Force Desktop)
+                // Tablet & Googlebook 3rd Pane: User-Resizable Inline Event Descriptor Dock
                 if (showThreePaneDesktop) {
                     val connectedThreadsHandle = state.socialAuthSessions
                         .firstOrNull { (it.provider == SsoProvider.THREADS || it.provider == SsoProvider.INSTAGRAM) && it.isConnected }
                         ?.accountHandle.orEmpty()
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                    // Draggable Splitter Handle 2: Main Events View <-> Event Descriptor
+                    SunriseVerticalResizeHandle(
+                        testTag = "resize_handle_main_descriptor",
+                        onDragDeltaDp = { deltaDp -> viewModel.resizeEventDescriptorPanelBy(-deltaDp) },
+                        onReset = { viewModel.resetPanelSizes() }
+                    )
                     SunriseInlineEventInspector(
                         selectedDate = state.selectedDate,
                         inspectingEvent = state.inspectingEvent ?: state.eventsForSelectedDate.firstOrNull(),
@@ -1436,7 +1519,7 @@ private fun SunriseAdaptiveWorkspace(
                         onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
                         onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
                         modifier = Modifier
-                            .width(305.dp)
+                            .width(state.appCustomization.inspectorPanelWidthDp.dp)
                             .fillMaxHeight()
                     )
                 }
@@ -1471,7 +1554,10 @@ private fun SunriseAdaptiveWorkspace(
                 onOpenThreadsSso = {
                     viewModel.inspectEvent(null)
                     viewModel.openSsoPrompt(SsoProvider.THREADS)
-                }
+                },
+                heightFraction = state.appCustomization.compactEventDescriptorHeightFraction,
+                onResizeByDeltaFraction = { delta -> viewModel.resizeCompactEventDescriptorBy(delta) },
+                onResetHeight = { viewModel.resetPanelSizes() }
             )
         }
     }
@@ -2564,6 +2650,122 @@ private fun SunriseMiniMonthScrubber(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SunriseVerticalResizeHandle(
+    testTag: String,
+    onDragDeltaDp: (Float) -> Unit,
+    onReset: () -> Unit
+) {
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .width(10.dp)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(testTag) {
+                detectTapGestures(onDoubleTap = { onReset() })
+            }
+            .pointerInput(testTag) {
+                detectHorizontalDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDragDeltaDp(dragAmount / density.density)
+                }
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(38.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        )
+    }
+}
+
+@Composable
+private fun SunriseHorizontalResizeHandle(
+    testTag: String,
+    onDragDeltaDp: (Float) -> Unit,
+    onReset: () -> Unit
+) {
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .background(MaterialTheme.colorScheme.surface)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(testTag) {
+                detectTapGestures(onDoubleTap = { onReset() })
+            }
+            .pointerInput(testTag) {
+                detectVerticalDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDragDeltaDp(dragAmount / density.density)
+                }
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(38.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        )
+    }
+}
+
+@Composable
+private fun PanelQuickResizeStepper(
+    label: String,
+    onShrink: () -> Unit,
+    onGrow: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "−",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onShrink)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = "+",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onGrow)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
         }
     }
 }

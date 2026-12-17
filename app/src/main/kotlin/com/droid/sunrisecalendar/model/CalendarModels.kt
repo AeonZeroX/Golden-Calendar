@@ -380,7 +380,12 @@ data class AppCustomizationConfig(
     val openWeatherApiKey: String = "",
     val defaultReminderMinutes: Int = 15,
     val defaultEventDurationMinutes: Int = 60,
-    val showSocialIntegrationPanel: Boolean = false
+    val showSocialIntegrationPanel: Boolean = false,
+    val calendarPanelWidthDp: Float = 300f,
+    val inspectorPanelWidthDp: Float = 305f,
+    val mainEventsPanelWeight: Float = 1.0f,
+    val compactCalendarHeightDp: Float = 200f,
+    val compactEventDescriptorHeightFraction: Float = 0.78f
 ) {
     val isDarkModeEnabled: Boolean get() = themeMode == AppThemeMode.DARK
 }

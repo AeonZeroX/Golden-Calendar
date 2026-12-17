@@ -572,6 +572,11 @@ class SqliteCalendarDataSource(
         val defaultReminder = prefs.getInt(KEY_APP_DEFAULT_REMINDER_MINS, 15)
         val defaultDuration = prefs.getInt(KEY_APP_DEFAULT_DURATION_MINS, 60)
         val showSocialPanel = prefs.getBoolean(KEY_APP_SHOW_SOCIAL_PANEL, false)
+        val calendarPanelWidthDp = prefs.getFloat(KEY_APP_CALENDAR_PANEL_WIDTH_DP, 300f).coerceIn(200f, 480f)
+        val inspectorPanelWidthDp = prefs.getFloat(KEY_APP_INSPECTOR_PANEL_WIDTH_DP, 305f).coerceIn(220f, 480f)
+        val mainEventsPanelWeight = prefs.getFloat(KEY_APP_MAIN_PANEL_WEIGHT, 1.0f).coerceIn(0.6f, 2.2f)
+        val compactCalendarHeightDp = prefs.getFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, 200f).coerceIn(110f, 360f)
+        val compactDescriptorHeightFraction = prefs.getFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, 0.78f).coerceIn(0.45f, 0.96f)
         return AppCustomizationConfig(
             themeAccent = runCatching { AppThemeAccent.valueOf(accentRaw ?: AppThemeAccent.SUNRISE_CORAL.name) }
                 .getOrDefault(AppThemeAccent.SUNRISE_CORAL),
@@ -590,7 +595,12 @@ class SqliteCalendarDataSource(
             openWeatherApiKey = openWeatherKey,
             defaultReminderMinutes = defaultReminder,
             defaultEventDurationMinutes = defaultDuration,
-            showSocialIntegrationPanel = showSocialPanel
+            showSocialIntegrationPanel = showSocialPanel,
+            calendarPanelWidthDp = calendarPanelWidthDp,
+            inspectorPanelWidthDp = inspectorPanelWidthDp,
+            mainEventsPanelWeight = mainEventsPanelWeight,
+            compactCalendarHeightDp = compactCalendarHeightDp,
+            compactEventDescriptorHeightFraction = compactDescriptorHeightFraction
         )
     }
 
@@ -611,6 +621,11 @@ class SqliteCalendarDataSource(
             .putInt(KEY_APP_DEFAULT_REMINDER_MINS, config.defaultReminderMinutes)
             .putInt(KEY_APP_DEFAULT_DURATION_MINS, config.defaultEventDurationMinutes)
             .putBoolean(KEY_APP_SHOW_SOCIAL_PANEL, config.showSocialIntegrationPanel)
+            .putFloat(KEY_APP_CALENDAR_PANEL_WIDTH_DP, config.calendarPanelWidthDp.coerceIn(200f, 480f))
+            .putFloat(KEY_APP_INSPECTOR_PANEL_WIDTH_DP, config.inspectorPanelWidthDp.coerceIn(220f, 480f))
+            .putFloat(KEY_APP_MAIN_PANEL_WEIGHT, config.mainEventsPanelWeight.coerceIn(0.6f, 2.2f))
+            .putFloat(KEY_APP_COMPACT_CALENDAR_HEIGHT_DP, config.compactCalendarHeightDp.coerceIn(110f, 360f))
+            .putFloat(KEY_APP_COMPACT_DESCRIPTOR_FRACTION, config.compactEventDescriptorHeightFraction.coerceIn(0.45f, 0.96f))
             .commit()
     }
 
@@ -1704,6 +1719,11 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_DEFAULT_REMINDER_MINS = "app_default_reminder_mins"
         private const val KEY_APP_DEFAULT_DURATION_MINS = "app_default_duration_mins"
         private const val KEY_APP_SHOW_SOCIAL_PANEL = "app_show_social_panel"
+        private const val KEY_APP_CALENDAR_PANEL_WIDTH_DP = "app_calendar_panel_width_dp"
+        private const val KEY_APP_INSPECTOR_PANEL_WIDTH_DP = "app_inspector_panel_width_dp"
+        private const val KEY_APP_MAIN_PANEL_WEIGHT = "app_main_panel_weight"
+        private const val KEY_APP_COMPACT_CALENDAR_HEIGHT_DP = "app_compact_calendar_height_dp"
+        private const val KEY_APP_COMPACT_DESCRIPTOR_FRACTION = "app_compact_descriptor_fraction"
         private const val KEY_DISABLED_DEVICE_CAL_IDS = "disabled_device_cal_ids"
         private const val KEY_DISCOVERED_DEVICE_CALS_JSON = "discovered_device_cals_json"
         private const val KEY_MSFT_SYNC_EMAIL = "msft_sync_email"

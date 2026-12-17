@@ -8,6 +8,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -44,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -108,11 +113,20 @@ fun InAppWebViewAuthDialog(
                 .testTag("in_app_webview_auth_dialog")
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header Bar
+                // Header Bar (uses authentic Instagram sunset gradient when logging in with Instagram)
+                val instagramGradient = Brush.horizontalGradient(
+                    colors = listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF), Color(0xFF515BD4))
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(brandColor)
+                        .then(
+                            if (provider == SsoProvider.INSTAGRAM) {
+                                Modifier.background(instagramGradient)
+                            } else {
+                                Modifier.background(brandColor)
+                            }
+                        )
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Row(
@@ -310,7 +324,7 @@ fun InAppWebViewAuthDialog(
                     HorizontalDivider(color = SunriseDivider)
                 }
 
-                // Instagram API Action Bar
+                // Instagram Login & Threads SSO Fallback Action Bar
                 if (provider == SsoProvider.INSTAGRAM) {
                     Column(
                         modifier = Modifier
@@ -320,57 +334,71 @@ fun InAppWebViewAuthDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(
-                                    selected = "login" in currentUrl,
-                                    onClick = {
-                                        webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_LOGIN_URL)
-                                    },
-                                    label = { Text("IG Login", fontSize = 11.sp) }
-                                )
-                                FilterChip(
-                                    selected = "instagram.com" in currentUrl && "login" !in currentUrl,
-                                    onClick = {
-                                        webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_HOME_URL)
-                                    },
-                                    label = { Text("Feed / Profile", fontSize = 11.sp) }
-                                )
-                            }
-
-                            Button(
+                            FilterChip(
+                                selected = "instagram.com/accounts/login" in currentUrl,
                                 onClick = {
+                                    webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_LOGIN_URL)
+                                },
+                                label = { Text("Instagram Login", fontSize = 11.sp) }
+                            )
+                            FilterChip(
+                                selected = "threads.net" in currentUrl,
+                                onClick = {
+                                    webViewRef?.loadUrl(InstagramWebSessionExtractor.THREADS_SSO_FALLBACK_URL)
+                                },
+                                label = { Text("Threads SSO", fontSize = 11.sp) },
+                                modifier = Modifier.testTag("webview_instagram_threads_sso_tab")
+                            )
+                            FilterChip(
+                                selected = "instagram.com" in currentUrl && "login" !in currentUrl,
+                                onClick = {
+                                    webViewRef?.loadUrl(InstagramWebSessionExtractor.INSTAGRAM_HOME_URL)
+                                },
+                                label = { Text("Feed / Profile", fontSize = 11.sp) }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(instagramGradient)
+                                .clickable {
                                     val wv = webViewRef
                                     if (wv != null) {
                                         wv.evaluateJavascript(InstagramWebSessionExtractor.DOM_EXTRACTION_JAVASCRIPT) { jsonResult ->
                                             onInstagramWebPayloadExtracted(jsonResult.orEmpty())
                                         }
                                     }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE1306C)),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("sync_instagram_events_from_webview_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.EventAvailable,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Sync Instagram Events",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("sync_instagram_events_from_webview_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EventAvailable,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Complete Instagram Login & Sync Events",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
                         }
 
                         Text(
-                            text = "Sign in to Instagram below, then tap 'Sync Instagram Events' to link your @handle and event announcements directly into Sunrise Calendar.",
+                            text = "Sign in with Instagram below (or tap 'Threads SSO' to sign in through Threads using your Instagram account), then tap Complete Instagram Login & Sync Events.",
                             fontSize = 11.sp,
                             color = SunriseTextSecondary
                         )
@@ -403,11 +431,17 @@ fun InAppWebViewAuthDialog(
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
+                                javaScriptCanOpenWindowsAutomatically = true
+                                setSupportMultipleWindows(false)
                                 loadWithOverviewMode = true
                                 useWideViewPort = true
                                 builtInZoomControls = true
                                 displayZoomControls = false
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                // Strip Android WebView '; wv' marker so Instagram & Threads login pages do not block sign-in
+                                userAgentString = userAgentString
+                                    .replace("; wv", "")
+                                    .replace("Version/4.0 ", "")
                             }
                             webViewClient = object : WebViewClient() {
                                 private fun interceptUrl(targetUrl: String): Boolean {
@@ -425,6 +459,14 @@ fun InAppWebViewAuthDialog(
                                         lower.endsWith(".ics")
                                     ) {
                                         onSubscribeIcsUrlCaptured(trimmed)
+                                        return true
+                                    }
+                                    // Prevent native app deep links (instagram://, barcelona://, intent://, fb://) from breaking WebView login
+                                    if (lower.startsWith("instagram://") ||
+                                        lower.startsWith("barcelona://") ||
+                                        lower.startsWith("intent://") ||
+                                        lower.startsWith("fb://")
+                                    ) {
                                         return true
                                     }
                                     return false

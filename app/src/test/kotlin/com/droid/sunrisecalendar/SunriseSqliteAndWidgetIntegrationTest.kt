@@ -268,6 +268,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_THREADS").assertExists()
         composeTestRule.onNodeWithTag("in_app_login_button_THREADS").assertExists()
+        viewModel.openSsoPrompt(SsoProvider.INSTAGRAM)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sso_dialog_INSTAGRAM").assertExists()
+        composeTestRule.onNodeWithTag("in_app_login_button_INSTAGRAM").assertExists()
+        composeTestRule.onNodeWithTag("instagram_threads_sso_fallback_button").assertExists()
         viewModel.openSsoPrompt(SsoProvider.GOOGLE)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_GOOGLE").assertExists()
@@ -399,6 +404,10 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_TABLET_GOOGLEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("EVENT INSPECTOR").assertExists()
+        composeTestRule.onNodeWithTag("resize_handle_calendar_main").assertExists()
+        composeTestRule.onNodeWithTag("resize_handle_main_descriptor").assertExists()
+        composeTestRule.onNodeWithTag("panel_resize_controls_bar").assertExists()
+        composeTestRule.onNodeWithTag("reset_panel_sizes_button").assertExists()
 
         // Verify Side Pane automatically resolves Google Maps links into a live Mini Map for FB Events
         viewModel.addFacebookEventFromUrl(
@@ -706,14 +715,19 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.DARK, dataSource7.loadAppCustomization().themeMode)
         assertTrue(repo7.loadSocialAuthSessions().any { it.provider == SsoProvider.INSTAGRAM && it.accountHandle == "@sunrise_ig" && it.isConnected })
 
-        // Verify v2.6.0 collapsible social panel persistence + widget theme & resized options update
+        // Verify v2.6.0-v2.8.0 collapsible social panel + resizable 3-panel dimensions persistence + widget theme & resized options update
         dataSource7.saveAppCustomization(
             dataSource7.loadAppCustomization().copy(
                 themeMode = com.droid.sunrisecalendar.model.AppThemeMode.LIGHT,
                 showSocialIntegrationPanel = true,
                 weatherLocationName = "Austin, TX",
                 weatherLatitude = 30.2672,
-                weatherLongitude = -97.7431
+                weatherLongitude = -97.7431,
+                calendarPanelWidthDp = 356f,
+                inspectorPanelWidthDp = 344f,
+                mainEventsPanelWeight = 1.45f,
+                compactCalendarHeightDp = 250f,
+                compactEventDescriptorHeightFraction = 0.85f
             )
         )
         dataSource7.close()
@@ -723,6 +737,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.LIGHT, reloadedV26Config.themeMode)
         assertTrue(reloadedV26Config.showSocialIntegrationPanel)
         assertEquals("Austin, TX", reloadedV26Config.weatherLocationName)
+        assertEquals(356f, reloadedV26Config.calendarPanelWidthDp, 0.01f)
+        assertEquals(344f, reloadedV26Config.inspectorPanelWidthDp, 0.01f)
+        assertEquals(1.45f, reloadedV26Config.mainEventsPanelWeight, 0.01f)
+        assertEquals(250f, reloadedV26Config.compactCalendarHeightDp, 0.01f)
+        assertEquals(0.85f, reloadedV26Config.compactEventDescriptorHeightFraction, 0.01f)
         assertFalse(
             SunriseWidgetProvider.resolveWidgetIsDark(
                 context = context,

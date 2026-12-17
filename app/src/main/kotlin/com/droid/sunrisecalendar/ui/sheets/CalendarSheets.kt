@@ -3,6 +3,8 @@ package com.droid.sunrisecalendar.ui.sheets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -93,7 +97,10 @@ fun EventDetailDialog(
     onTagClick: (String) -> Unit = {},
     knownTags: List<String> = emptyList(),
     connectedThreadsHandle: String = "",
-    onOpenThreadsSso: () -> Unit = {}
+    onOpenThreadsSso: () -> Unit = {},
+    heightFraction: Float = 0.78f,
+    onResizeByDeltaFraction: (Float) -> Unit = {},
+    onResetHeight: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val accentColor = Color(event.color.hex)
@@ -105,20 +112,53 @@ fun EventDetailDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = com.droid.sunrisecalendar.ui.theme.SunriseCardSurface,
-            modifier = Modifier.fillMaxWidth().testTag("event_detail_dialog")
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(heightFraction.coerceIn(0.45f, 0.96f))
+                .testTag("event_detail_dialog")
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Draggable Top Resize Handle for Event Descriptor Panel
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(accentColor)
+                        .pointerInput(event.id) {
+                            detectTapGestures(onDoubleTap = { onResetHeight() })
+                        }
+                        .pointerInput(event.id) {
+                            detectVerticalDragGestures { change, dragAmount ->
+                                change.consume()
+                                // Dragging upward expands the descriptor; dragging downward shrinks it
+                                onResizeByDeltaFraction(-dragAmount / 900f)
+                            }
+                        }
+                        .padding(top = 8.dp, bottom = 4.dp)
+                        .testTag("resize_handle_event_descriptor_sheet"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.65f))
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                 // Sunrise Event Color Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(accentColor)
-                        .padding(18.dp)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
                     Column {
                         Row(
@@ -138,15 +178,38 @@ fun EventDetailDialog(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier.size(28.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close",
-                                    tint = Color.White
-                                )
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onResizeByDeltaFraction(-0.08f) }
+                                ) {
+                                    Text("−", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                                Surface(
+                                    color = Color.White.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onResizeByDeltaFraction(0.08f) }
+                                ) {
+                                    Text("+", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
 
@@ -443,6 +506,7 @@ fun EventDetailDialog(
                             Text("Edit Event")
                         }
                     }
+                }
                 }
             }
         }

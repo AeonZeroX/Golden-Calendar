@@ -1824,4 +1824,86 @@ class SunriseCalendarTest {
         assertFalse(vm.uiState.value.isSocialIntegrationPanelExpanded)
         assertNull(vm.uiState.value.activeSocialPanelProvider)
     }
+
+    @Test
+    fun threePanelResizing_andInstagramLoginWithThreadsSsoFallbackWorkEndToEnd() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // 1. Resize all 3 panels (Calendar View, Main Events View, Event Descriptor) + compact vertical heights & reset
+        vm.resizeCalendarPanelBy(60f)
+        assertEquals(360f, vm.uiState.value.appCustomization.calendarPanelWidthDp, 0.01f)
+        vm.resizeEventDescriptorPanelBy(-45f)
+        assertEquals(260f, vm.uiState.value.appCustomization.inspectorPanelWidthDp, 0.01f)
+        vm.resizeMainEventsPanelBy(0.35f)
+        assertEquals(1.35f, vm.uiState.value.appCustomization.mainEventsPanelWeight, 0.01f)
+        vm.resizeCompactCalendarHeightBy(70f)
+        assertEquals(270f, vm.uiState.value.appCustomization.compactCalendarHeightDp, 0.01f)
+        vm.resizeCompactEventDescriptorBy(0.10f)
+        assertEquals(0.88f, vm.uiState.value.appCustomization.compactEventDescriptorHeightFraction, 0.01f)
+
+        // Clamping guards prevent invalid sizes
+        vm.resizeCalendarPanelBy(1000f)
+        assertEquals(480f, vm.uiState.value.appCustomization.calendarPanelWidthDp, 0.01f)
+        vm.resetPanelSizes()
+        assertEquals(300f, vm.uiState.value.appCustomization.calendarPanelWidthDp, 0.01f)
+        assertEquals(305f, vm.uiState.value.appCustomization.inspectorPanelWidthDp, 0.01f)
+        assertEquals(1.0f, vm.uiState.value.appCustomization.mainEventsPanelWeight, 0.01f)
+
+        // 2. Fixed Instagram Business Login OAuth request (no PKCE code_challenge, includes enable_fb_login=0)
+        val igReg = OAuthClientRegistration(
+            provider = SsoProvider.INSTAGRAM,
+            clientId = "ig-client-900",
+            redirectUri = RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+            clientSecret = "ig-secret-900"
+        )
+        val igAuthReq = RealOAuthLoginService.buildAuthorizationRequest(igReg)
+        assertTrue(igAuthReq.usesRealOAuth)
+        assertTrue(igAuthReq.authorizationUrl.startsWith("https://www.instagram.com/oauth/authorize"))
+        assertTrue(igAuthReq.authorizationUrl.contains("enable_fb_login=0"))
+        assertFalse(igAuthReq.authorizationUrl.contains("code_challenge="))
+
+        val igTokenBody = RealOAuthLoginService.buildTokenRequestBody(igReg, "IG_AUTH_CODE", "ignored-verifier")
+        assertFalse(igTokenBody.contains("code_verifier="))
+        assertTrue(igTokenBody.contains("client_secret=ig-secret-900"))
+
+        // Supports Meta's nested data[0].access_token response wrapper
+        val nestedToken = RealOAuthLoginService.parseTokenResponse(
+            """{"data":[{"access_token":"IGQ_NESTED_TOKEN_777","user_id":"17841400001"}]}"""
+        )
+        assertTrue(nestedToken.isSuccess)
+        assertEquals("IGQ_NESTED_TOKEN_777", nestedToken.accessToken)
+
+        // 3. Automatic Threads SSO fallback when Instagram client ID is unconfigured but Threads OAuth is configured
+        val unconfiguredIg = OAuthClientRegistration(SsoProvider.INSTAGRAM, "", RealOAuthLoginService.DEFAULT_REDIRECT_URI)
+        val configuredThreads = OAuthClientRegistration(SsoProvider.THREADS, "threads-client-555", RealOAuthLoginService.DEFAULT_REDIRECT_URI)
+        val fallbackReq = RealOAuthLoginService.buildInstagramWithThreadsFallbackRequest(unconfiguredIg, configuredThreads)
+        assertEquals(SsoProvider.THREADS, fallbackReq.provider)
+        assertTrue(fallbackReq.usesRealOAuth)
+        assertTrue(fallbackReq.authorizationUrl.startsWith("https://threads.net/oauth/authorize"))
+
+        // 4. In-App Instagram Login completed via Threads SSO fallback links BOTH Instagram & Threads sessions
+        val igViaThreadsPayload = """
+            {
+              "username": "@pixel_creator",
+              "viaThreadsSso": true,
+              "sourceHost": "www.threads.net",
+              "data": [
+                {
+                  "id": "ig-th-web-1",
+                  "caption": "Instagram + Threads Live Meetup on Dec 24 at 6:00pm! #event",
+                  "timestamp": "2026-12-17T10:00:00+0000",
+                  "permalink": "https://www.threads.net/@pixel_creator/post/123",
+                  "username": "@pixel_creator"
+                }
+              ]
+            }
+        """.trimIndent()
+        val importedViaThreads = vm.syncInstagramFromWebPayload(igViaThreadsPayload)
+        assertEquals(1, importedViaThreads)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.INSTAGRAM))
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.contains(SsoProvider.THREADS))
+        assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.INSTAGRAM && it.authModeLabel.contains("Threads SSO") })
+        assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.THREADS && it.accountHandle == "@pixel_creator" })
+    }
 }

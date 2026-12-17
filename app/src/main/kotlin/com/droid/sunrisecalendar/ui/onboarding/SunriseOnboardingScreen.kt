@@ -828,18 +828,50 @@ private fun OnboardingWelcomeAndAccountsPage(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Surface(
-                                        color = brandColor,
-                                        shape = CircleShape,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = provider.providerName.first().toString(),
-                                                color = Color.White,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontSize = 14.sp
-                                            )
+                                    if (provider == SsoProvider.INSTAGRAM) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        colors = listOf(
+                                                            Color(0xFFF58529),
+                                                            Color(0xFFDD2A7B),
+                                                            Color(0xFF8134AF),
+                                                            Color(0xFF515BD4)
+                                                        )
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .border(1.8.dp, Color.White, RoundedCornerShape(5.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .border(1.6.dp, Color.White, CircleShape)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Surface(
+                                            color = brandColor,
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = provider.providerName.first().toString(),
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 14.sp
+                                                )
+                                            }
                                         }
                                     }
                                     Column {
@@ -1389,7 +1421,22 @@ fun SsoSignOnDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(brandColor)
+                        .then(
+                            if (provider == SsoProvider.INSTAGRAM) {
+                                Modifier.background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color(0xFFF58529),
+                                            Color(0xFFDD2A7B),
+                                            Color(0xFF8134AF),
+                                            Color(0xFF515BD4)
+                                        )
+                                    )
+                                )
+                            } else {
+                                Modifier.background(brandColor)
+                            }
+                        )
                         .padding(18.dp)
                 ) {
                     Row(
@@ -1501,7 +1548,77 @@ fun SsoSignOnDialog(
                             .testTag("sso_client_id_input_${provider.name}")
                     )
 
-                    if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT || provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) {
+                    if (provider == SsoProvider.INSTAGRAM) {
+                        // Branded Instagram Login Button (sunset gradient + Instagram camera mark)
+                        val instagramGradient = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFF58529),
+                                Color(0xFFDD2A7B),
+                                Color(0xFF8134AF),
+                                Color(0xFF515BD4)
+                            )
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(instagramGradient)
+                                .clickable {
+                                    onSaveCustomClientId(provider, clientIdInput)
+                                    onLaunchInAppLogin(SsoProvider.INSTAGRAM, ssoHandle)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("in_app_login_button_INSTAGRAM"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .border(1.8.dp, Color.White, RoundedCornerShape(6.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .border(1.6.dp, Color.White, CircleShape)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Log in with Instagram",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                        }
+
+                        // Seamless Threads SSO Fallback Button (authenticates using your Instagram account)
+                        OutlinedButton(
+                            onClick = {
+                                onSaveCustomClientId(provider, clientIdInput)
+                                onLaunchInAppLogin(SsoProvider.INSTAGRAM, "__threads_sso__")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("instagram_threads_sso_fallback_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Login,
+                                contentDescription = null,
+                                tint = Color(0xFF7C4DFF),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Continue via Threads SSO (Instagram Account)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF7C4DFF)
+                            )
+                        }
+                    } else if (provider == SsoProvider.FACEBOOK || provider == SsoProvider.MICROSOFT || provider == SsoProvider.THREADS) {
                         Button(
                             onClick = {
                                 onSaveCustomClientId(provider, clientIdInput)
@@ -1523,7 +1640,6 @@ fun SsoSignOnDialog(
                                 text = when (provider) {
                                     SsoProvider.FACEBOOK -> "Log in to Facebook In-App & Sync FB Events"
                                     SsoProvider.THREADS -> "Sign in with Threads SSO (In-App)"
-                                    SsoProvider.INSTAGRAM -> "Sign in with Instagram API (In-App)"
                                     else -> "Sign in to Outlook In-App (Calendar, Contacts & Tasks)"
                                 },
                                 fontSize = 12.sp,

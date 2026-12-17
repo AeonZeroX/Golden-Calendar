@@ -1502,13 +1502,18 @@ class CalendarRepository(
         }
         val handle = payload.username
         val currentProfile = dataSource.loadUserProfile()
+        val linkedProviders = if (payload.viaThreadsSso) {
+            currentProfile.connectedSsoProviders + SsoProvider.INSTAGRAM + SsoProvider.THREADS
+        } else {
+            currentProfile.connectedSsoProviders + SsoProvider.INSTAGRAM
+        }
         dataSource.saveUserProfile(
             currentProfile.copy(
                 isLoggedIn = true,
                 displayName = currentProfile.displayName.ifBlank { handle },
                 username = currentProfile.username.ifBlank { handle.removePrefix("@") },
                 authMethod = AuthMethod.INSTAGRAM_SSO,
-                connectedSsoProviders = currentProfile.connectedSsoProviders + SsoProvider.INSTAGRAM
+                connectedSsoProviders = linkedProviders
             )
         )
         dataSource.updatePlatformLogin(IntegrationPlatform.THREADS, handle, isEnabled = true)
@@ -1520,14 +1525,31 @@ class CalendarRepository(
                 accountHandle = handle,
                 email = "",
                 displayName = handle,
-                accessTokenPreview = "in-app-instagram-api",
+                accessTokenPreview = if (payload.viaThreadsSso) "instagram-via-threads-sso" else "in-app-instagram-login",
                 scopes = RealOAuthLoginService.scopesFor(SsoProvider.INSTAGRAM),
                 isConnected = true,
-                authModeLabel = "Instagram API (In-App)",
+                authModeLabel = if (payload.viaThreadsSso) "Instagram Login via Threads SSO" else "Instagram Login (In-App)",
                 authenticatedAtLabel = "Connected · $totalIgEvents Instagram & Threads events",
                 syncedEventsCount = totalIgEvents
             )
         )
+        if (payload.viaThreadsSso) {
+            dataSource.saveSocialAuthSession(
+                SocialAuthSessionRecord(
+                    provider = SsoProvider.THREADS,
+                    platform = IntegrationPlatform.THREADS,
+                    accountHandle = handle,
+                    email = "",
+                    displayName = handle,
+                    accessTokenPreview = "threads-sso-instagram-linked",
+                    scopes = RealOAuthLoginService.scopesFor(SsoProvider.THREADS),
+                    isConnected = true,
+                    authModeLabel = "Threads SSO (Linked with Instagram)",
+                    authenticatedAtLabel = "Connected · $totalIgEvents Instagram & Threads events",
+                    syncedEventsCount = totalIgEvents
+                )
+            )
+        }
         refreshState()
         return handle to payload.extractedEvents.size
     }

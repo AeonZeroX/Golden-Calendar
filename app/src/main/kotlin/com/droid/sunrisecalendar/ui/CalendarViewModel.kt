@@ -373,6 +373,61 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(layoutOverrideMode = mode)
     }
 
+    fun resizeCalendarPanelBy(deltaDp: Float) {
+        val current = _uiState.value.appCustomization
+        val nextWidth = (current.calendarPanelWidthDp + deltaDp).coerceIn(200f, 480f)
+        val updated = current.copy(calendarPanelWidthDp = nextWidth)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun resizeEventDescriptorPanelBy(deltaDp: Float) {
+        val current = _uiState.value.appCustomization
+        val nextWidth = (current.inspectorPanelWidthDp + deltaDp).coerceIn(220f, 480f)
+        val updated = current.copy(inspectorPanelWidthDp = nextWidth)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun resizeMainEventsPanelBy(deltaWeight: Float) {
+        val current = _uiState.value.appCustomization
+        val nextWeight = (current.mainEventsPanelWeight + deltaWeight).coerceIn(0.6f, 2.2f)
+        val updated = current.copy(mainEventsPanelWeight = nextWeight)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun resizeCompactCalendarHeightBy(deltaDp: Float) {
+        val current = _uiState.value.appCustomization
+        val nextHeight = (current.compactCalendarHeightDp + deltaDp).coerceIn(110f, 360f)
+        val updated = current.copy(compactCalendarHeightDp = nextHeight)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun resizeCompactEventDescriptorBy(deltaFraction: Float) {
+        val current = _uiState.value.appCustomization
+        val nextFraction = (current.compactEventDescriptorHeightFraction + deltaFraction).coerceIn(0.45f, 0.96f)
+        val updated = current.copy(compactEventDescriptorHeightFraction = nextFraction)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+    }
+
+    fun resetPanelSizes() {
+        val updated = _uiState.value.appCustomization.copy(
+            calendarPanelWidthDp = 300f,
+            inspectorPanelWidthDp = 305f,
+            mainEventsPanelWeight = 1.0f,
+            compactCalendarHeightDp = 200f,
+            compactEventDescriptorHeightFraction = 0.78f
+        )
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = "Reset Calendar, Main Events & Event Descriptor panel sizes to default"
+        )
+    }
+
     fun setDisplaySettingsOpen(open: Boolean) {
         // Unified into the single main Settings & Theme menu
         _uiState.value = _uiState.value.copy(
