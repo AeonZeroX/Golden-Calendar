@@ -1787,4 +1787,41 @@ class SunriseCalendarTest {
         assertEquals(2, com.droid.sunrisecalendar.widget.SunriseWidgetProvider.resolveVisibleRowsForHeightDp(140))
         assertEquals(3, com.droid.sunrisecalendar.widget.SunriseWidgetProvider.resolveVisibleRowsForHeightDp(200))
     }
+
+    @Test
+    fun unifiedSettingsAndThemeMenu_andCollapsiblePerPlatformSocialEventsPanelWorkCorrectly() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // 1. Unified Settings & Theming Menu: calling setDisplaySettingsOpen routes into the single main Settings menu
+        vm.setDisplaySettingsOpen(true)
+        assertTrue(vm.uiState.value.isSettingsMenuOpen)
+        assertFalse(vm.uiState.value.isDisplaySettingsOpen)
+        vm.setSettingsMenuOpen(false)
+        assertFalse(vm.uiState.value.isSettingsMenuOpen)
+
+        // 2. Per-platform social linking panel opens Facebook -> Threads -> collapses cleanly when not in use
+        vm.completeOnboarding()
+        assertFalse(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertNull(vm.uiState.value.activeSocialPanelProvider)
+
+        vm.toggleActiveSocialPanelProvider(SsoProvider.FACEBOOK)
+        assertTrue(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertEquals(SsoProvider.FACEBOOK, vm.uiState.value.activeSocialPanelProvider)
+
+        vm.toggleActiveSocialPanelProvider(SsoProvider.THREADS)
+        assertTrue(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertEquals(SsoProvider.THREADS, vm.uiState.value.activeSocialPanelProvider)
+
+        // Tapping Threads again collapses the Threads detail card while keeping the panel controllable
+        vm.toggleActiveSocialPanelProvider(SsoProvider.THREADS)
+        assertNull(vm.uiState.value.activeSocialPanelProvider)
+
+        // Collapsing the whole social linking panel also clears any active provider drawer
+        vm.selectActiveSocialPanelProvider(SsoProvider.FACEBOOK)
+        assertEquals(SsoProvider.FACEBOOK, vm.uiState.value.activeSocialPanelProvider)
+        vm.setSocialIntegrationPanelExpanded(false)
+        assertFalse(vm.uiState.value.isSocialIntegrationPanelExpanded)
+        assertNull(vm.uiState.value.activeSocialPanelProvider)
+    }
 }

@@ -296,16 +296,31 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("toggle_social_panel_button").assertExists()
         composeTestRule.onNodeWithTag("top_bar_overflow_menu_button").assertExists()
         composeTestRule.onNodeWithTag("social_integration_panel").assertDoesNotExist()
-        // Expand social integration panel on demand, verify Threads/Instagram/FB pills, then collapse again
+        // Expand social integration panel on demand, open Facebook events & Threads events inline, then collapse completely
         composeTestRule.onNodeWithTag("toggle_social_panel_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("social_integration_panel").assertExists()
+        composeTestRule.onNodeWithTag("filter_strip_fb_events_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_threads_sso_button").assertExists()
         composeTestRule.onNodeWithTag("filter_strip_instagram_sso_button").assertExists()
-        composeTestRule.onNodeWithTag("filter_strip_fb_events_button").assertExists()
+
+        // Open Facebook inside the social linking menu -> shows Facebook Events card
+        composeTestRule.onNodeWithTag("filter_strip_fb_events_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_panel_detail_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("social_panel_detail_THREADS").assertDoesNotExist()
+
+        // Switch to Threads inside the social linking menu -> shows Threads Events card
+        composeTestRule.onNodeWithTag("filter_strip_threads_sso_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_panel_detail_THREADS").assertExists()
+        composeTestRule.onNodeWithTag("social_panel_detail_FACEBOOK").assertDoesNotExist()
+
+        // Collapse the entire social linking panel -> hides both the panel and the open Threads detail card
         composeTestRule.onNodeWithTag("collapse_social_panel_chip").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("social_integration_panel").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("social_panel_detail_THREADS").assertDoesNotExist()
         composeTestRule.onNodeWithTag("quick_create_FB_EVENT").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").assertExists()
         composeTestRule.onNodeWithTag("open_navigation_drawer_button").performClick()
@@ -407,13 +422,15 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.setWeatherLocationDialogOpen(false)
         composeTestRule.waitForIdle()
 
-        // 9. Open Settings Menu & verify Dark Mode, Fonts, Colors, 2FA QR, Passkeys, Microsoft Sync, Google Sync, Timezone & iCal .ics UI
-        viewModel.setSettingsMenuOpen(true)
+        // 9. Open ONE Unified Settings & Theming Menu (also opened by setDisplaySettingsOpen) & verify Dark Mode, Fonts, Colors, Foldable Posture, UI Scale, 2FA QR, Passkeys, Sync & iCal .ics UI
+        viewModel.setDisplaySettingsOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
         composeTestRule.onNodeWithTag("settings_dark_mode_switch").assertExists()
         composeTestRule.onNodeWithTag("settings_theme_mode_DARK").assertExists()
         composeTestRule.onNodeWithTag("settings_show_social_panel_switch").assertExists()
+        composeTestRule.onNodeWithTag("settings_layout_mode_AUTO_DETECT").assertExists()
+        composeTestRule.onNodeWithTag("settings_ui_scale_STANDARD_100").assertExists()
         viewModel.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
         composeTestRule.waitForIdle()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)

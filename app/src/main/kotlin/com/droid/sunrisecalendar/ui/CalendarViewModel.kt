@@ -52,6 +52,7 @@ data class CalendarUiState(
     val viewMode: CalendarViewMode = CalendarViewMode.AGENDA,
     val isMiniMonthExpanded: Boolean = true,
     val isSocialIntegrationPanelExpanded: Boolean = false,
+    val activeSocialPanelProvider: SsoProvider? = null,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val visibleEvents: List<CalendarEvent> = emptyList(),
@@ -303,6 +304,7 @@ class CalendarViewModel(
             isOnboardingVisible = false,
             appCustomization = collapsedConfig,
             isSocialIntegrationPanelExpanded = false,
+            activeSocialPanelProvider = null,
             selectedDate = _uiState.value.today,
             viewMode = CalendarViewMode.AGENDA
         )
@@ -316,10 +318,11 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(
             appCustomization = updated,
             isSocialIntegrationPanelExpanded = expanded,
+            activeSocialPanelProvider = if (expanded) _uiState.value.activeSocialPanelProvider else null,
             lastSyncStatus = if (expanded) {
-                "Expanded social integration accounts bar"
+                "Expanded connected social linking menu"
             } else {
-                "Collapsed social integration accounts bar"
+                "Collapsed connected social linking menu"
             }
         )
         onWidgetChanged()
@@ -327,6 +330,30 @@ class CalendarViewModel(
 
     fun toggleSocialIntegrationPanel() {
         setSocialIntegrationPanelExpanded(!_uiState.value.isSocialIntegrationPanelExpanded)
+    }
+
+    fun selectActiveSocialPanelProvider(provider: SsoProvider?) {
+        if (provider == null) {
+            _uiState.value = _uiState.value.copy(activeSocialPanelProvider = null)
+            return
+        }
+        val updated = _uiState.value.appCustomization.copy(showSocialIntegrationPanel = true)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            isSocialIntegrationPanelExpanded = true,
+            activeSocialPanelProvider = provider,
+            lastSyncStatus = "Viewing ${provider.providerName} events & account linking"
+        )
+    }
+
+    fun toggleActiveSocialPanelProvider(provider: SsoProvider) {
+        val current = _uiState.value
+        if (current.isSocialIntegrationPanelExpanded && current.activeSocialPanelProvider == provider) {
+            _uiState.value = current.copy(activeSocialPanelProvider = null)
+        } else {
+            selectActiveSocialPanelProvider(provider)
+        }
     }
 
     fun reopenOnboarding(step: OnboardingStep = OnboardingStep.ACCOUNT_LOGIN) {
@@ -347,11 +374,18 @@ class CalendarViewModel(
     }
 
     fun setDisplaySettingsOpen(open: Boolean) {
-        _uiState.value = _uiState.value.copy(isDisplaySettingsOpen = open)
+        // Unified into the single main Settings & Theme menu
+        _uiState.value = _uiState.value.copy(
+            isDisplaySettingsOpen = false,
+            isSettingsMenuOpen = open
+        )
     }
 
     fun setSettingsMenuOpen(open: Boolean) {
-        _uiState.value = _uiState.value.copy(isSettingsMenuOpen = open)
+        _uiState.value = _uiState.value.copy(
+            isSettingsMenuOpen = open,
+            isDisplaySettingsOpen = false
+        )
     }
 
     fun setWeatherLocationDialogOpen(open: Boolean) {
@@ -794,6 +828,7 @@ class CalendarViewModel(
             widgetCustomization = freshWidgetConfig,
             appCustomization = freshAppConfig,
             isSocialIntegrationPanelExpanded = freshAppConfig.showSocialIntegrationPanel,
+            activeSocialPanelProvider = null,
             widgetShowWeather = freshWidgetConfig.showWeather,
             widgetShowSocialBadges = freshWidgetConfig.showSocialBadges,
             hasCompletedOnboarding = repository.isOnboardingCompleted(),

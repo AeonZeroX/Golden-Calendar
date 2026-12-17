@@ -101,6 +101,7 @@ import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
 import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
+import com.droid.sunrisecalendar.model.LayoutOverrideMode
 import com.droid.sunrisecalendar.model.MicrosoftSyncSummary
 import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
@@ -128,6 +129,8 @@ fun SunriseSettingsMenuDialog(
     userProfile: SunriseUserProfile,
     appCustomization: AppCustomizationConfig,
     uiScalePreset: UiScalePreset,
+    layoutOverrideMode: LayoutOverrideMode = LayoutOverrideMode.AUTO_DETECT,
+    detectedLayoutLabel: String = "",
     platformAccounts: List<PlatformAccount>,
     googleSyncSummary: GoogleSyncSummary,
     googleTasks: List<CalendarEvent>,
@@ -139,6 +142,10 @@ fun SunriseSettingsMenuDialog(
     widgetCustomization: WidgetCustomizationConfig = WidgetCustomizationConfig(),
     onSelectWidgetViewMode: (WidgetViewMode) -> Unit = {},
     onSelectWidgetTheme: (WidgetThemeStyle) -> Unit = {},
+    onSelectWidgetMaxVisibleEvents: (Int) -> Unit = {},
+    onToggleWidgetWeather: () -> Unit = {},
+    onToggleWidgetSocialBadges: () -> Unit = {},
+    onToggleWidgetCompactRows: () -> Unit = {},
     onSelectDefaultReminderMinutes: (Int) -> Unit = {},
     onSelectDefaultEventDurationMinutes: (Int) -> Unit = {},
     onSelectFontFamily: (AppFontFamily) -> Unit,
@@ -147,6 +154,9 @@ fun SunriseSettingsMenuDialog(
     onToggleDarkMode: () -> Unit = {},
     onToggleSocialIntegrationPanel: () -> Unit = {},
     onSelectUiScale: (UiScalePreset) -> Unit,
+    onSelectLayoutOverride: (LayoutOverrideMode) -> Unit = {},
+    onOpenOnboardingAndSso: () -> Unit = {},
+    onReplaySplashIntro: () -> Unit = {},
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
     onUpdateUserProfile: (String, String, String, String) -> Unit,
@@ -313,15 +323,15 @@ fun SunriseSettingsMenuDialog(
                             }
                             Column {
                                 Text(
-                                    text = "SUNRISE REMIX SETTINGS & CLOUD SYNC",
+                                    text = "SUNRISE REMIX · UNIFIED SETTINGS & THEMING",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White.copy(alpha = 0.9f),
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Fonts, Colors, 2FA QR, Passkeys, Weather, Timezone, iCal & Cloud Sync",
-                                    fontSize = 16.sp,
+                                    text = "Theme, Display, Foldable Layout, Widgets, Weather, Security & Sync",
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
@@ -365,13 +375,17 @@ fun SunriseSettingsMenuDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "1. Dark Mode, Fonts & Theme Colors",
+                                            text = "1. Theme, Display, Fonts & Foldable Layout",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Switch Light / Dark / System theme, typography, brand colors & display scaling",
+                                            text = if (detectedLayoutLabel.isNotBlank()) {
+                                                "Active screen: $detectedLayoutLabel · Unified appearance & display controls"
+                                            } else {
+                                                "Unified Light / Dark / System theme, typography, accent colors, scaling & foldable posture"
+                                            },
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -502,7 +516,7 @@ fun SunriseSettingsMenuDialog(
                                     text = "Font Family (${appCustomization.fontFamily.label})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 FlowRow(
@@ -527,13 +541,13 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
-                                HorizontalDivider(color = SunriseDivider)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Text(
                                     text = "Theme Color Palette (${appCustomization.themeAccent.label})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 FlowRow(
@@ -560,21 +574,67 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
-                                HorizontalDivider(color = SunriseDivider)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                Text(
+                                    text = "Form Factor & Foldable Dual-Pane Posture",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LayoutOverrideMode.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = layoutOverrideMode == mode,
+                                            onClick = { onSelectLayoutOverride(mode) },
+                                            label = { Text(mode.label, fontSize = 10.sp) },
+                                            modifier = Modifier.testTag("settings_layout_mode_${mode.name}")
+                                        )
+                                    }
+                                }
 
                                 Text(
                                     text = "Display & Font Scaling",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     UiScalePreset.entries.forEach { preset ->
                                         FilterChip(
                                             selected = uiScalePreset == preset,
                                             onClick = { onSelectUiScale(preset) },
-                                            label = { Text(preset.label, fontSize = 10.sp) }
+                                            label = { Text(preset.label, fontSize = 10.sp) },
+                                            modifier = Modifier.testTag("settings_ui_scale_${preset.name}")
                                         )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenOnboardingAndSso()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_reopen_onboarding_button")
+                                    ) {
+                                        Text("Onboarding & SSO", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onReplaySplashIntro()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_replay_splash_button")
+                                    ) {
+                                        Text("Splash Intro", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
@@ -583,7 +643,7 @@ fun SunriseSettingsMenuDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Use Celsius (°C) Weather Units", fontSize = 13.sp, color = SunriseTextPrimary)
+                                    Text("Use Celsius (°C) Weather Units", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                                     Switch(
                                         checked = appCustomization.useCelsius,
                                         onCheckedChange = { onToggleUseCelsius() }
@@ -595,20 +655,20 @@ fun SunriseSettingsMenuDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Start Calendar Week on Monday", fontSize = 13.sp, color = SunriseTextPrimary)
+                                    Text("Start Calendar Week on Monday", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                                     Switch(
                                         checked = appCustomization.startWeekOnMonday,
                                         onCheckedChange = { onToggleStartWeekOnMonday() }
                                     )
                                 }
 
-                                HorizontalDivider(color = SunriseDivider)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Text(
                                     text = "Default Event Reminder (${if (appCustomization.defaultReminderMinutes == 0) "At start" else "${appCustomization.defaultReminderMinutes} min before"})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0 to "At start", 10 to "10 min", 15 to "15 min", 30 to "30 min", 60 to "1 hr").forEach { (mins, label) ->
@@ -624,7 +684,7 @@ fun SunriseSettingsMenuDialog(
                                     text = "Default Event Duration (${appCustomization.defaultEventDurationMinutes} min)",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(15, 30, 45, 60, 90).forEach { mins ->
@@ -636,13 +696,13 @@ fun SunriseSettingsMenuDialog(
                                     }
                                 }
 
-                                HorizontalDivider(color = SunriseDivider)
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                                 Text(
-                                    text = "Home Screen Widget View & Theme",
+                                    text = "Home Screen Widget View, Theme & Density",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SunriseTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     WidgetViewMode.entries.forEach { mode ->
@@ -661,6 +721,39 @@ fun SunriseSettingsMenuDialog(
                                             label = { Text(style.label, fontSize = 10.sp) }
                                         )
                                     }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(3, 5, 8).forEach { count ->
+                                        FilterChip(
+                                            selected = widgetCustomization.maxVisibleEvents == count,
+                                            onClick = { onSelectWidgetMaxVisibleEvents(count) },
+                                            label = { Text("$count Widget Events", fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Widget Weather Header", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Switch(checked = widgetCustomization.showWeather, onCheckedChange = { onToggleWidgetWeather() })
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Widget Social Badges", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Switch(checked = widgetCustomization.showSocialBadges, onCheckedChange = { onToggleWidgetSocialBadges() })
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Widget Compact Rows", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Switch(checked = widgetCustomization.compactRows, onCheckedChange = { onToggleWidgetCompactRows() })
                                 }
                             }
                         }

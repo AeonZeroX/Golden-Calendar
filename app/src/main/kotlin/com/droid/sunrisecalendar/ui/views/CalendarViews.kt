@@ -44,6 +44,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1078,6 +1079,7 @@ fun SunriseWidgetPreviewView(
     onSelectAppAccent: (AppThemeAccent) -> Unit = {},
     onToggleUseCelsius: () -> Unit = {},
     onToggleStartWeekOnMonday: () -> Unit = {},
+    onOpenMainSettings: () -> Unit = {},
     onEventClick: (CalendarEvent) -> Unit,
     onQuickAddClick: () -> Unit,
     onRefreshWidget: () -> Unit
@@ -1463,7 +1465,7 @@ fun SunriseWidgetPreviewView(
             }
         }
 
-        // Card 2: App-Wide User Customizations
+        // Card 2: Unified App Settings & Theme Shortcut (all theme, display & calendar controls live in Main Settings)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1472,7 +1474,7 @@ fun SunriseWidgetPreviewView(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -1482,65 +1484,26 @@ fun SunriseWidgetPreviewView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sunrise App User Customizations",
+                            text = "App Theme & Display Settings",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-
                     Text(
-                        text = "App Brand Accent Color",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = "Active: ${appCustomization.themeMode.label} mode · ${appCustomization.themeAccent.label} · ${appCustomization.fontFamily.label}. All theme, display scaling, foldable layout, and calendar preferences are unified in Settings.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppThemeAccent.entries.forEach { accent ->
-                            FilterChip(
-                                selected = appCustomization.themeAccent == accent,
-                                onClick = { onSelectAppAccent(accent) },
-                                label = { Text(accent.label, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    OutlinedButton(
+                        onClick = onOpenMainSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("widget_open_unified_settings_button")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Temperature Unit in Celsius (°C)", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                "Switch morning, afternoon & evening weather forecasts between °F and °C",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = appCustomization.useCelsius,
-                            onCheckedChange = { onToggleUseCelsius() }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Start Calendar Week on Monday", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                "Updates Weekly, Monthly, Mini-Month & Widget grids to begin on Monday",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = appCustomization.startWeekOnMonday,
-                            onCheckedChange = { onToggleStartWeekOnMonday() }
-                        )
+                        Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Unified Settings & Theme Menu", fontWeight = FontWeight.Bold)
                     }
                 }
             }

@@ -40,9 +40,7 @@ import androidx.compose.material.icons.filled.CalendarViewDay
 import androidx.compose.material.icons.filled.CalendarViewWeek
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -139,7 +137,6 @@ import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.WeatherLocationPreset
-import com.droid.sunrisecalendar.ui.onboarding.DisplayScalingAndFoldableDialog
 import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
 import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
 import com.droid.sunrisecalendar.ui.onboarding.SunriseOnboardingScreen
@@ -370,30 +367,14 @@ fun SunriseCalendarApp(
                 )
             }
 
-            // Display Scaling & Foldable / Googlebook Posture Dialog
-            if (state.isDisplaySettingsOpen) {
-                DisplayScalingAndFoldableDialog(
-                    selectedScale = state.uiScalePreset,
-                    selectedLayoutOverride = state.layoutOverrideMode,
-                    appCustomization = state.appCustomization,
-                    detectedModeLabel = "${adaptiveLayoutMode.label} (${windowWidthDp}dp)",
-                    onSelectScale = { viewModel.setUiScalePreset(it) },
-                    onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
-                    onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
-                    onToggleUseCelsius = { viewModel.toggleUseCelsius() },
-                    onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
-                    onOpenSocialOnboarding = { viewModel.reopenOnboarding() },
-                    onReplaySplashIntro = { viewModel.replaySplashIntro() },
-                    onDismiss = { viewModel.setDisplaySettingsOpen(false) }
-                )
-            }
-
-            // Comprehensive Settings Menu (Fonts, Colors, Weather, Timezone, 2FA QR, Passkeys, Microsoft/Google/Facebook/Threads Sync & iCal .ics)
-            if (state.isSettingsMenuOpen) {
+            // ONE Unified Main Settings & Theming Menu (Dark Mode, Fonts, Colors, Foldable Layout, Display Scale, Widgets, Weather, Timezone, 2FA, Passkeys & Sync)
+            if (state.isSettingsMenuOpen || state.isDisplaySettingsOpen) {
                 SunriseSettingsMenuDialog(
                     userProfile = state.userProfile,
                     appCustomization = state.appCustomization,
                     uiScalePreset = state.uiScalePreset,
+                    layoutOverrideMode = state.layoutOverrideMode,
+                    detectedLayoutLabel = "${adaptiveLayoutMode.label} (${windowWidthDp}dp)",
                     platformAccounts = state.platformAccounts,
                     googleSyncSummary = state.googleSyncSummary,
                     googleTasks = state.googleTasks,
@@ -411,6 +392,22 @@ fun SunriseCalendarApp(
                         viewModel.setWidgetThemeStyle(it)
                         onRefreshSystemWidget()
                     },
+                    onSelectWidgetMaxVisibleEvents = {
+                        viewModel.setWidgetMaxVisibleEvents(it)
+                        onRefreshSystemWidget()
+                    },
+                    onToggleWidgetWeather = {
+                        viewModel.toggleWidgetWeather()
+                        onRefreshSystemWidget()
+                    },
+                    onToggleWidgetSocialBadges = {
+                        viewModel.toggleWidgetSocialBadges()
+                        onRefreshSystemWidget()
+                    },
+                    onToggleWidgetCompactRows = {
+                        viewModel.toggleWidgetCompactRows()
+                        onRefreshSystemWidget()
+                    },
                     onSelectDefaultReminderMinutes = {
                         viewModel.setDefaultReminderMinutes(it)
                         onRefreshSystemWidget()
@@ -424,6 +421,9 @@ fun SunriseCalendarApp(
                     onToggleDarkMode = { viewModel.toggleDarkMode() },
                     onToggleSocialIntegrationPanel = { viewModel.toggleSocialIntegrationPanel() },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
+                    onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
+                    onOpenOnboardingAndSso = { viewModel.reopenOnboarding() },
+                    onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
                     onUpdateUserProfile = { user, name, email, pass ->
@@ -895,19 +895,6 @@ private fun SunriseAdaptiveWorkspace(
                             )
                         }
 
-                        if (isWideLayout) {
-                            IconButton(
-                                onClick = { viewModel.setDisplaySettingsOpen(true) },
-                                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DevicesFold,
-                                    contentDescription = "Foldable Dual-Pane & Display Scaling",
-                                    tint = activeAccent
-                                )
-                            }
-                        }
-
                         IconButton(
                             onClick = { viewModel.toggleSearchActive() },
                             modifier = Modifier
@@ -943,7 +930,7 @@ private fun SunriseAdaptiveWorkspace(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
-                                contentDescription = "Settings Menu",
+                                contentDescription = "Settings, Theme & Display",
                                 tint = activeAccent
                             )
                         }
@@ -967,11 +954,11 @@ private fun SunriseAdaptiveWorkspace(
                                     onDismissRequest = { isTopBarOverflowOpen = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Display & Foldable Scaling") },
-                                        leadingIcon = { Icon(Icons.Default.DevicesFold, contentDescription = null, tint = activeAccent) },
+                                        text = { Text("Settings, Theme & Display") },
+                                        leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, tint = activeAccent) },
                                         onClick = {
                                             isTopBarOverflowOpen = false
-                                            viewModel.setDisplaySettingsOpen(true)
+                                            viewModel.setSettingsMenuOpen(true)
                                         }
                                     )
                                     DropdownMenuItem(
@@ -986,9 +973,9 @@ private fun SunriseAdaptiveWorkspace(
                                         text = {
                                             Text(
                                                 if (state.isSocialIntegrationPanelExpanded) {
-                                                    "Hide Social Accounts Bar"
+                                                    "Hide Social Linking Menu"
                                                 } else {
-                                                    "Show Social Accounts Bar"
+                                                    "Show Social Linking Menu"
                                                 }
                                             )
                                         },
@@ -1006,22 +993,6 @@ private fun SunriseAdaptiveWorkspace(
                                         onClick = {
                                             isTopBarOverflowOpen = false
                                             viewModel.toggleSocialIntegrationPanel()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.appCustomization.isDarkModeEnabled) {
-                                                    "Switch to Light Mode"
-                                                } else {
-                                                    "Switch to Dark Mode"
-                                                }
-                                            )
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.DarkMode, contentDescription = null, tint = activeAccent) },
-                                        onClick = {
-                                            isTopBarOverflowOpen = false
-                                            viewModel.toggleDarkMode()
                                         }
                                     )
                                 }
@@ -1173,13 +1144,24 @@ private fun SunriseAdaptiveWorkspace(
                     Box(modifier = Modifier.testTag("social_integration_panel")) {
                         PlatformIntegrationFilterStrip(
                             accounts = state.platformAccounts,
+                            allEvents = state.visibleEvents,
+                            socialSessions = state.socialAuthSessions,
+                            activeProvider = state.activeSocialPanelProvider,
                             connectedThreadsHandle = activeThreadsHandle,
                             connectedInstagramHandle = activeInstagramHandle,
                             connectedFacebookHandle = activeFacebookHandle,
+                            onToggleProviderPanel = { viewModel.toggleActiveSocialPanelProvider(it) },
+                            onCloseProviderPanel = { viewModel.selectActiveSocialPanelProvider(null) },
                             onTogglePlatform = { viewModel.togglePlatform(it) },
-                            onOpenThreadsSso = { viewModel.openSsoPrompt(SsoProvider.THREADS) },
-                            onOpenInstagramSso = { viewModel.openSsoPrompt(SsoProvider.INSTAGRAM) },
-                            onOpenFacebookEvents = { viewModel.openSsoPrompt(SsoProvider.FACEBOOK) },
+                            onOpenSsoProvider = { viewModel.openSsoPrompt(it) },
+                            onAddFacebookEvent = {
+                                viewModel.openCreateEvent(
+                                    defaultDate = state.selectedDate,
+                                    entryType = CreationEntryType.EVENT,
+                                    initialPlatform = IntegrationPlatform.FACEBOOK
+                                )
+                            },
+                            onEventClick = { viewModel.inspectEvent(it) },
                             onOpenHub = { viewModel.setIntegrationsSheetOpen(true) },
                             onOpenSocialSignIn = { viewModel.reopenOnboarding() },
                             onCollapsePanel = { viewModel.setSocialIntegrationPanelExpanded(false) }
@@ -1618,6 +1600,7 @@ private fun ActiveCalendarViewContent(
             onSelectAppAccent = { viewModel.setAppThemeAccent(it) },
             onToggleUseCelsius = { viewModel.toggleUseCelsius() },
             onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
+            onOpenMainSettings = { viewModel.setSettingsMenuOpen(true) },
             onEventClick = { viewModel.inspectEvent(it) },
             onQuickAddClick = { viewModel.openCreateEvent(state.today) },
             onRefreshWidget = {
@@ -1693,7 +1676,8 @@ private fun SunriseDualPaneLeftSidebar(
             }
         }
 
-        // Connected Social Accounts Sidebar Card
+        // Collapsible Connected Social Accounts Sidebar Card (collapses when not in use)
+        var isSidebarSocialsExpanded by remember { mutableStateOf(false) }
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -1703,62 +1687,83 @@ private fun SunriseDualPaneLeftSidebar(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "CONNECTED SOCIAL ACCOUNTS",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SunriseTextSecondary,
-                    letterSpacing = 0.6.sp
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { isSidebarSocialsExpanded = !isSidebarSocialsExpanded }
+                        .padding(vertical = 2.dp)
+                        .testTag("sidebar_toggle_social_accounts"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CONNECTED SOCIAL ACCOUNTS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.6.sp
+                    )
+                    Icon(
+                        imageVector = if (isSidebarSocialsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isSidebarSocialsExpanded) "Collapse connected social accounts" else "Expand connected social accounts",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
 
-                accounts.forEach { account ->
-                    val brandColor = Color(account.platform.brandColorHex)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onTogglePlatform(account.platform) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                AnimatedVisibility(visible = isSidebarSocialsExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        accounts.forEach { account ->
+                            val brandColor = Color(account.platform.brandColorHex)
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onTogglePlatform(account.platform) }
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (account.isEnabled) brandColor else Color(0xFFB0B6BF))
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(if (account.isEnabled) brandColor else MaterialTheme.colorScheme.outline)
+                                        )
+                                        Text(
+                                            text = account.platform.displayName,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = "${account.accountHandle} · ${account.syncedEventCount} events",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
                                 Text(
-                                    text = account.platform.displayName,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = SunriseTextPrimary
+                                    text = "Link",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brandColor,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onOpenLoginPrompt(account.platform) }
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                 )
                             }
-                            Text(
-                                text = account.accountHandle,
-                                fontSize = 10.sp,
-                                color = SunriseTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-
-                        Text(
-                            text = "Sign In",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = brandColor,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onOpenLoginPrompt(account.platform) }
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
                     }
                 }
             }
@@ -2004,176 +2009,452 @@ private fun SunriseInlineEventInspector(
 @Composable
 private fun PlatformIntegrationFilterStrip(
     accounts: List<PlatformAccount>,
+    allEvents: List<CalendarEvent> = emptyList(),
+    socialSessions: List<com.droid.sunrisecalendar.model.SocialAuthSessionRecord> = emptyList(),
+    activeProvider: SsoProvider? = null,
     connectedThreadsHandle: String = "",
     connectedInstagramHandle: String = "",
     connectedFacebookHandle: String = "",
+    onToggleProviderPanel: (SsoProvider) -> Unit = {},
+    onCloseProviderPanel: () -> Unit = {},
     onTogglePlatform: (IntegrationPlatform) -> Unit,
-    onOpenThreadsSso: () -> Unit = {},
-    onOpenInstagramSso: () -> Unit = {},
-    onOpenFacebookEvents: () -> Unit = {},
+    onOpenSsoProvider: (SsoProvider) -> Unit = {},
+    onAddFacebookEvent: () -> Unit = {},
+    onEventClick: (CalendarEvent) -> Unit = {},
     onOpenHub: () -> Unit,
     onOpenSocialSignIn: () -> Unit,
     onCollapsePanel: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
-    Row(
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US) }
+
+    fun eventsForProvider(provider: SsoProvider): List<CalendarEvent> {
+        return when (provider) {
+            SsoProvider.FACEBOOK -> allEvents.filter { it.platform == IntegrationPlatform.FACEBOOK }
+            SsoProvider.INSTAGRAM -> allEvents.filter { evt ->
+                evt.tags.any { it.equals("#instagram", ignoreCase = true) } ||
+                    evt.meetingUrl.contains("instagram.com", ignoreCase = true) ||
+                    evt.description.contains("instagram", ignoreCase = true)
+            }
+            SsoProvider.THREADS -> allEvents.filter { evt ->
+                evt.platform == IntegrationPlatform.THREADS &&
+                    !evt.tags.any { it.equals("#instagram", ignoreCase = true) }
+            }
+            SsoProvider.GOOGLE -> allEvents.filter { it.platform == IntegrationPlatform.GOOGLE_CALENDAR }
+            SsoProvider.MICROSOFT -> allEvents.filter { it.platform == IntegrationPlatform.MICROSOFT }
+        }
+    }
+
+    val fbEventsCount = eventsForProvider(SsoProvider.FACEBOOK).size
+    val threadsEventsCount = eventsForProvider(SsoProvider.THREADS).size
+    val instagramEventsCount = eventsForProvider(SsoProvider.INSTAGRAM).size
+    val googleEventsCount = eventsForProvider(SsoProvider.GOOGLE).size
+    val msEventsCount = eventsForProvider(SsoProvider.MICROSOFT).size
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        accounts.forEach { account ->
-            val brandColor = Color(account.platform.brandColorHex)
-            val isEnabled = account.isEnabled
-            val pillLabel = if (account.platform == IntegrationPlatform.FACEBOOK) {
-                "FB Events (${account.syncedEventCount})"
-            } else {
-                "${account.platform.badgeLabel} (${account.syncedEventCount})"
-            }
+        // Collapsible Connected Social Linking Chip Bar — tap any social network to inspect its live events & status
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Facebook Events Pill (opens Facebook events detail drawer when tapped)
+            val isFbSelected = activeProvider == SsoProvider.FACEBOOK
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (isEnabled) brandColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        width = 1.dp,
-                        color = if (isEnabled) brandColor.copy(alpha = 0.45f) else Color.Transparent,
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    .clickable { onTogglePlatform(account.platform) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isFbSelected) Color(0xFF1877F2) else Color(0xFF1877F2).copy(alpha = 0.13f))
+                    .border(1.dp, Color(0xFF1877F2).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clickable { onToggleProviderPanel(SsoProvider.FACEBOOK) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("filter_strip_fb_events_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = if (connectedFacebookHandle.isNotBlank()) {
+                        "Facebook ($fbEventsCount) ✓"
+                    } else {
+                        "Facebook ($fbEventsCount)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isFbSelected) Color.White else Color(0xFF1877F2)
+                )
+                Icon(
+                    imageVector = if (isFbSelected) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = if (isFbSelected) Color.White else Color(0xFF1877F2),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            // Threads Pill (opens Threads events detail drawer when tapped)
+            val isThreadsSelected = activeProvider == SsoProvider.THREADS
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isThreadsSelected) Color(0xFF7C4DFF) else Color(0xFF7C4DFF).copy(alpha = 0.13f))
+                    .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clickable { onToggleProviderPanel(SsoProvider.THREADS) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("filter_strip_threads_sso_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = if (connectedThreadsHandle.isNotBlank()) {
+                        "Threads ($threadsEventsCount) ✓"
+                    } else {
+                        "Threads ($threadsEventsCount)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isThreadsSelected) Color.White else Color(0xFF7C4DFF)
+                )
+                Icon(
+                    imageVector = if (isThreadsSelected) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = if (isThreadsSelected) Color.White else Color(0xFF7C4DFF),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            // Instagram Pill (opens Instagram events detail drawer when tapped)
+            val isIgSelected = activeProvider == SsoProvider.INSTAGRAM
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isIgSelected) Color(0xFFE1306C) else Color(0xFFE1306C).copy(alpha = 0.13f))
+                    .border(1.dp, Color(0xFFE1306C).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clickable { onToggleProviderPanel(SsoProvider.INSTAGRAM) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("filter_strip_instagram_sso_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = if (connectedInstagramHandle.isNotBlank()) {
+                        "Instagram ($instagramEventsCount) ✓"
+                    } else {
+                        "Instagram ($instagramEventsCount)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isIgSelected) Color.White else Color(0xFFE1306C)
+                )
+                Icon(
+                    imageVector = if (isIgSelected) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = if (isIgSelected) Color.White else Color(0xFFE1306C),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            // Google Calendar Pill
+            val isGoogleSelected = activeProvider == SsoProvider.GOOGLE
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isGoogleSelected) Color(0xFF4285F4) else Color(0xFF4285F4).copy(alpha = 0.13f))
+                    .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .clickable { onToggleProviderPanel(SsoProvider.GOOGLE) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("filter_strip_google_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Google ($googleEventsCount)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isGoogleSelected) Color.White else Color(0xFF4285F4)
+                )
+            }
+
+            // Microsoft 365 / Outlook Pill
+            val isMsSelected = activeProvider == SsoProvider.MICROSOFT
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isMsSelected) Color(0xFF0078D4) else Color(0xFF0078D4).copy(alpha = 0.13f))
+                    .border(1.dp, Color(0xFF0078D4).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .clickable { onToggleProviderPanel(SsoProvider.MICROSOFT) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("filter_strip_microsoft_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Outlook ($msEventsCount)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMsSelected) Color.White else Color(0xFF0078D4)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenSocialSignIn)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isEnabled) brandColor else MaterialTheme.colorScheme.outline)
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Login,
+                    contentDescription = null,
+                    tint = SunriseCoral,
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = pillLabel,
+                    text = "Link Account",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isEnabled) brandColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    fontWeight = FontWeight.Bold,
+                    color = SunriseCoral
+                )
+            }
+
+            Text(
+                text = "All Feeds",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenHub)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClick = onCollapsePanel)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .testTag("collapse_social_panel_chip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ExpandLess,
+                    contentDescription = "Hide social bar",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Hide",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Direct Threads SSO Login pill right in the calendar toolbar
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF7C4DFF).copy(alpha = 0.12f))
-                .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenThreadsSso)
-                .padding(horizontal = 9.dp, vertical = 4.dp)
-                .testTag("filter_strip_threads_sso_button"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (connectedThreadsHandle.isNotBlank()) "Threads · $connectedThreadsHandle ✓" else "Threads SSO",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF7C4DFF)
-            )
-        }
+        // Context-Aware Related Social Media Info & Events Drawer (only visible when a social network is opened)
+        AnimatedVisibility(visible = activeProvider != null) {
+            activeProvider?.let { provider ->
+                val brandColor = Color(provider.brandColorHex)
+                val relatedEvents = eventsForProvider(provider)
+                val session = socialSessions.firstOrNull { it.provider == provider && it.isConnected }
+                val linkedPlatform = provider.linkedPlatform
+                val platformAccount = accounts.firstOrNull { it.platform == linkedPlatform }
+                val accountStatusLabel = when {
+                    session != null -> "Connected as ${session.accountHandle.ifBlank { session.email.ifBlank { provider.providerName } }}"
+                    platformAccount != null && platformAccount.accountHandle != "Not connected" && platformAccount.accountHandle.isNotBlank() ->
+                        "Linked: ${platformAccount.accountHandle}"
+                    else -> "Not signed in yet · tap Sign In & Sync to connect"
+                }
 
-        // Direct Instagram API Login pill right in the calendar toolbar
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFFE1306C).copy(alpha = 0.12f))
-                .border(1.dp, Color(0xFFE1306C).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenInstagramSso)
-                .padding(horizontal = 9.dp, vertical = 4.dp)
-                .testTag("filter_strip_instagram_sso_button"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (connectedInstagramHandle.isNotBlank()) "IG · $connectedInstagramHandle ✓" else "Instagram API",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFE1306C)
-            )
-        }
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .border(1.dp, brandColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .testTag("social_panel_detail_${provider.name}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${provider.providerName} Events (${relatedEvents.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brandColor
+                                )
+                                Text(
+                                    text = accountStatusLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = onCloseProviderPanel,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .testTag("close_social_panel_detail_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Collapse ${provider.providerName} events",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
 
-        // Direct FB Events Sync pill right in the calendar toolbar
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF1877F2).copy(alpha = 0.12f))
-                .border(1.dp, Color(0xFF1877F2).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onOpenFacebookEvents)
-                .padding(horizontal = 9.dp, vertical = 4.dp)
-                .testTag("filter_strip_fb_events_button"),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (connectedFacebookHandle.isNotBlank()) "FB Events ✓" else "+ Sync FB Events",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF1877F2)
-            )
-        }
+                        // Action Controls: Sign In / Sync, Toggle Visibility on Calendar, Quick Add FB Event
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = brandColor,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenSsoProvider(provider) }
+                                    .testTag("social_panel_signin_${provider.name}")
+                            ) {
+                                Text(
+                                    text = if (session != null) "Manage / Re-sync" else "Sign In & Sync",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
 
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpenSocialSignIn)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.Login,
-                contentDescription = null,
-                tint = SunriseCoral,
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = "Social Sign-In",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = SunriseCoral
-            )
-        }
+                            if (provider == SsoProvider.FACEBOOK) {
+                                Surface(
+                                    color = brandColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onAddFacebookEvent)
+                                ) {
+                                    Text(
+                                        text = "+ Add FB Event",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
 
-        Text(
-            text = "Integrations",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpenHub)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+                            if (platformAccount != null) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onTogglePlatform(linkedPlatform) }
+                                ) {
+                                    Text(
+                                        text = if (platformAccount.isEnabled) "Shown on Calendar ✓" else "Hidden on Calendar",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
 
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(onClick = onCollapsePanel)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .testTag("collapse_social_panel_chip"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.ExpandLess,
-                contentDescription = "Hide social bar",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = "Hide",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                        if (relatedEvents.isEmpty()) {
+                            Text(
+                                text = "No ${provider.providerName} events synced yet. Tap Sign In & Sync to pull your ${provider.providerName} schedule.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            relatedEvents.take(4).forEach { evt ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(brandColor.copy(alpha = 0.08f))
+                                        .clickable { onEventClick(evt) }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        .testTag("social_panel_event_${evt.id}"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = evt.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val metaLine = buildString {
+                                            append(evt.date.format(dateFormatter))
+                                            append(" · ")
+                                            append(if (evt.isAllDay) "All day" else CalendarDateUtils.formatTime(evt.startTime))
+                                            if (evt.location.isNotBlank()) {
+                                                append(" · ")
+                                                append(evt.location)
+                                            }
+                                        }
+                                        Text(
+                                            text = metaLine,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        color = brandColor.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = evt.rsvpStatus.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = brandColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (relatedEvents.size > 4) {
+                                Text(
+                                    text = "+ ${relatedEvents.size - 4} more ${provider.providerName} events in your calendar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2812,7 +3093,7 @@ private fun SunriseNavigationDrawerSheet(
                     .height(48.dp)
             )
             NavigationDrawerItem(
-                label = { Text("Settings & Dark Mode", fontSize = 13.sp) },
+                label = { Text("Settings, Theme & Display", fontSize = 13.sp) },
                 icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                 selected = false,
                 onClick = onOpenSettings,
