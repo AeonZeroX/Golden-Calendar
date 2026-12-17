@@ -40,13 +40,16 @@ import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
+import com.droid.sunrisecalendar.data.SocialSsoPlumbingService
 import com.droid.sunrisecalendar.data.SqliteCalendarDataSource
 import com.droid.sunrisecalendar.data.SunriseAlarmScheduler
 import com.droid.sunrisecalendar.data.SunriseCustomTabsLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge
 import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
+import com.droid.sunrisecalendar.model.BrowserLoginHandoff
 import com.droid.sunrisecalendar.model.CalendarDateUtils
+import com.droid.sunrisecalendar.model.SocialLoginConfirmation
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.ui.CalendarViewModel
 import com.droid.sunrisecalendar.ui.SunriseCalendarApp
@@ -110,6 +113,9 @@ class MainActivity : ComponentActivity() {
                     onRefreshSystemWidget = { refreshWidgetsAndScheduleAlarms() },
                     onLaunchRealOAuthLogin = { provider, loginHint ->
                         launchRealProviderLogin(provider, loginHint)
+                    },
+                    onPushLoginToBrowser = { provider, loginHintOrUrl ->
+                        pushLoginToExternalBrowser(calendarViewModel, provider, loginHintOrUrl)
                     },
                     onLaunchInAppLogin = { provider, loginHint ->
                         launchInAppProviderLogin(calendarViewModel, provider, loginHint)
@@ -687,6 +693,12 @@ class MainActivity : ComponentActivity() {
                 SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
                 res
             }
+            val igSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.INSTAGRAM }
+            val linked = if (igSession?.authModeLabel?.contains("Threads", ignoreCase = true) == true) {
+                listOf(SsoProvider.INSTAGRAM, SsoProvider.THREADS)
+            } else {
+                listOf(SsoProvider.INSTAGRAM)
+            }
             viewModel.setPostgresSyncInProgress(false)
             viewModel.closeInAppWebViewAuth()
             val msg = if (imported > 0) {
@@ -695,6 +707,16 @@ class MainActivity : ComponentActivity() {
                 "Instagram API connected ($handle) · ready to sync events"
             }
             viewModel.refreshFromRepository(msg)
+            viewModel.showSocialLoginConfirmation(
+                SocialLoginConfirmation(
+                    provider = SsoProvider.INSTAGRAM,
+                    accountHandle = handle,
+                    authMethodLabel = igSession?.authModeLabel ?: "Instagram API SSO",
+                    syncedEventsCount = igSession?.syncedEventsCount ?: imported,
+                    linkedProviders = linked,
+                    ssoTokenStatus = if (linked.size > 1) "Instagram + Threads SSO Active" else "Instagram SSO Active"
+                )
+            )
             SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
             SunriseWidgetProvider.refreshAllWidgets(applicationContext)
         }
@@ -712,6 +734,7 @@ class MainActivity : ComponentActivity() {
                 SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
                 res
             }
+            val threadsSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.THREADS }
             viewModel.setPostgresSyncInProgress(false)
             viewModel.closeInAppWebViewAuth()
             val msg = if (imported > 0) {
@@ -720,6 +743,16 @@ class MainActivity : ComponentActivity() {
                 "Threads SSO active ($handle) · ready across Sunrise Calendar"
             }
             viewModel.refreshFromRepository(msg)
+            viewModel.showSocialLoginConfirmation(
+                SocialLoginConfirmation(
+                    provider = SsoProvider.THREADS,
+                    accountHandle = handle,
+                    authMethodLabel = "Threads SSO (In-App)",
+                    syncedEventsCount = threadsSession?.syncedEventsCount ?: imported,
+                    linkedProviders = listOf(SsoProvider.THREADS),
+                    ssoTokenStatus = "Threads SSO Active"
+                )
+            )
             SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
             SunriseWidgetProvider.refreshAllWidgets(applicationContext)
         }
@@ -737,6 +770,8 @@ class MainActivity : ComponentActivity() {
                 SunriseAlarmScheduler.scheduleUpcomingReminders(applicationContext, repository.rawEvents.value)
                 count
             }
+            val fbSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.FACEBOOK }
+            val handle = fbSession?.accountHandle?.ifBlank { "Facebook Events Calendar" } ?: "Facebook Events Calendar"
             viewModel.setPostgresSyncInProgress(false)
             viewModel.closeInAppWebViewAuth()
             val msg = if (imported > 0) {
@@ -745,49 +780,84 @@ class MainActivity : ComponentActivity() {
                 "Connected to Facebook Events Calendar · tap 'Add to Calendar' or open your Upcoming Events list to import"
             }
             viewModel.refreshFromRepository(msg)
+            viewModel.showSocialLoginConfirmation(
+                SocialLoginConfirmation(
+                    provider = SsoProvider.FACEBOOK,
+                    accountHandle = handle,
+                    authMethodLabel = "Facebook Events Calendar SSO",
+                    syncedEventsCount = fbSession?.syncedEventsCount ?: imported,
+                    linkedProviders = listOf(SsoProvider.FACEBOOK),
+                    ssoTokenStatus = "Facebook Events Session Active"
+                )
+            )
             SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
             SunriseWidgetProvider.refreshAllWidgets(applicationContext)
         }
     }
 
-    private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
+    /**
+     * Pushes a social media login directly out into the user's device browser (never looping back
+     * into an embedded WebView), persisting a BrowserLoginHandoff so Sunrise can confirm sign-in on return.
+     */
+    private fun pushLoginToExternalBrowser(
+        viewModel: CalendarViewModel,
+        provider: SsoProvider,
+        loginHintOrUrl: String
+    ) {
+        val trimmed = loginHintOrUrl.trim()
+        val currentInAppUrl = if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+            trimmed
+        } else {
+            ""
+        }
+        val loginHint = if (currentInAppUrl.isBlank()) trimmed else ""
         val registration = registrationFor(provider)
-        val threadsRegistration = registrationFor(SsoProvider.THREADS)
-        val useInstagramWithThreadsFallback = provider == SsoProvider.INSTAGRAM
-        val hasOAuthConfig = if (useInstagramWithThreadsFallback) {
-            registration.isConfigured || threadsRegistration.isConfigured
-        } else {
-            registration.isConfigured
-        }
-        if (provider == SsoProvider.FACEBOOK ||
-            ((provider == SsoProvider.THREADS || provider == SsoProvider.INSTAGRAM) && !hasOAuthConfig)
-        ) {
-            activeViewModel?.let { vm ->
-                launchInAppProviderLogin(vm, provider, loginHint)
-                return
-            }
-        }
-        val request = if (useInstagramWithThreadsFallback) {
-            RealOAuthLoginService.buildInstagramWithThreadsFallbackRequest(
-                instagramRegistration = registration,
-                threadsRegistration = threadsRegistration,
-                loginHint = loginHint
-            )
-        } else {
-            RealOAuthLoginService.buildAuthorizationRequest(registration, loginHint)
-        }
+        val threadsRegistration = if (provider == SsoProvider.INSTAGRAM) registrationFor(SsoProvider.THREADS) else null
+        val request = SocialSsoPlumbingService.buildBrowserFallbackRequest(
+            provider = provider,
+            registration = registration,
+            threadsRegistration = threadsRegistration,
+            currentInAppUrl = currentInAppUrl,
+            loginHint = loginHint
+        )
         savePendingOAuthRequest(request)
-        val launched = SunriseCustomTabsLauncher.launchOAuthUrl(this, request.authorizationUrl)
-        if (launched) {
-            val msg = if (request.usesRealOAuth) {
-                "Opened ${provider.providerName} OAuth login in Chrome Custom Tab"
-            } else {
-                "Opened ${provider.providerName} real login page in Chrome Custom Tab (${provider.realLoginPageUrl})"
-            }
-            activeViewModel?.reportStatus(msg)
-            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+        viewModel.setPendingBrowserHandoff(
+            BrowserLoginHandoff(
+                provider = provider,
+                launchedUrl = request.authorizationUrl,
+                usesRealOAuth = request.usesRealOAuth,
+                suggestedHandle = loginHint
+            )
+        )
+        val launched = SocialSsoPlumbingService.launchInExternalBrowser(this, request.authorizationUrl)
+        val msg = if (launched) {
+            "Pushed ${provider.providerName} login to your device browser — return here once signed in"
         } else {
-            activeViewModel?.reportStatus("No browser found to open ${provider.realLoginPageUrl}")
+            "No external browser found to open ${request.authorizationUrl}"
+        }
+        viewModel.reportStatus(msg)
+        SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
+    }
+
+    private fun launchRealProviderLogin(provider: SsoProvider, loginHint: String) {
+        val vm = activeViewModel
+        if (vm != null) {
+            pushLoginToExternalBrowser(vm, provider, loginHint)
+            return
+        }
+        val registration = registrationFor(provider)
+        val threadsRegistration = if (provider == SsoProvider.INSTAGRAM) registrationFor(SsoProvider.THREADS) else null
+        val request = SocialSsoPlumbingService.buildBrowserFallbackRequest(
+            provider = provider,
+            registration = registration,
+            threadsRegistration = threadsRegistration,
+            loginHint = loginHint
+        )
+        savePendingOAuthRequest(request)
+        val launched = SocialSsoPlumbingService.launchInExternalBrowser(this, request.authorizationUrl)
+        if (launched) {
+            val msg = "Opened ${provider.providerName} login in your browser"
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, msg)
         }
     }
 
@@ -797,24 +867,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleOAuthRedirectUriString(rawUriString: String) {
-        val data = runCatching { Uri.parse(rawUriString) }.getOrNull() ?: return
-        val isAppRedirect = data.scheme == "com.droid.sunrisecalendar" &&
-            (data.path == "/oauth2redirect" || data.host == "oauth2redirect")
-        val isFbRedirect = data.scheme?.startsWith("fb") == true && data.host == "authorize"
-        if (!isAppRedirect && !isFbRedirect) return
-        val pending = loadPendingOAuthRequest() ?: return
+        if (!SocialSsoPlumbingService.isSupportedSsoCallbackUri(rawUriString)) return
+        val pending = loadPendingOAuthRequest()
+        val resolvedProvider = SocialSsoPlumbingService.resolveProviderFromCallbackUri(
+            rawUriString = rawUriString,
+            fallbackProvider = pending?.provider
+        ) ?: return
+        if (pending == null) {
+            // Direct SSO callback without prior PKCE state (e.g. sunrise-sso://callback?provider=facebook&handle=...)
+            val parsedUri = runCatching { Uri.parse(rawUriString) }.getOrNull()
+            val handleParam = parsedUri?.getQueryParameter("handle").orEmpty()
+                .ifBlank { parsedUri?.getQueryParameter("username").orEmpty() }
+            activeViewModel?.completeBrowserHandoffLogin(resolvedProvider, handleParam)
+            return
+        }
         clearPendingOAuthRequest()
 
         val codeResult = RealOAuthLoginService.parseAuthorizationRedirect(rawUriString, pending.state)
         if (codeResult.isFailure) {
             val errMsg = codeResult.exceptionOrNull()?.message ?: "OAuth login cancelled"
+            activeViewModel?.setPendingBrowserHandoff(null)
             activeViewModel?.reportStatus(errMsg)
             SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, errMsg)
             return
         }
 
         val code = codeResult.getOrThrow()
-        val registration = registrationFor(pending.provider)
+        val registration = registrationFor(resolvedProvider)
         val repository = activeRepository ?: return
 
         lifecycleScope.launch {
@@ -833,9 +912,9 @@ class MainActivity : ComponentActivity() {
                     registration = registration,
                     shortLivedResult = shortLivedTokenResult
                 )
-                val fetchedProfile = RealOAuthLoginService.fetchAccountProfile(pending.provider, tokenResult.accessToken)
+                val fetchedProfile = RealOAuthLoginService.fetchAccountProfile(resolvedProvider, tokenResult.accessToken)
                 val profile = if (
-                    pending.provider == SsoProvider.GOOGLE &&
+                    resolvedProvider == SsoProvider.GOOGLE &&
                     fetchedProfile.email.isBlank() &&
                     tokenResult.idToken.isNotBlank()
                 ) {
@@ -843,14 +922,28 @@ class MainActivity : ComponentActivity() {
                 } else {
                     fetchedProfile
                 }
+                val handle = profile.email.ifBlank { profile.displayName }.ifBlank { "${resolvedProvider.providerName} Account" }
                 withContext(Dispatchers.Main) {
-                    activeViewModel?.completeRealOAuthLogin(pending.provider, profile, tokenResult)
+                    activeViewModel?.completeRealOAuthLogin(resolvedProvider, profile, tokenResult, viaExternalBrowser = true)
                 }
                 val cloudCount = repository.syncLiveCloudCalendars(registrations = allRegistrationsMap())
                 if (repository.loadPostgresSyncStatus().isConfigured) {
                     repository.syncWithPostgresql()
                 }
-                Result.success("Signed in to ${pending.provider.providerName} · synced $cloudCount cloud items")
+                withContext(Dispatchers.Main) {
+                    activeViewModel?.showSocialLoginConfirmation(
+                        SocialLoginConfirmation(
+                            provider = resolvedProvider,
+                            accountHandle = handle,
+                            authMethodLabel = "${resolvedProvider.providerName} Browser OAuth SSO",
+                            syncedEventsCount = cloudCount,
+                            linkedProviders = listOf(resolvedProvider),
+                            ssoTokenStatus = "OAuth 2.0 Token Active",
+                            viaExternalBrowser = true
+                        )
+                    )
+                }
+                Result.success("Signed in to ${resolvedProvider.providerName} · synced $cloudCount cloud items")
             }
             val msg = outcome.getOrElse { it.message ?: "OAuth sync failed" }
             activeViewModel?.refreshFromRepository(msg)

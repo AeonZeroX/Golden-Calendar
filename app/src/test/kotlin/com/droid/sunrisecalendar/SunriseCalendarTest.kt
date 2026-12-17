@@ -2001,4 +2001,104 @@ class SunriseCalendarTest {
         vm.setShareDialogOpen(false)
         assertFalse(vm.uiState.value.isShareDialogOpen)
     }
+
+    @Test
+    fun socialSsoPlumbing_browserFallback_loginConfirmation_andUnifiedMetaSsoWorkEndToEnd() {
+        // 1. Callback URI validation & provider resolution across Facebook, Instagram, Threads & short scheme
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("com.droid.sunrisecalendar:/oauth2redirect?code=abc&state=xyz"))
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("com.droid.sunrisecalendar://sso/facebook?code=abc&state=xyz"))
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("com.droid.sunrisecalendar://sso/instagram?code=abc"))
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("com.droid.sunrisecalendar://sso/threads?code=abc"))
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("sunrise-sso://callback?provider=instagram&handle=@creator"))
+        assertTrue(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("fb123456://authorize?code=xyz"))
+        assertFalse(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.isSupportedSsoCallbackUri("https://evil.example.com/phish"))
+
+        assertEquals(
+            SsoProvider.FACEBOOK,
+            com.droid.sunrisecalendar.data.SocialSsoPlumbingService.resolveProviderFromCallbackUri("com.droid.sunrisecalendar://sso/facebook?code=1")
+        )
+        assertEquals(
+            SsoProvider.INSTAGRAM,
+            com.droid.sunrisecalendar.data.SocialSsoPlumbingService.resolveProviderFromCallbackUri("sunrise-sso://callback?provider=instagram")
+        )
+        assertEquals(
+            SsoProvider.THREADS,
+            com.droid.sunrisecalendar.data.SocialSsoPlumbingService.resolveProviderFromCallbackUri("com.droid.sunrisecalendar://sso/threads?code=1")
+        )
+        assertEquals(
+            SsoProvider.FACEBOOK,
+            com.droid.sunrisecalendar.data.SocialSsoPlumbingService.resolveProviderFromCallbackUri("fb998877://authorize?code=1")
+        )
+
+        // 2. External browser fallback URL builder (respects real OAuth, safe in-app URL, and rejects untrusted domains)
+        val unconfiguredIg = OAuthClientRegistration(SsoProvider.INSTAGRAM, "", RealOAuthLoginService.DEFAULT_REDIRECT_URI)
+        val configuredThreads = OAuthClientRegistration(SsoProvider.THREADS, "threads-client-99", RealOAuthLoginService.DEFAULT_REDIRECT_URI)
+        val igWithThreadsFallback = com.droid.sunrisecalendar.data.SocialSsoPlumbingService.buildBrowserFallbackRequest(
+            provider = SsoProvider.INSTAGRAM,
+            registration = unconfiguredIg,
+            threadsRegistration = configuredThreads
+        )
+        assertTrue(igWithThreadsFallback.usesRealOAuth)
+        assertTrue(igWithThreadsFallback.authorizationUrl.startsWith("https://threads.net/oauth/authorize"))
+
+        val fbPreservesSafeUrl = com.droid.sunrisecalendar.data.SocialSsoPlumbingService.buildBrowserFallbackRequest(
+            provider = SsoProvider.FACEBOOK,
+            registration = OAuthClientRegistration(SsoProvider.FACEBOOK, "", RealOAuthLoginService.DEFAULT_REDIRECT_URI),
+            currentInAppUrl = "https://m.facebook.com/events"
+        )
+        assertFalse(fbPreservesSafeUrl.usesRealOAuth)
+        assertEquals("https://m.facebook.com/events", fbPreservesSafeUrl.authorizationUrl)
+
+        val fbRejectsUntrustedUrl = com.droid.sunrisecalendar.data.SocialSsoPlumbingService.buildBrowserFallbackRequest(
+            provider = SsoProvider.FACEBOOK,
+            registration = OAuthClientRegistration(SsoProvider.FACEBOOK, "", RealOAuthLoginService.DEFAULT_REDIRECT_URI),
+            currentInAppUrl = "https://untrusted.example.com/login"
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor.FACEBOOK_EVENTS_CALENDAR_URL,
+            fbRejectsUntrustedUrl.authorizationUrl
+        )
+
+        // 3. Browser Handoff -> Login Success Confirmation Dialog state & persistence
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        vm.setPendingBrowserHandoff(
+            com.droid.sunrisecalendar.model.BrowserLoginHandoff(
+                provider = SsoProvider.INSTAGRAM,
+                launchedUrl = "https://www.instagram.com/accounts/login/",
+                usesRealOAuth = false,
+                suggestedHandle = "@sunrise.creator"
+            )
+        )
+        assertNotNull(vm.uiState.value.pendingBrowserHandoff)
+        assertEquals(SsoProvider.INSTAGRAM, vm.uiState.value.pendingBrowserHandoff!!.provider)
+
+        val browserSession = vm.completeBrowserHandoffLogin(SsoProvider.INSTAGRAM, "@sunrise.creator")
+        assertTrue(browserSession.isConnected)
+        assertEquals("@sunrise.creator", browserSession.accountHandle)
+        assertTrue(browserSession.authModeLabel.contains("Browser SSO"))
+        assertNull(vm.uiState.value.pendingBrowserHandoff)
+
+        val confirmation = vm.uiState.value.loginSuccessConfirmation
+        assertNotNull(confirmation)
+        assertEquals(SsoProvider.INSTAGRAM, confirmation!!.provider)
+        assertEquals("@sunrise.creator", confirmation.accountHandle)
+        assertTrue(confirmation.viaExternalBrowser)
+
+        vm.dismissSocialLoginConfirmation()
+        assertNull(vm.uiState.value.loginSuccessConfirmation)
+
+        // 4. Unified 1-Tap Meta Social SSO links Facebook + Instagram + Threads together & emits confirmation
+        val metaSessions = vm.linkUnifiedMetaSocialSuite("@meta.sunrise", SsoProvider.FACEBOOK, viaExternalBrowser = false)
+        assertEquals(3, metaSessions.size)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.containsAll(com.droid.sunrisecalendar.data.SocialSsoPlumbingService.META_SOCIAL_PROVIDERS))
+        val metaConfirmation = vm.uiState.value.loginSuccessConfirmation
+        assertNotNull(metaConfirmation)
+        assertEquals(3, metaConfirmation!!.linkedProviders.size)
+        assertTrue(
+            com.droid.sunrisecalendar.data.SocialSsoPlumbingService.metaSocialConnectionSummary(vm.uiState.value.socialAuthSessions)
+                .contains("All 3 Meta social apps connected")
+        )
+    }
 }

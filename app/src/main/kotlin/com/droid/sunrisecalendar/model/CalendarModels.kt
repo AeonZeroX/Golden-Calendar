@@ -309,6 +309,39 @@ data class SocialAuthSessionRecord(
     val syncedEventsCount: Int = 0
 )
 
+/** Confirmation state shown to the user whenever a social media login succeeds. */
+data class SocialLoginConfirmation(
+    val provider: SsoProvider,
+    val accountHandle: String,
+    val authMethodLabel: String,
+    val syncedEventsCount: Int = 0,
+    val linkedProviders: List<SsoProvider> = listOf(provider),
+    val ssoTokenStatus: String = "Active SSO Session",
+    val viaExternalBrowser: Boolean = false
+)
+
+/** Tracks an active social login pushed out to the device's external browser so Sunrise can confirm on return. */
+data class BrowserLoginHandoff(
+    val provider: SsoProvider,
+    val launchedUrl: String,
+    val usesRealOAuth: Boolean = false,
+    val suggestedHandle: String = "",
+    val launchedAtEpochMs: Long = System.currentTimeMillis()
+)
+
+/** Per-provider SSO readiness & plumbing metadata for Facebook, Instagram, and Threads. */
+data class MetaSocialSsoCapability(
+    val provider: SsoProvider,
+    val redirectUri: String,
+    val providerCallbackUri: String,
+    val shortCallbackUri: String,
+    val oauthEndpoint: String,
+    val browserFallbackUrl: String,
+    val nativeAppPackage: String,
+    val isNativeAppInstalled: Boolean = false,
+    val isOAuthClientConfigured: Boolean = false
+)
+
 data class GoogleCalendarSyncJournalEntry(
     val syncId: String,
     val operation: String,

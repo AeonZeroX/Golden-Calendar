@@ -147,11 +147,13 @@ import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
 import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
 import com.droid.sunrisecalendar.ui.onboarding.SunriseOnboardingScreen
 import com.droid.sunrisecalendar.ui.onboarding.SunriseSplashScreen
+import com.droid.sunrisecalendar.ui.sheets.BrowserHandoffReturnDialog
 import com.droid.sunrisecalendar.ui.sheets.ConnectedIntegrationsDialog
 import com.droid.sunrisecalendar.ui.sheets.EventDetailDialog
 import com.droid.sunrisecalendar.ui.sheets.EventEditorDialog
 import com.droid.sunrisecalendar.ui.sheets.InAppWebViewAuthDialog
 import com.droid.sunrisecalendar.ui.sheets.ShareAppAndCalendarDialog
+import com.droid.sunrisecalendar.ui.sheets.SocialLoginConfirmationDialog
 import com.droid.sunrisecalendar.ui.sheets.SunriseSettingsMenuDialog
 import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
@@ -176,6 +178,7 @@ fun SunriseCalendarApp(
     viewModel: CalendarViewModel,
     onRefreshSystemWidget: () -> Unit = {},
     onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onPushLoginToBrowser: (SsoProvider, String) -> Unit = onLaunchRealOAuthLogin,
     onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
     onOAuthRedirectCapturedInApp: (String) -> Unit = {},
     onExtractFacebookWebPayload: (String) -> Unit = {},
@@ -232,6 +235,11 @@ fun SunriseCalendarApp(
                         viewModel.loginWithUsernamePassword(user, name, email, pass)
                     },
                     onOpenSsoPrompt = { viewModel.openSsoPrompt(it) },
+                    onPushLoginToBrowser = onPushLoginToBrowser,
+                    onLinkAllMetaSocials = { handle, primaryProvider ->
+                        viewModel.linkUnifiedMetaSocialSuite(handle, primaryProvider)
+                        onRefreshSystemWidget()
+                    },
                     onSignInWithPasskey = { provider ->
                         viewModel.signInWithPasskey(provider)
                         onRefreshSystemWidget()
@@ -320,7 +328,12 @@ fun SunriseCalendarApp(
                         onRefreshSystemWidget()
                     },
                     onLaunchInAppLogin = onLaunchInAppLogin,
-                    onLaunchRealOAuthLogin = onLaunchRealOAuthLogin
+                    onLaunchRealOAuthLogin = onLaunchRealOAuthLogin,
+                    onPushLoginToBrowser = onPushLoginToBrowser,
+                    onLinkAllMetaSocials = { handle, primaryProvider ->
+                        viewModel.linkUnifiedMetaSocialSuite(handle, primaryProvider)
+                        onRefreshSystemWidget()
+                    }
                 )
             }
 
@@ -334,7 +347,44 @@ fun SunriseCalendarApp(
                     onFacebookWebPayloadExtracted = onExtractFacebookWebPayload,
                     onThreadsWebPayloadExtracted = onExtractThreadsWebPayload,
                     onInstagramWebPayloadExtracted = onExtractInstagramWebPayload,
+                    onOpenInExternalBrowser = { provider, currentUrl ->
+                        viewModel.closeInAppWebViewAuth()
+                        onPushLoginToBrowser(provider, currentUrl)
+                    },
                     onDismiss = { viewModel.closeInAppWebViewAuth() }
+                )
+            }
+
+            // Browser Login Handoff Return Confirmation (when user pushed social sign-in out to Chrome/system browser)
+            val browserHandoff = state.pendingBrowserHandoff
+            if (browserHandoff != null && state.loginSuccessConfirmation == null) {
+                BrowserHandoffReturnDialog(
+                    handoff = browserHandoff,
+                    onConfirmBrowserLogin = { provider, handle ->
+                        viewModel.completeBrowserHandoffLogin(provider, handle)
+                        onRefreshSystemWidget()
+                    },
+                    onReopenInBrowser = { provider, url ->
+                        onPushLoginToBrowser(provider, url)
+                    },
+                    onDismiss = { viewModel.setPendingBrowserHandoff(null) }
+                )
+            }
+
+            // Proper Social Login Success Confirmation Modal (Facebook, Instagram, Threads, Google, Microsoft)
+            state.loginSuccessConfirmation?.let { confirmation ->
+                SocialLoginConfirmationDialog(
+                    confirmation = confirmation,
+                    connectedProviders = state.userProfile.connectedSsoProviders,
+                    onLinkAllMetaSocials = { handle, primaryProvider ->
+                        viewModel.linkUnifiedMetaSocialSuite(
+                            accountHandle = handle,
+                            primaryProvider = primaryProvider,
+                            viaExternalBrowser = confirmation.viaExternalBrowser
+                        )
+                        onRefreshSystemWidget()
+                    },
+                    onDismiss = { viewModel.dismissSocialLoginConfirmation() }
                 )
             }
 

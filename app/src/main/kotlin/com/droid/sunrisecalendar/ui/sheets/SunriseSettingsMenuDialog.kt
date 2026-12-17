@@ -1807,6 +1807,51 @@ fun SunriseSettingsMenuDialog(
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchRealOAuthLogin(SsoProvider.FACEBOOK, fbHandle)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_browser_sso_facebook_button"),
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("FB Browser", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = facebookBlue)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchRealOAuthLogin(SsoProvider.INSTAGRAM, igHandle)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_browser_sso_instagram_button"),
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("IG Browser", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = instagramPink)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onDismiss()
+                                                    onLaunchRealOAuthLogin(SsoProvider.THREADS, threadsHandle)
+                                                },
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("settings_browser_sso_threads_button"),
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Threads Browser", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = threadsViolet)
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {

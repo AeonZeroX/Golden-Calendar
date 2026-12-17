@@ -3,11 +3,14 @@ package com.droid.sunrisecalendar.ui.sheets
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +29,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -37,6 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,8 +66,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
 import com.droid.sunrisecalendar.data.InstagramWebSessionExtractor
+import com.droid.sunrisecalendar.data.SocialSsoPlumbingService
 import com.droid.sunrisecalendar.data.ThreadsWebSessionExtractor
 import com.droid.sunrisecalendar.model.SsoProvider
+import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
@@ -84,11 +92,13 @@ fun InAppWebViewAuthDialog(
     onFacebookWebPayloadExtracted: (String) -> Unit,
     onThreadsWebPayloadExtracted: (String) -> Unit = {},
     onInstagramWebPayloadExtracted: (String) -> Unit = {},
+    onOpenInExternalBrowser: (SsoProvider, String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val brandColor = Color(provider.brandColorHex)
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var isLoading by remember { mutableStateOf(true) }
+    var webLoadError by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     DisposableEffect(Unit) {
@@ -171,7 +181,22 @@ fun InAppWebViewAuthDialog(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
-                                onClick = { webViewRef?.reload() },
+                                onClick = { onOpenInExternalBrowser(provider, currentUrl) },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("webview_header_open_browser_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open in Browser",
+                                    tint = Color.White
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    webLoadError = null
+                                    webViewRef?.reload()
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = "Reload", tint = Color.White)
@@ -406,6 +431,88 @@ fun InAppWebViewAuthDialog(
                     HorizontalDivider(color = SunriseDivider)
                 }
 
+                // Always-visible External Browser Fallback Strip (auto-highlights if the page has an error or blocks WebView entry)
+                val hasError = !webLoadError.isNullOrBlank()
+                Surface(
+                    color = if (hasError) Color(0xFFFFF3E0) else Color(0xFFF8F9FB),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("webview_browser_fallback_strip")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (hasError) Icons.Default.Warning else Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = if (hasError) SunriseCoral else brandColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (hasError) {
+                                    "Page entry issue (${webLoadError.orEmpty()}) — push login to your browser instead."
+                                } else {
+                                    "Page not working or login blocked? Continue in your device browser."
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = if (hasError) FontWeight.Bold else FontWeight.Medium,
+                                color = if (hasError) Color(0xFFB71C1C) else SunriseTextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (hasError) {
+                            Button(
+                                onClick = { onOpenInExternalBrowser(provider, currentUrl) },
+                                colors = ButtonDefaults.buttonColors(containerColor = SunriseCoral),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.testTag("webview_push_to_browser_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Open in Browser", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onOpenInExternalBrowser(provider, currentUrl) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("webview_push_to_browser_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    tint = brandColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Open in Browser",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brandColor
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = SunriseDivider)
+
                 if (isLoading) {
                     LinearProgressIndicator(
                         color = brandColor,
@@ -446,9 +553,7 @@ fun InAppWebViewAuthDialog(
                             webViewClient = object : WebViewClient() {
                                 private fun interceptUrl(targetUrl: String): Boolean {
                                     val trimmed = targetUrl.trim()
-                                    if (trimmed.startsWith("com.droid.sunrisecalendar:") ||
-                                        (trimmed.startsWith("fb") && trimmed.contains("://authorize"))
-                                    ) {
+                                    if (SocialSsoPlumbingService.isSupportedSsoCallbackUri(trimmed)) {
                                         onOAuthRedirectCaptured(trimmed)
                                         return true
                                     }
@@ -489,6 +594,7 @@ fun InAppWebViewAuthDialog(
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     super.onPageStarted(view, url, favicon)
                                     isLoading = true
+                                    webLoadError = null
                                     if (!url.isNullOrBlank()) currentUrl = url
                                 }
 
@@ -496,6 +602,31 @@ fun InAppWebViewAuthDialog(
                                     super.onPageFinished(view, url)
                                     isLoading = false
                                     if (!url.isNullOrBlank()) currentUrl = url
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    super.onReceivedError(view, request, error)
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        webLoadError = error?.description?.toString()?.ifBlank { "Unable to load sign-in page" }
+                                            ?: "Unable to load sign-in page"
+                                    }
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    errorResponse: WebResourceResponse?
+                                ) {
+                                    super.onReceivedHttpError(view, request, errorResponse)
+                                    val statusCode = errorResponse?.statusCode ?: 0
+                                    if (request?.isForMainFrame == true && statusCode >= 400) {
+                                        webLoadError = "HTTP $statusCode"
+                                    }
                                 }
                             }
                             loadUrl(initialUrl)

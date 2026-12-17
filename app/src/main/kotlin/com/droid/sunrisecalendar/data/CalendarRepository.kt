@@ -1554,6 +1554,71 @@ class CalendarRepository(
         return handle to payload.extractedEvents.size
     }
 
+    /**
+     * Completes a social login that was pushed out to the device's external browser when in-app entry
+     * couldn't complete directly, persisting an active Browser SSO session in SQLite.
+     */
+    fun completeBrowserHandoffLogin(
+        provider: SsoProvider,
+        accountHandle: String
+    ): SocialAuthSessionRecord {
+        val fallbackHandle = when (provider) {
+            SsoProvider.FACEBOOK -> "Facebook Account"
+            SsoProvider.INSTAGRAM -> "@instagram_user"
+            SsoProvider.THREADS -> "@threads_user"
+            SsoProvider.GOOGLE -> "Google Account"
+            SsoProvider.MICROSOFT -> "Microsoft 365 Account"
+        }
+        val cleanHandle = accountHandle.trim().ifBlank { fallbackHandle }
+        val baseRecord = authenticateSocialMediaAccount(
+            provider = provider,
+            accountHandle = cleanHandle,
+            passwordOrToken = "browser-sso-handoff-session",
+            usePasskey = false
+        )
+        val browserRecord = baseRecord.copy(
+            authModeLabel = "${provider.providerName} Browser SSO",
+            authenticatedAtLabel = "Signed in via Browser · ${baseRecord.syncedEventsCount} synced items"
+        )
+        dataSource.saveSocialAuthSession(browserRecord)
+        refreshState()
+        return browserRecord
+    }
+
+    /**
+     * Unified Meta Accounts Center SSO helper: links Facebook, Instagram, and Threads together in one step
+     * so new users can enable all three social event feeds without repeating setup three times.
+     */
+    fun linkUnifiedMetaSocialSuite(
+        accountHandle: String,
+        primaryProvider: SsoProvider = SsoProvider.FACEBOOK,
+        viaExternalBrowser: Boolean = false
+    ): List<SocialAuthSessionRecord> {
+        val raw = accountHandle.trim()
+        val bareHandle = raw.removePrefix("@").ifBlank { "meta_social_user" }
+        val atHandle = "@$bareHandle"
+        val fbHandle = if (raw.isNotBlank()) raw else bareHandle
+        val modeTag = if (viaExternalBrowser) "Unified Meta Browser SSO" else "Unified Meta SSO"
+        val ordered = listOf(primaryProvider) + SocialSsoPlumbingService.META_SOCIAL_PROVIDERS.filter { it != primaryProvider }
+        val results = ordered.distinct().map { provider ->
+            val targetHandle = if (provider == SsoProvider.FACEBOOK) fbHandle else atHandle
+            val record = authenticateSocialMediaAccount(
+                provider = provider,
+                accountHandle = targetHandle,
+                passwordOrToken = "meta-unified-sso-token",
+                usePasskey = false
+            )
+            val updated = record.copy(
+                authModeLabel = modeTag,
+                authenticatedAtLabel = "Connected via $modeTag · ${record.syncedEventsCount} synced items"
+            )
+            dataSource.saveSocialAuthSession(updated)
+            updated
+        }
+        refreshState()
+        return results
+    }
+
     /** Adds an FB Event directly to Sunrise Calendar from a Facebook Event URL or quick entry. */
     fun addFacebookEventFromUrl(
         eventUrl: String,

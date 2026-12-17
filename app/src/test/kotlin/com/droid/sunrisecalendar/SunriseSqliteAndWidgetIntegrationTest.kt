@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.droid.sunrisecalendar.data.CalendarRepository
@@ -253,30 +254,64 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.dismissSplashScreen()
         composeTestRule.waitForIdle()
 
-        // 2. Onboarding Step 1: Username/Password + SSO Sign-On Page
+        // 2. Onboarding Step 1: Username/Password + SSO Sign-On Page + Easy Meta SSO Setup
         composeTestRule.onNodeWithTag("onboarding_screen").assertExists()
         composeTestRule.onNodeWithTag("onboarding_login_page").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_login_page").performScrollToIndex(1)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_meta_sso_summary_card").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_quick_link_meta_socials_button").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_browser_sso_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_browser_sso_INSTAGRAM").assertExists()
+        composeTestRule.onNodeWithTag("onboarding_browser_sso_THREADS").assertExists()
         viewModel.loginWithUsernamePassword("ivy.sunrise", "Ivy Chen", "ivy@sunrise.app", "sunrise2026")
         composeTestRule.waitForIdle()
 
-        // Exercise SSO dialog for Google, Facebook (In-App Login button) & Threads (In-App SSO button)
+        // Exercise SSO dialog for Facebook, Threads & Instagram — verify both In-App login AND Push-to-Browser fallback + Easy SSO Guide
         viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_FACEBOOK").assertExists()
         composeTestRule.onNodeWithTag("in_app_login_button_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("push_to_browser_button_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("sso_quick_setup_guide_FACEBOOK").assertExists()
+        composeTestRule.onNodeWithTag("quick_link_all_meta_socials_button").assertExists()
         viewModel.openSsoPrompt(SsoProvider.THREADS)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_THREADS").assertExists()
         composeTestRule.onNodeWithTag("in_app_login_button_THREADS").assertExists()
+        composeTestRule.onNodeWithTag("push_to_browser_button_THREADS").assertExists()
         viewModel.openSsoPrompt(SsoProvider.INSTAGRAM)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_INSTAGRAM").assertExists()
         composeTestRule.onNodeWithTag("in_app_login_button_INSTAGRAM").assertExists()
         composeTestRule.onNodeWithTag("instagram_threads_sso_fallback_button").assertExists()
+        composeTestRule.onNodeWithTag("push_to_browser_button_INSTAGRAM").assertExists()
+
+        // Exercise Browser Handoff Return Dialog -> Confirm -> Social Login Confirmation Dialog
+        viewModel.setPendingBrowserHandoff(
+            com.droid.sunrisecalendar.model.BrowserLoginHandoff(
+                provider = SsoProvider.INSTAGRAM,
+                launchedUrl = "https://www.instagram.com/accounts/login/",
+                suggestedHandle = "@sunrise.ig"
+            )
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("browser_handoff_return_dialog").assertExists()
+        composeTestRule.onNodeWithTag("confirm_browser_handoff_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_login_confirmation_dialog").assertExists()
+        composeTestRule.onNodeWithTag("confirmation_link_all_meta_button").assertExists()
+        composeTestRule.onNodeWithTag("social_login_confirmation_done_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_login_confirmation_dialog").assertDoesNotExist()
+
         viewModel.openSsoPrompt(SsoProvider.GOOGLE)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sso_dialog_GOOGLE").assertExists()
-        composeTestRule.onNodeWithTag("confirm_sso_button").performClick()
+        composeTestRule.onNodeWithTag("confirm_sso_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_login_confirmation_dialog").assertExists()
+        composeTestRule.onNodeWithTag("social_login_confirmation_done_button").performClick()
         composeTestRule.waitForIdle()
 
         // 3. Onboarding Step 2: Social Media & Calendar Feeds Page

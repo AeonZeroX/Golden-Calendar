@@ -38,13 +38,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LaptopChromebook
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
@@ -100,6 +105,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge
+import com.droid.sunrisecalendar.data.RealOAuthLoginService
+import com.droid.sunrisecalendar.data.SocialSsoPlumbingService
 import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppThemeAccent
@@ -342,6 +349,8 @@ fun SunriseOnboardingScreen(
     onPreviousStep: () -> Unit,
     onLoginWithCredentials: (String, String, String, String) -> Unit,
     onOpenSsoPrompt: (SsoProvider) -> Unit,
+    onPushLoginToBrowser: (SsoProvider, String) -> Unit = { _, _ -> },
+    onLinkAllMetaSocials: (String, SsoProvider) -> Unit = { _, _ -> },
     onSignInWithPasskey: (SsoProvider) -> Unit = {},
     onGenerateTwoFactorQr: () -> Unit = {},
     onVerifyTwoFactorCode: (String) -> Unit = {},
@@ -586,6 +595,8 @@ fun SunriseOnboardingScreen(
                     deviceCalendarsCount = deviceCalendars.size,
                     onRequestOrSyncDeviceCalendars = requestOrSyncDeviceCalendars,
                     onOpenSsoPrompt = onOpenSsoPrompt,
+                    onPushLoginToBrowser = onPushLoginToBrowser,
+                    onLinkAllMetaSocials = onLinkAllMetaSocials,
                     onContinueNext = onNextStep
                 )
                 OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingPermissionsAndRemindersPage(
@@ -683,6 +694,8 @@ private fun OnboardingWelcomeAndAccountsPage(
     deviceCalendarsCount: Int,
     onRequestOrSyncDeviceCalendars: () -> Unit,
     onOpenSsoPrompt: (SsoProvider) -> Unit,
+    onPushLoginToBrowser: (SsoProvider, String) -> Unit = { _, _ -> },
+    onLinkAllMetaSocials: (String, SsoProvider) -> Unit = { _, _ -> },
     onContinueNext: () -> Unit
 ) {
     LazyColumn(
@@ -790,10 +803,69 @@ private fun OnboardingWelcomeAndAccountsPage(
                         color = SunriseTextPrimary
                     )
                     Text(
-                        text = "Sign in to link cloud calendars, tasks, and Facebook / Instagram / Threads events.",
+                        text = "Sign in to link cloud calendars, tasks, and Facebook / Instagram / Threads events. Tap any app to sign in in-app, or tap the browser icon to sign in via Chrome.",
                         fontSize = 12.sp,
                         color = SunriseTextSecondary
                     )
+
+                    // Easy New-User Meta Social SSO Setup Summary & 1-Tap Quick Link
+                    val metaSummary = SocialSsoPlumbingService.metaSocialConnectionSummary(socialAuthSessions)
+                    val allMetaConnected = SocialSsoPlumbingService.META_SOCIAL_PROVIDERS.all { p ->
+                        p in userProfile.connectedSsoProviders || socialAuthSessions.any { it.provider == p && it.isConnected }
+                    }
+                    Surface(
+                        color = Color(0xFFF3EEFF),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .testTag("onboarding_meta_sso_summary_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "EASY SOCIAL SSO · FACEBOOK · INSTAGRAM · THREADS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF5E35B1),
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                text = metaSummary,
+                                fontSize = 11.sp,
+                                color = SunriseTextPrimary
+                            )
+                            if (!allMetaConnected) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val suggested = userProfile.username.ifBlank { userProfile.displayName }
+                                        onLinkAllMetaSocials(suggested, SsoProvider.FACEBOOK)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("onboarding_quick_link_meta_socials_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = Color(0xFF5E35B1),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Quick Connect All 3 Social Apps (Meta SSO)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF5E35B1)
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     SsoProvider.entries.forEach { provider ->
                         val brandColor = Color(provider.brandColorHex)
@@ -895,17 +967,37 @@ private fun OnboardingWelcomeAndAccountsPage(
                                     }
                                 }
 
-                                Surface(
-                                    color = if (isConnected) Color(0xFF00BFA5) else brandColor,
-                                    shape = RoundedCornerShape(8.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = if (isConnected) "Added ✓" else "Add",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
+                                    if (!isConnected) {
+                                        IconButton(
+                                            onClick = { onPushLoginToBrowser(provider, connectedAccount) },
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .testTag("onboarding_browser_sso_${provider.name}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                                contentDescription = "Open ${provider.providerName} in Browser",
+                                                tint = brandColor,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = if (isConnected) Color(0xFF00BFA5) else brandColor,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isConnected) "Added ✓" else "Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1375,14 +1467,21 @@ fun SsoSignOnDialog(
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onAddFacebookEventFromUrl: (String, String, String) -> Unit = { _, _, _ -> },
     onLaunchInAppLogin: (SsoProvider, String) -> Unit = { _, _ -> },
-    onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> }
+    onLaunchRealOAuthLogin: (SsoProvider, String) -> Unit = { _, _ -> },
+    onPushLoginToBrowser: (SsoProvider, String) -> Unit = onLaunchRealOAuthLogin,
+    onLinkAllMetaSocials: (String, SsoProvider) -> Unit = { _, _ -> }
 ) {
+    val context = LocalContext.current
     var ssoHandle by remember(provider, activeSession) {
         mutableStateOf(activeSession?.accountHandle.orEmpty())
     }
     var clientIdInput by remember(provider, savedClientId) {
         mutableStateOf(savedClientId)
     }
+    var showAdvancedOAuth by remember(provider, savedClientId) {
+        mutableStateOf(savedClientId.isNotBlank())
+    }
+    var copiedRedirectUri by remember(provider) { mutableStateOf(false) }
     var liveIcsUrlInput by remember(provider) {
         mutableStateOf("")
     }
@@ -1390,12 +1489,16 @@ fun SsoSignOnDialog(
     var fbQuickEventTitle by remember(provider) { mutableStateOf("") }
     var fbQuickEventLocation by remember(provider) { mutableStateOf("") }
     val brandColor = Color(provider.brandColorHex)
+    val isMetaSocial = SocialSsoPlumbingService.isMetaSocialProvider(provider)
+    val isNativeAppInstalled = remember(provider) {
+        SocialSsoPlumbingService.isNativeSocialAppInstalled(context, provider)
+    }
     val apiEndpointName = when (provider) {
         SsoProvider.GOOGLE -> "Google Sign-In (OAuth 2.0 PKCE + Calendar v3)"
         SsoProvider.MICROSOFT -> "Microsoft 365 / Outlook (Calendar, Events, Contacts & To Do Tasks)"
-        SsoProvider.FACEBOOK -> "In-App Facebook Login & Facebook Events Calendar (plus Graph Events API)"
-        SsoProvider.THREADS -> "Threads API SSO (threads.net/oauth/authorize + Graph Threads Events)"
-        SsoProvider.INSTAGRAM -> "Instagram Graph API (instagram.com/oauth/authorize + Calendar Events)"
+        SsoProvider.FACEBOOK -> "Facebook SSO & Events Calendar (In-App or External Browser)"
+        SsoProvider.THREADS -> "Threads SSO (In-App, Browser OAuth & Meta Accounts Center)"
+        SsoProvider.INSTAGRAM -> "Instagram SSO (In-App, Threads SSO & External Browser)"
     }
     val placeholderText = when (provider) {
         SsoProvider.GOOGLE -> "you@gmail.com or you@workspace.com"
@@ -1512,6 +1615,51 @@ fun SsoSignOnDialog(
                         lineHeight = 17.sp
                     )
 
+                    // Beginner-Friendly 1-2-3 Social SSO Quick Guide
+                    Surface(
+                        color = brandColor.copy(alpha = 0.06f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, brandColor.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                            .testTag("sso_quick_setup_guide_${provider.name}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "EASY SSO SETUP",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = brandColor,
+                                    letterSpacing = 0.7.sp
+                                )
+                                if (isMetaSocial) {
+                                    Text(
+                                        text = if (isNativeAppInstalled) "${provider.providerName} app detected ✓" else "Web & Browser SSO ready ✓",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF00897B)
+                                    )
+                                }
+                            }
+                            SocialSsoPlumbingService.quickSetupStepsFor(provider).forEachIndexed { idx, stepText ->
+                                Text(
+                                    text = "${idx + 1}. $stepText",
+                                    fontSize = 11.sp,
+                                    color = SunriseTextPrimary,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = ssoHandle,
                         onValueChange = { ssoHandle = it },
@@ -1522,30 +1670,6 @@ fun SsoSignOnDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("sso_handle_input_${provider.name}")
-                    )
-
-                    OutlinedTextField(
-                        value = clientIdInput,
-                        onValueChange = {
-                            clientIdInput = it
-                            onSaveCustomClientId(provider, it)
-                        },
-                        label = {
-                            Text(
-                                when (provider) {
-                                    SsoProvider.MICROSOFT -> "Microsoft Entra App (Client) ID (for live Graph OAuth)"
-                                    SsoProvider.GOOGLE -> "Google OAuth Client ID (for live Calendar API)"
-                                    else -> "${provider.providerName} OAuth App ID (optional)"
-                                },
-                                fontSize = 11.sp
-                            )
-                        },
-                        placeholder = { Text("Paste Client ID or leave blank for web login / ICS sync", fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = brandColor) },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sso_client_id_input_${provider.name}")
                     )
 
                     if (provider == SsoProvider.INSTAGRAM) {
@@ -1648,34 +1772,192 @@ fun SsoSignOnDialog(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            onSaveCustomClientId(provider, clientIdInput)
-                            onLaunchRealOAuthLogin(provider, ssoHandle)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (provider == SsoProvider.FACEBOOK) brandColor.copy(alpha = 0.85f) else brandColor
-                        ),
+                    // Prominent Browser Fallback Option right on the Login Splash Screen
+                    Surface(
+                        color = Color(0xFFFFF8F2),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("launch_real_oauth_button_${provider.name}")
+                            .border(1.dp, SunriseCoral.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Login,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (provider == SsoProvider.FACEBOOK) {
-                                "Open Facebook Login & Events Calendar"
-                            } else {
-                                "${provider.buttonLabel} (Browser OAuth)"
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = null,
+                                    tint = SunriseCoral,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Page entry not working? Push sign-in to your browser",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextPrimary
+                                )
+                            }
+                            Text(
+                                text = "Opens ${provider.providerName} directly in Chrome or your default browser so saved passwords, cookies & 2FA work seamlessly.",
+                                fontSize = 10.sp,
+                                color = SunriseTextSecondary,
+                                lineHeight = 14.sp
+                            )
+                            Button(
+                                onClick = {
+                                    onSaveCustomClientId(provider, clientIdInput)
+                                    onPushLoginToBrowser(provider, ssoHandle)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isMetaSocial) SunriseCoral else brandColor
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("push_to_browser_button_${provider.name}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Open ${provider.providerName} Login in Browser",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    // Unified 1-Tap Meta Social SSO Shortcut for Facebook, Instagram & Threads
+                    if (isMetaSocial) {
+                        OutlinedButton(
+                            onClick = {
+                                onLinkAllMetaSocials(ssoHandle, provider)
                             },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quick_link_all_meta_socials_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF00897B),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "1-Tap Connect All Meta Socials (FB · IG · Threads)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF00897B)
+                            )
+                        }
+                    }
+
+                    // Collapsible Developer / Custom OAuth App ID & SSO Callback Plumbing (keeps first-time setup simple!)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAdvancedOAuth = !showAdvancedOAuth }
+                            .padding(vertical = 4.dp)
+                            .testTag("toggle_advanced_sso_options_${provider.name}"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Advanced SSO & OAuth App ID (Optional)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SunriseTextSecondary
                         )
+                        Icon(
+                            imageVector = if (showAdvancedOAuth) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = SunriseTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    if (showAdvancedOAuth) {
+                        OutlinedTextField(
+                            value = clientIdInput,
+                            onValueChange = {
+                                clientIdInput = it
+                                onSaveCustomClientId(provider, it)
+                            },
+                            label = {
+                                Text(
+                                    when (provider) {
+                                        SsoProvider.MICROSOFT -> "Microsoft Entra App (Client) ID (for live Graph OAuth)"
+                                        SsoProvider.GOOGLE -> "Google OAuth Client ID (for live Calendar API)"
+                                        else -> "${provider.providerName} OAuth App ID (optional)"
+                                    },
+                                    fontSize = 11.sp
+                                )
+                            },
+                            placeholder = { Text("Paste Client ID or leave blank for web/browser SSO", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = brandColor) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sso_client_id_input_${provider.name}")
+                        )
+
+                        Surface(
+                            color = Color(0xFFF4F6FA),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "SSO Callback Redirect URI",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SunriseTextSecondary
+                                    )
+                                    Text(
+                                        text = RealOAuthLoginService.DEFAULT_REDIRECT_URI,
+                                        fontSize = 10.sp,
+                                        color = SunriseTextPrimary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(
+                                                android.content.ClipData.newPlainText(
+                                                    "Sunrise SSO Redirect URI",
+                                                    RealOAuthLoginService.DEFAULT_REDIRECT_URI
+                                                )
+                                            )
+                                            copiedRedirectUri = true
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(if (copiedRedirectUri) "Copied ✓" else "Copy", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
 
                     if (provider == SsoProvider.MICROSOFT) {

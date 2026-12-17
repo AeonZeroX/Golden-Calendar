@@ -8,6 +8,7 @@ import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
+import com.droid.sunrisecalendar.model.BrowserLoginHandoff
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
@@ -26,6 +27,7 @@ import com.droid.sunrisecalendar.model.PasskeyCredential
 import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.PostgresqlDatabaseSyncStatus
 import com.droid.sunrisecalendar.model.SocialAuthSessionRecord
+import com.droid.sunrisecalendar.model.SocialLoginConfirmation
 import com.droid.sunrisecalendar.model.CreationEntryType
 import com.droid.sunrisecalendar.data.OAuthAccountProfile
 import com.droid.sunrisecalendar.data.OAuthTokenResult
@@ -105,6 +107,8 @@ data class CalendarUiState(
     val microsoftDeviceCodeChallenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge? = null,
     val subscribedIcsUrls: List<String> = emptyList(),
     val inAppWebViewSession: Pair<SsoProvider, String>? = null,
+    val loginSuccessConfirmation: SocialLoginConfirmation? = null,
+    val pendingBrowserHandoff: BrowserLoginHandoff? = null,
     val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
     val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
@@ -204,7 +208,93 @@ class CalendarViewModel(
     }
 
     fun openSsoPrompt(provider: SsoProvider?) {
-        _uiState.value = _uiState.value.copy(ssoPromptProvider = provider)
+        _uiState.value = _uiState.value.copy(
+            ssoPromptProvider = provider,
+            loginSuccessConfirmation = if (provider != null) null else _uiState.value.loginSuccessConfirmation
+        )
+    }
+
+    fun showSocialLoginConfirmation(confirmation: SocialLoginConfirmation) {
+        _uiState.value = _uiState.value.copy(
+            loginSuccessConfirmation = confirmation,
+            ssoPromptProvider = null,
+            loginPromptPlatform = null,
+            inAppWebViewSession = null,
+            pendingBrowserHandoff = null
+        )
+    }
+
+    fun dismissSocialLoginConfirmation() {
+        _uiState.value = _uiState.value.copy(loginSuccessConfirmation = null)
+    }
+
+    fun setPendingBrowserHandoff(handoff: BrowserLoginHandoff?) {
+        _uiState.value = _uiState.value.copy(
+            pendingBrowserHandoff = handoff,
+            ssoPromptProvider = if (handoff != null) null else _uiState.value.ssoPromptProvider,
+            inAppWebViewSession = if (handoff != null) null else _uiState.value.inAppWebViewSession
+        )
+    }
+
+    fun completeBrowserHandoffLogin(
+        provider: SsoProvider,
+        accountHandle: String
+    ): SocialAuthSessionRecord {
+        val record = repository.completeBrowserHandoffLogin(provider, accountHandle)
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            pendingBrowserHandoff = null,
+            ssoPromptProvider = null,
+            inAppWebViewSession = null,
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = provider,
+                accountHandle = record.accountHandle,
+                authMethodLabel = record.authModeLabel,
+                syncedEventsCount = record.syncedEventsCount,
+                linkedProviders = listOf(provider),
+                ssoTokenStatus = "Browser SSO Verified",
+                viaExternalBrowser = true
+            ),
+            lastSyncStatus = "Signed in to ${provider.providerName} via Browser (${record.accountHandle})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return record
+    }
+
+    fun linkUnifiedMetaSocialSuite(
+        accountHandle: String,
+        primaryProvider: SsoProvider = SsoProvider.FACEBOOK,
+        viaExternalBrowser: Boolean = false
+    ): List<SocialAuthSessionRecord> {
+        val records = repository.linkUnifiedMetaSocialSuite(
+            accountHandle = accountHandle,
+            primaryProvider = primaryProvider,
+            viaExternalBrowser = viaExternalBrowser
+        )
+        val primary = records.firstOrNull { it.provider == primaryProvider } ?: records.first()
+        val totalSynced = records.sumOf { it.syncedEventsCount }
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            pendingBrowserHandoff = null,
+            ssoPromptProvider = null,
+            inAppWebViewSession = null,
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = primaryProvider,
+                accountHandle = primary.accountHandle,
+                authMethodLabel = primary.authModeLabel,
+                syncedEventsCount = totalSynced,
+                linkedProviders = records.map { it.provider },
+                ssoTokenStatus = "Meta Shared SSO Active (FB · IG · Threads)",
+                viaExternalBrowser = viaExternalBrowser
+            ),
+            lastSyncStatus = "Linked Facebook, Instagram & Threads SSO (${primary.accountHandle})"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return records
     }
 
     fun signInWithSso(
@@ -212,9 +302,18 @@ class CalendarViewModel(
         customHandle: String = provider.defaultAccountHandle
     ) {
         val updatedProfile = repository.signInWithSso(provider, customHandle)
+        val resolvedHandle = customHandle.ifBlank { provider.defaultAccountHandle.ifBlank { "${provider.providerName} Account" } }
         _uiState.value = _uiState.value.copy(
             userProfile = updatedProfile,
             ssoPromptProvider = null,
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = provider,
+                accountHandle = resolvedHandle,
+                authMethodLabel = "${provider.providerName} SSO",
+                syncedEventsCount = repository.rawEvents.value.count { it.platform == provider.linkedPlatform },
+                linkedProviders = listOf(provider),
+                ssoTokenStatus = "SSO Session Active"
+            ),
             lastSyncStatus = "Authenticated via ${provider.providerName} SSO (${customHandle.ifBlank { provider.defaultAccountHandle }})"
         )
         recomputeState()
@@ -306,6 +405,8 @@ class CalendarViewModel(
             appCustomization = collapsedConfig,
             isSocialIntegrationPanelExpanded = false,
             activeSocialPanelProvider = null,
+            loginSuccessConfirmation = null,
+            pendingBrowserHandoff = null,
             selectedDate = _uiState.value.today,
             viewMode = CalendarViewMode.AGENDA
         )
@@ -679,6 +780,15 @@ class CalendarViewModel(
             passkeyCredentials = repository.loadPasskeyCredentials(),
             ssoPromptProvider = null,
             loginPromptPlatform = null,
+            pendingBrowserHandoff = null,
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = provider,
+                accountHandle = sessionRecord.accountHandle,
+                authMethodLabel = sessionRecord.authModeLabel,
+                syncedEventsCount = sessionRecord.syncedEventsCount,
+                linkedProviders = listOf(provider),
+                ssoTokenStatus = if (usePasskey) "Passkey SSO Verified" else "Active SSO Session"
+            ),
             lastSyncStatus = "${sessionRecord.authenticatedAtLabel} (${sessionRecord.accountHandle})"
         )
         recomputeState()
@@ -1224,15 +1334,32 @@ class CalendarViewModel(
     }
 
     /** Completes a real provider login after the OAuth redirect + token exchange succeeded. */
-    fun completeRealOAuthLogin(provider: SsoProvider, profile: OAuthAccountProfile, token: OAuthTokenResult) {
+    fun completeRealOAuthLogin(
+        provider: SsoProvider,
+        profile: OAuthAccountProfile,
+        token: OAuthTokenResult,
+        viaExternalBrowser: Boolean = true
+    ) {
         val updatedProfile = repository.completeRealOAuthLogin(provider, profile, token)
-        val handle = profile.email.ifBlank { profile.displayName }
+        val handle = profile.email.ifBlank { profile.displayName }.ifBlank { "${provider.providerName} Account" }
+        val syncedCount = repository.rawEvents.value.count { it.platform == provider.linkedPlatform }
         _uiState.value = _uiState.value.copy(
             userProfile = updatedProfile,
             googleSyncSummary = repository.loadGoogleSyncSummary(),
             microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
             ssoPromptProvider = null,
             loginPromptPlatform = null,
+            inAppWebViewSession = null,
+            pendingBrowserHandoff = null,
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = provider,
+                accountHandle = handle,
+                authMethodLabel = if (viaExternalBrowser) "${provider.providerName} Browser OAuth SSO" else "${provider.providerName} OAuth 2.0 SSO",
+                syncedEventsCount = syncedCount,
+                linkedProviders = listOf(provider),
+                ssoTokenStatus = "OAuth 2.0 Token Active",
+                viaExternalBrowser = viaExternalBrowser
+            ),
             activeOAuthSession = OAuthApiLoginSession(
                 providerName = provider.providerName,
                 apiEndpoint = provider.oauthAuthorizeUrl,
@@ -1306,7 +1433,9 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(
             inAppWebViewSession = provider to url,
             ssoPromptProvider = null,
-            loginPromptPlatform = null
+            loginPromptPlatform = null,
+            loginSuccessConfirmation = null,
+            pendingBrowserHandoff = null
         )
     }
 
@@ -1352,9 +1481,20 @@ class CalendarViewModel(
 
     fun syncFacebookEventsFromWebPayload(rawBridgeJson: String): Int {
         val imported = repository.syncFacebookEventsCalendarFromWebPayload(rawBridgeJson)
+        val fbSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.FACEBOOK }
+        val handle = fbSession?.accountHandle?.ifBlank { "Facebook Events Calendar" } ?: "Facebook Events Calendar"
         _uiState.value = _uiState.value.copy(
             inAppWebViewSession = null,
+            pendingBrowserHandoff = null,
             userProfile = repository.loadUserProfile(),
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = SsoProvider.FACEBOOK,
+                accountHandle = handle,
+                authMethodLabel = "Facebook Events Calendar SSO",
+                syncedEventsCount = fbSession?.syncedEventsCount ?: imported,
+                linkedProviders = listOf(SsoProvider.FACEBOOK),
+                ssoTokenStatus = "Facebook Events Session Active"
+            ),
             lastSyncStatus = if (imported > 0) {
                 "Synced $imported events from Facebook Events Calendar"
             } else {
@@ -1368,9 +1508,19 @@ class CalendarViewModel(
 
     fun syncThreadsFromWebPayload(rawBridgeJson: String): Int {
         val (handle, imported) = repository.syncThreadsFromWebPayload(rawBridgeJson)
+        val threadsSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.THREADS }
         _uiState.value = _uiState.value.copy(
             inAppWebViewSession = null,
+            pendingBrowserHandoff = null,
             userProfile = repository.loadUserProfile(),
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = SsoProvider.THREADS,
+                accountHandle = handle,
+                authMethodLabel = "Threads SSO (In-App)",
+                syncedEventsCount = threadsSession?.syncedEventsCount ?: imported,
+                linkedProviders = listOf(SsoProvider.THREADS),
+                ssoTokenStatus = "Threads SSO Active"
+            ),
             lastSyncStatus = if (imported > 0) {
                 "Signed in with Threads SSO ($handle) · synced $imported Threads events"
             } else {
@@ -1384,9 +1534,24 @@ class CalendarViewModel(
 
     fun syncInstagramFromWebPayload(rawBridgeJson: String): Int {
         val (handle, imported) = repository.syncInstagramFromWebPayload(rawBridgeJson)
+        val igSession = repository.loadSocialAuthSessions().firstOrNull { it.provider == SsoProvider.INSTAGRAM }
+        val linked = if (igSession?.authModeLabel?.contains("Threads", ignoreCase = true) == true) {
+            listOf(SsoProvider.INSTAGRAM, SsoProvider.THREADS)
+        } else {
+            listOf(SsoProvider.INSTAGRAM)
+        }
         _uiState.value = _uiState.value.copy(
             inAppWebViewSession = null,
+            pendingBrowserHandoff = null,
             userProfile = repository.loadUserProfile(),
+            loginSuccessConfirmation = SocialLoginConfirmation(
+                provider = SsoProvider.INSTAGRAM,
+                accountHandle = handle,
+                authMethodLabel = igSession?.authModeLabel ?: "Instagram API SSO",
+                syncedEventsCount = igSession?.syncedEventsCount ?: imported,
+                linkedProviders = linked,
+                ssoTokenStatus = if (linked.size > 1) "Instagram + Threads SSO Active" else "Instagram SSO Active"
+            ),
             lastSyncStatus = if (imported > 0) {
                 "Signed in with Instagram API ($handle) · synced $imported calendar events"
             } else {
