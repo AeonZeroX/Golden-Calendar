@@ -587,8 +587,211 @@
 
     .footer-links a:hover { color: var(--coral); }
 
+    /* Wear OS Interactive Watch Showcase */
+    .wear-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 34px;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-columns: 0.85fr 1.15fr;
+      gap: 32px;
+      align-items: center;
+    }
+
+    .watch-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .watch-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .watch-tab {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .watch-tab.active {
+      background: var(--gradient);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 6px 16px rgba(255, 90, 54, 0.28);
+    }
+
+    .pixel-watch-bezel {
+      width: 248px;
+      height: 248px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 25%, #1c222d 0%, #090b10 72%);
+      border: 8px solid #2b3240;
+      box-shadow: 0 22px 44px rgba(0, 0, 0, 0.42), inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: #fff;
+      position: relative;
+    }
+
+    .watch-crown {
+      position: absolute;
+      right: -13px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 7px;
+      height: 36px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #4b5568, #232936);
+    }
+
+    .watch-screen { display: none; width: 100%; flex-direction: column; align-items: center; gap: 6px; }
+    .watch-screen.active { display: flex; }
+
+    .watch-time { font-size: 0.76rem; font-weight: 800; color: rgba(255, 255, 255, 0.8); }
+    .watch-weather { font-size: 0.72rem; font-weight: 700; color: #ffb340; }
+    .watch-card {
+      width: 92%;
+      background: rgba(255, 90, 54, 0.2);
+      border: 1px solid rgba(255, 90, 54, 0.45);
+      border-radius: 14px;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .watch-card.muted {
+      background: #171d27;
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+    .watch-card-kicker { font-size: 0.62rem; font-weight: 900; color: #ff7a59; letter-spacing: 0.04em; }
+    .watch-card-title { font-size: 0.76rem; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .watch-card-sub { font-size: 0.64rem; color: #cbd5e1; }
+    .watch-pill {
+      display: inline-block;
+      background: var(--gradient);
+      color: #fff;
+      font-size: 0.66rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-top: 2px;
+    }
+    .watch-big-clock { font-size: 2.05rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
+    .watch-comp-slot {
+      width: 90%;
+      background: #171d27;
+      border: 1px solid rgba(255, 90, 54, 0.6);
+      border-radius: 14px;
+      padding: 8px 10px;
+    }
+
+    .wear-bullets {
+      list-style: none;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .wear-bullets li {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .wear-bullets strong {
+      display: block;
+      color: var(--text);
+      font-size: 0.9rem;
+      margin-bottom: 3px;
+    }
+
+    /* Recent Releases & Fixes Timeline */
+    .changelog-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+
+    .release-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .release-card.featured {
+      border-color: color-mix(in srgb, var(--coral) 55%, var(--border));
+      box-shadow: 0 12px 30px rgba(255, 90, 54, 0.1);
+    }
+
+    .release-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ver-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 900;
+      background: color-mix(in srgb, var(--coral) 14%, var(--surface-alt));
+      color: var(--coral);
+    }
+
+    .release-card.featured .ver-tag {
+      background: var(--gradient);
+      color: #fff;
+    }
+
+    .release-kind {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .release-list {
+      margin-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .release-list strong { color: var(--text); }
+
     @media (max-width: 880px) {
-      .hero-grid, .download-panel { grid-template-columns: 1fr; }
+      .hero-grid, .download-panel, .wear-panel { grid-template-columns: 1fr; }
       .nav-links { display: none; }
       .preview-panes { grid-template-columns: 1fr; }
       .pane-agenda { border-right: none; border-bottom: 2px dashed var(--border); }
@@ -603,12 +806,14 @@
         <span>Sunrise Calendar</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a href="#whats-new">What's New</a>
+        <a href="#wear-os">Pixel Watch</a>
         <a href="#features">Features</a>
-        <a href="#platforms">Integrations</a>
         <a href="#download">Download</a>
         <a href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="nav-actions">
+        <button class="theme-btn" id="sharePageBtn" type="button" aria-label="Share Sunrise Calendar page">📤 Share</button>
         <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle Light or Dark preview">🌙 Dark</button>
         <a class="btn-primary btn-sm" href="#download">Download APK</a>
       </div>
@@ -712,14 +917,152 @@
           <div class="platforms-pills">
             <span class="social-chip chip-gcal">Google Calendar &amp; Tasks</span>
             <span class="social-chip chip-msft">Microsoft 365 Outlook, Contacts &amp; To Do</span>
-            <span class="social-chip chip-fb">Facebook Events API &amp; Web Sync</span>
-            <span class="social-chip chip-ig">Instagram Login</span>
+            <span class="social-chip chip-fb">Facebook Events API &amp; Browser SSO</span>
+            <span class="social-chip chip-ig">Instagram SSO</span>
             <span class="social-chip chip-th">Threads SSO</span>
+            <span class="social-chip" style="background: rgba(0, 137, 123, 0.14); color: #00897b; border-color: rgba(0, 137, 123, 0.35);">⌚ Wear OS · Pixel Watch</span>
             <span class="social-chip" style="background: var(--surface-alt); color: var(--text); border-color: var(--border);">RFC 5545 .ics + PostgreSQL Sync</span>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- What's New & Recent Fixes -->
+    <section id="whats-new">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Latest Updates &amp; Feature Fixes</div>
+          <h2>What's new in Sunrise Calendar.</h2>
+          <p class="section-sub">
+            Highlights from our newest releases — from standalone Pixel Watch Wear OS support and external browser SSO fallback to one-tap calendar sharing and hourly live weather fixes.
+          </p>
+        </div>
+
+        <div class="changelog-grid">
+          <article class="release-card featured">
+            <div class="release-head">
+              <span class="ver-tag">✨ v2.11.0 · Latest</span>
+              <span class="release-kind">Wear OS · Pixel Watch</span>
+            </div>
+            <h3>Full Pixel Watch &amp; Wear OS Companion</h3>
+            <ul class="release-list">
+              <li><strong>Standalone &amp; Paired Watch App:</strong> Round OLED UI with curved clock, rotating crown scroll, Up Next countdown &amp; offline watch caching.</li>
+              <li><strong>Wear OS Tile &amp; Watch Face Complication:</strong> Swipe for live weather + next 2 events, or add <code>SHORT_TEXT</code>, <code>LONG_TEXT</code> &amp; daily progress ring complications.</li>
+              <li><strong>Wrist Actions &amp; Companion Hub:</strong> 1-tap RSVP, task check-off, +10m snooze, voice dictation, Google Maps nav &amp; live round Pixel Watch preview inside the phone app.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.10.0</span>
+              <span class="release-kind">Social SSO &amp; Fixes</span>
+            </div>
+            <h3>Browser Fallback, Login Confirmations &amp; Easy Meta SSO</h3>
+            <ul class="release-list">
+              <li><strong>Push Login to Browser:</strong> Added one-tap <em>Open in Browser</em> fallback on the login splash screen, WebView header + auto-highlighting error strip, Onboarding &amp; Settings whenever in-app page entry stalls.</li>
+              <li><strong>Login Successful Confirmation:</strong> Dedicated confirmation modal with verified handle, auth mode, active SSO badge &amp; synced event count, plus browser-return confirmation.</li>
+              <li><strong>Full Social SSO Plumbing:</strong> Deep-link callback routing for Facebook, Instagram &amp; Threads + 1-tap <em>Connect All Meta Socials</em> new-user setup.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.9.0</span>
+              <span class="release-kind">Sharing &amp; iCal</span>
+            </div>
+            <h3>One-Tap App &amp; Google Calendar / iCal Sharing</h3>
+            <ul class="release-list">
+              <li><strong>Built-In Share Hub:</strong> Easy Share button in the header bar, mobile overflow menu &amp; drawer.</li>
+              <li><strong>Google Calendar &amp; Apple iCal Sync:</strong> Export your schedule as an RFC 5545 <code>.ics</code> file via Android FileProvider or subscribe to friends' shared <code>webcal://</code> / <code>.ics</code> links with an in-app step-by-step guide.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.8.0 – v2.8.1</span>
+              <span class="release-kind">Workspace &amp; Weather Fixes</span>
+            </div>
+            <h3>Resizable 3-Panel Layout, Instagram Fix &amp; Hourly Weather</h3>
+            <ul class="release-list">
+              <li><strong>Live Hourly Weather Fix:</strong> Moved Open-Meteo / OpenWeather pulls off the main thread with a 1-hour cache and automatic hourly refresh across app &amp; widgets.</li>
+              <li><strong>User-Resizable 3 Panels:</strong> Drag splitters or use steppers to resize Calendar View, Main Events View &amp; Event Descriptor at will with persisted sizes.</li>
+              <li><strong>Instagram Login Fix:</strong> Branded Instagram gradient button, fixed Instagram Business OAuth parameters &amp; seamless Threads SSO fallback.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Wear OS / Pixel Watch Showcase -->
+    <section id="wear-os">
+      <div class="container">
+        <div class="wear-panel">
+          <div class="watch-stage">
+            <div class="watch-tabs" role="tablist" aria-label="Pixel Watch preview mode">
+              <button class="watch-tab active" type="button" data-watch-tab="app">Watch App</button>
+              <button class="watch-tab" type="button" data-watch-tab="tile">Wear Tile</button>
+              <button class="watch-tab" type="button" data-watch-tab="comp">Watch Face</button>
+            </div>
+
+            <div class="pixel-watch-bezel" aria-label="Interactive Pixel Watch Wear OS preview">
+              <span class="watch-crown" aria-hidden="true"></span>
+
+              <div class="watch-screen active" id="watch-screen-app">
+                <div class="watch-time">10:09</div>
+                <div class="watch-weather">☀️ 71°F · San Francisco</div>
+                <div class="watch-card">
+                  <div class="watch-card-kicker">UP NEXT · IN 18 MIN</div>
+                  <div class="watch-card-title">Design Craft Sync</div>
+                  <div class="watch-card-sub">Going ✓ · Snooze · Maps</div>
+                </div>
+                <div class="watch-card muted">
+                  <div class="watch-card-title">6:30 PM · Rooftop Vinyl</div>
+                  <div class="watch-card-sub">Facebook Events · Going</div>
+                </div>
+              </div>
+
+              <div class="watch-screen" id="watch-screen-tile">
+                <div class="watch-card-kicker" style="letter-spacing: 0.1em;">SUNRISE TILE</div>
+                <div class="watch-weather">☀️ 71°F · Hourly Sync</div>
+                <div class="watch-card muted">
+                  <div class="watch-card-title">10:30 AM · Design Sync</div>
+                  <div class="watch-card-sub">Google Calendar</div>
+                </div>
+                <div class="watch-card muted">
+                  <div class="watch-card-title">1:00 PM · Q4 Roadmap</div>
+                  <div class="watch-card-sub">Microsoft 365 Outlook</div>
+                </div>
+                <span class="watch-pill">+ Quick Add</span>
+              </div>
+
+              <div class="watch-screen" id="watch-screen-comp">
+                <div class="watch-big-clock">10:09</div>
+                <div class="watch-card-sub" style="margin-bottom: 4px;">THU · DEC 17</div>
+                <div class="watch-comp-slot">
+                  <div class="watch-card-kicker">10:30 ☀️71°F</div>
+                  <div class="watch-card-title" style="text-align:center;">Design Craft Sync</div>
+                  <div class="watch-card-sub">Daily Ring: 3 / 6 Done</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-kicker">Built for Pixel Watch &amp; Wear OS 3–6</div>
+            <h2>Your entire schedule, right on your wrist.</h2>
+            <p class="section-sub">
+              Sunrise for Wear OS shares the exact same package ID and release signature as the phone app so Google Play Services Wearable Data Layer syncs events, tasks, RSVPs, and hourly weather automatically.
+            </p>
+            <ul class="wear-bullets">
+              <li><strong>Glanceable Tile &amp; Complication</strong>Swipe from your watch face for upcoming events + live weather, or add a live countdown &amp; daily progress ring complication.</li>
+              <li><strong>1-Tap Wrist Actions</strong>RSVP Going/Maybe/Decline, check off Google Tasks &amp; Outlook To Do, snooze reminders +10m, or launch Google Maps navigation.</li>
+              <li><strong>Voice &amp; Quick-Add Presets</strong>Dictate an event by voice or tap <em>+15m Focus</em>, <em>+30m Meeting</em>, or <em>+ Quick Task</em> straight from your wrist.</li>
+              <li><strong>Works Offline Too</strong>Your 72-hour schedule stays cached on-device and reconciles bidirectionally when your Pixel Watch reconnects.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- Features Grid -->
     <section id="features">
@@ -836,16 +1179,16 @@
               <span><code>com.droid.sunrisecalendar</code></span>
             </div>
             <a class="btn-primary" id="cardApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk" style="width: 100%;">
-              ⬇ Download Phone / Googlebook APK (v2.11.0)
+              ⬇ Download Phone / Googlebook APK (2.0 MB)
             </a>
             <a class="btn-secondary" id="cardWearApkBtn" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk" style="width: 100%;">
-              ⌚ Download Pixel Watch Wear OS APK (v2.11.0)
+              ⌚ Download Pixel Watch Wear OS APK (3.1 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.aab" style="width: 100%;">
-              🏪 Play Store Bundle — Phone (.aab)
+              🏪 Play Store Bundle — Phone (.aab · 4.8 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.aab" style="width: 100%;">
-              🏪 Play Store Bundle — Wear OS (.aab)
+              🏪 Play Store Bundle — Wear OS (.aab · 3.6 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/SunriseCalendar" target="_blank" rel="noopener" style="width: 100%;">
               💻 View Source &amp; Releases on GitHub
@@ -886,6 +1229,39 @@
         localStorage.setItem("sunrise_splash_theme", next);
         applyTheme(next);
       });
+
+      // Interactive Pixel Watch preview mode switcher
+      var watchTabs = document.querySelectorAll("[data-watch-tab]");
+      watchTabs.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = btn.getAttribute("data-watch-tab");
+          watchTabs.forEach(function (b) { b.classList.toggle("active", b === btn); });
+          ["app", "tile", "comp"].forEach(function (id) {
+            var el = document.getElementById("watch-screen-" + id);
+            if (el) el.classList.toggle("active", id === target);
+          });
+        });
+      });
+
+      // One-tap Share Page button (Web Share API with clipboard fallback)
+      var shareBtn = document.getElementById("sharePageBtn");
+      if (shareBtn) {
+        shareBtn.addEventListener("click", function () {
+          var shareData = {
+            title: "Sunrise Calendar for Android & Pixel Watch",
+            text: "Check out Sunrise Calendar v2.11.0 — Google, Outlook 365, Facebook/Instagram/Threads SSO, Wear OS for Pixel Watch & hourly live weather!",
+            url: window.location.href
+          };
+          if (navigator.share) {
+            navigator.share(shareData).catch(function () {});
+          } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(window.location.href).then(function () {
+              shareBtn.textContent = "✓ Copied";
+              setTimeout(function () { shareBtn.textContent = "📤 Share"; }, 2000);
+            });
+          }
+        });
+      }
     })();
   </script>
 </body>
