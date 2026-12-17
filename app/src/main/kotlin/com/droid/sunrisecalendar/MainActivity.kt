@@ -133,6 +133,9 @@ class MainActivity : ComponentActivity() {
                     onSearchWeatherCity = { query ->
                         searchAndSetWeatherCity(calendarViewModel, query)
                     },
+                    onRefreshLiveWeather = {
+                        refreshLiveWeatherAsync(calendarViewModel, forceRefresh = true, showToast = true)
+                    },
                     onOpenNewWindow = {
                         openAdjacentWindow()
                     },
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
             handleIncomingIntent(intent)
         }
         startStartingEventToastWatcher(repository)
+        startHourlyWeatherRefreshLoop()
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 SunriseAlarmScheduler.scheduleUpcomingReminders(
@@ -170,6 +174,13 @@ class MainActivity : ComponentActivity() {
             activeViewModel?.let { vm ->
                 triggerBackgroundCloudAndPostgresSync(repository, vm, manualTrigger = false)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activeViewModel?.let { vm ->
+            refreshLiveWeatherAsync(vm, forceRefresh = false, showToast = false)
         }
     }
 
@@ -353,6 +364,77 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Automatically pulls fresh live weather on startup (if stale) and every 1 hour while the app is open,
+     * keeping both the front-page weather bar and Android home screen widgets up to date.
+     */
+    private fun startHourlyWeatherRefreshLoop() {
+        lifecycleScope.launch {
+            delay(600L)
+            while (isActive) {
+                activeViewModel?.let { vm ->
+                    refreshLiveWeatherAsync(vm, forceRefresh = false, showToast = false)
+                }
+                delay(LiveWeatherService.HOURLY_REFRESH_INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * Pulls live weather off the main thread (Dispatchers.IO) when `forceRefresh` is requested or
+     * once per hour (`HOURLY_REFRESH_INTERVAL_MS`), caches the result, and updates UI + home screen widgets.
+     */
+    private fun refreshLiveWeatherAsync(
+        viewModel: CalendarViewModel,
+        forceRefresh: Boolean = false,
+        showToast: Boolean = false
+    ) {
+        val state = viewModel.uiState.value
+        val appConfig = state.appCustomization
+        val date = state.selectedDate
+        val isDue = LiveWeatherService.isWeatherRefreshDue(
+            date = date,
+            latitude = appConfig.weatherLatitude,
+            longitude = appConfig.weatherLongitude,
+            useCelsius = appConfig.useCelsius
+        )
+        if (!forceRefresh && !isDue) return
+
+        lifecycleScope.launch {
+            val liveWeather = withContext(Dispatchers.IO) {
+                LiveWeatherService.fetchLiveWeather(
+                    date = date,
+                    locationName = appConfig.weatherLocationName,
+                    latitude = appConfig.weatherLatitude,
+                    longitude = appConfig.weatherLongitude,
+                    useCelsius = appConfig.useCelsius,
+                    openWeatherApiKey = appConfig.openWeatherApiKey,
+                    allowNetwork = true,
+                    forceRefresh = forceRefresh
+                )
+            }
+            viewModel.applyFetchedLiveWeather(
+                liveWeather = liveWeather,
+                statusMessage = if (liveWeather.isLiveSynced) {
+                    "Live weather updated: ${liveWeather.locationName} · ${liveWeather.summary}"
+                } else {
+                    "Weather offline fallback for ${liveWeather.locationName}"
+                }
+            )
+            SunriseWidgetProvider.refreshAllWidgets(applicationContext)
+            if (showToast) {
+                SunriseEventNotificationEngine.triggerAndroidCustomToast(
+                    applicationContext,
+                    if (liveWeather.isLiveSynced) {
+                        "Live weather updated: ${liveWeather.summary}"
+                    } else {
+                        "Unable to reach weather API — showing cached/offline forecast"
+                    }
+                )
+            }
+        }
+    }
+
     private fun autoDetectCurrentWeatherLocation(viewModel: CalendarViewModel) {
         lifecycleScope.launch {
             viewModel.setDetectingWeatherLocation(true)
@@ -368,12 +450,15 @@ class MainActivity : ComponentActivity() {
                         longitude = detected.longitude,
                         useCelsius = viewModel.uiState.value.appCustomization.useCelsius,
                         openWeatherApiKey = viewModel.uiState.value.appCustomization.openWeatherApiKey,
-                        allowNetwork = true
+                        allowNetwork = true,
+                        forceRefresh = true
                     )
                 }
                 viewModel.applyDetectedWeatherLocation(detected, allowNetwork = false)
-                // Also apply live network forecast immediately if fetched
-                viewModel.refreshFromRepository("Weather updated to ${updatedWeather.locationName} (${updatedWeather.summary})")
+                viewModel.applyFetchedLiveWeather(
+                    liveWeather = updatedWeather,
+                    statusMessage = "Weather updated to ${updatedWeather.locationName} (${updatedWeather.summary})"
+                )
                 SunriseEventNotificationEngine.triggerAndroidCustomToast(
                     applicationContext,
                     "Live weather updated to ${detected.locationName}"
@@ -396,7 +481,23 @@ class MainActivity : ComponentActivity() {
                 LiveWeatherService.searchCityLocation(clean, allowNetwork = true)
             }
             if (found != null) {
-                viewModel.applyDetectedWeatherLocation(found, allowNetwork = true)
+                val liveWeather = withContext(Dispatchers.IO) {
+                    LiveWeatherService.fetchLiveWeather(
+                        date = viewModel.uiState.value.selectedDate,
+                        locationName = found.locationName,
+                        latitude = found.latitude,
+                        longitude = found.longitude,
+                        useCelsius = viewModel.uiState.value.appCustomization.useCelsius,
+                        openWeatherApiKey = viewModel.uiState.value.appCustomization.openWeatherApiKey,
+                        allowNetwork = true,
+                        forceRefresh = true
+                    )
+                }
+                viewModel.applyDetectedWeatherLocation(found, allowNetwork = false)
+                viewModel.applyFetchedLiveWeather(
+                    liveWeather = liveWeather,
+                    statusMessage = "Weather set to ${found.locationName} (${liveWeather.summary})"
+                )
                 SunriseEventNotificationEngine.triggerAndroidCustomToast(
                     applicationContext,
                     "Weather set to ${found.locationName}"
@@ -407,8 +508,9 @@ class MainActivity : ComponentActivity() {
                     locationName = clean,
                     latitude = viewModel.uiState.value.appCustomization.weatherLatitude,
                     longitude = viewModel.uiState.value.appCustomization.weatherLongitude,
-                    allowNetwork = true
+                    allowNetwork = false
                 )
+                refreshLiveWeatherAsync(viewModel, forceRefresh = true, showToast = false)
             }
         }
     }
@@ -772,6 +874,21 @@ class MainActivity : ComponentActivity() {
 
             viewModel.setPostgresSyncInProgress(true)
             val statusMessage = withContext(Dispatchers.IO) {
+                // Pull fresh live weather on refresh if hourly cache is due (or forced on manual refresh)
+                val appCfg = viewModel.uiState.value.appCustomization
+                val selDate = viewModel.uiState.value.selectedDate
+                if (manualTrigger || LiveWeatherService.isWeatherRefreshDue(selDate, appCfg.weatherLatitude, appCfg.weatherLongitude, appCfg.useCelsius)) {
+                    LiveWeatherService.fetchLiveWeather(
+                        date = selDate,
+                        locationName = appCfg.weatherLocationName,
+                        latitude = appCfg.weatherLatitude,
+                        longitude = appCfg.weatherLongitude,
+                        useCelsius = appCfg.useCelsius,
+                        openWeatherApiKey = appCfg.openWeatherApiKey,
+                        allowNetwork = true,
+                        forceRefresh = manualTrigger
+                    )
+                }
                 val deviceSynced = if (hasDeviceCalendarPerm) {
                     repository.discoverAndSyncDeviceCalendars(applicationContext)
                 } else 0

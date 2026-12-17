@@ -50,6 +50,59 @@ data class DetectedWeatherLocation(
 
 object LiveWeatherService {
 
+    /** Minimum interval between automatic live weather network pulls (1 hour). */
+    const val HOURLY_REFRESH_INTERVAL_MS: Long = 60L * 60L * 1000L
+
+    data class CachedLiveWeather(
+        val weather: DailyWeather,
+        val fetchedAtEpochMs: Long
+    )
+
+    private val liveWeatherCache = java.util.concurrent.ConcurrentHashMap<String, CachedLiveWeather>()
+
+    private fun weatherCacheKey(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        useCelsius: Boolean
+    ): String {
+        val latKey = (latitude * 100.0).roundToInt()
+        val lonKey = (longitude * 100.0).roundToInt()
+        return "$date|$latKey|$lonKey|$useCelsius"
+    }
+
+    fun cacheLiveWeather(
+        weather: DailyWeather,
+        useCelsius: Boolean,
+        fetchedAtEpochMs: Long = System.currentTimeMillis()
+    ) {
+        val key = weatherCacheKey(weather.date, weather.latitude, weather.longitude, useCelsius)
+        liveWeatherCache[key] = CachedLiveWeather(weather = weather, fetchedAtEpochMs = fetchedAtEpochMs)
+    }
+
+    fun getCachedLiveWeather(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        useCelsius: Boolean
+    ): CachedLiveWeather? = liveWeatherCache[weatherCacheKey(date, latitude, longitude, useCelsius)]
+
+    fun isWeatherRefreshDue(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        useCelsius: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = HOURLY_REFRESH_INTERVAL_MS
+    ): Boolean {
+        val cached = getCachedLiveWeather(date, latitude, longitude, useCelsius) ?: return true
+        return (nowMs - cached.fetchedAtEpochMs) >= maxAgeMs
+    }
+
+    fun clearLiveWeatherCache() {
+        liveWeatherCache.clear()
+    }
+
     /**
      * One-click automatic current location detection for Live Weather:
      * 1. Reads Android's `LocationManager` last-known network/GPS fix when `ACCESS_COARSE_LOCATION` is granted
@@ -279,15 +332,26 @@ object LiveWeatherService {
         longitude: Double = -122.4194,
         useCelsius: Boolean = false
     ): DailyWeather {
-        val currentTempF = extractDoubleField(json, "temperature_2m", 67.0).roundToInt()
-        val maxF = extractFirstArrayDouble(json, "temperature_2m_max", currentTempF.toDouble()).roundToInt()
-        val minF = extractFirstArrayDouble(json, "temperature_2m_min", (currentTempF - 9).toDouble()).roundToInt()
-        val humidity = extractDoubleField(json, "relative_humidity_2m", 62.0).roundToInt()
-        val windSpeed = extractDoubleField(json, "wind_speed_10m", 9.0).roundToInt()
-        val weatherCode = extractDoubleField(json, "weather_code", 0.0).roundToInt()
+        val rootObj = runCatching { JSONObject(json) }.getOrNull()
+        val currentObj = rootObj?.optJSONObject("current")
+        val dailyObj = rootObj?.optJSONObject("daily")
+        val currentSlice = json.substringAfter("\"current\":", json)
+
+        val currentTempF = (currentObj?.takeIf { it.has("temperature_2m") }?.optDouble("temperature_2m", Double.NaN)?.takeIf { !it.isNaN() }
+            ?: extractDoubleField(currentSlice, "temperature_2m", 67.0)).roundToInt()
+        val maxF = (dailyObj?.optJSONArray("temperature_2m_max")?.optDouble(0, Double.NaN)?.takeIf { !it.isNaN() }
+            ?: extractFirstArrayDouble(json, "temperature_2m_max", currentTempF.toDouble())).roundToInt()
+        val minF = (dailyObj?.optJSONArray("temperature_2m_min")?.optDouble(0, Double.NaN)?.takeIf { !it.isNaN() }
+            ?: extractFirstArrayDouble(json, "temperature_2m_min", (currentTempF - 9).toDouble())).roundToInt()
+        val humidity = (currentObj?.takeIf { it.has("relative_humidity_2m") }?.optDouble("relative_humidity_2m", Double.NaN)?.takeIf { !it.isNaN() }
+            ?: extractDoubleField(currentSlice, "relative_humidity_2m", 62.0)).roundToInt()
+        val windSpeed = (currentObj?.takeIf { it.has("wind_speed_10m") }?.optDouble("wind_speed_10m", Double.NaN)?.takeIf { !it.isNaN() }
+            ?: extractDoubleField(currentSlice, "wind_speed_10m", 9.0)).roundToInt()
+        val weatherCode = (currentObj?.takeIf { it.has("weather_code") }?.optInt("weather_code", -1)?.takeIf { it >= 0 }
+            ?: extractDoubleField(currentSlice, "weather_code", 0.0).roundToInt())
 
         val condition = mapWmoCodeToCondition(weatherCode)
-        val formattedTemp = CalendarDateUtils.formatTemperature(maxF, useCelsius)
+        val formattedTemp = CalendarDateUtils.formatTemperature(currentTempF, useCelsius)
         return DailyWeather(
             date = date,
             morningTempF = minF,
@@ -300,7 +364,7 @@ object LiveWeatherService {
             longitude = longitude,
             humidityPercent = humidity,
             windMph = windSpeed,
-            apiSourceLabel = "OpenWeather / Free Weather API Live ($locationName)",
+            apiSourceLabel = "OpenWeather / Open-Meteo Live ($locationName)",
             isLiveSynced = true
         )
     }
@@ -312,17 +376,29 @@ object LiveWeatherService {
         longitude: Double,
         useCelsius: Boolean = false,
         openWeatherApiKey: String = "",
-        allowNetwork: Boolean = false
+        allowNetwork: Boolean = false,
+        forceRefresh: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
     ): DailyWeather {
-        if (allowNetwork) {
+        val cached = getCachedLiveWeather(date, latitude, longitude, useCelsius)
+        val isFresh = cached != null && (nowMs - cached.fetchedAtEpochMs) < HOURLY_REFRESH_INTERVAL_MS
+        if (!forceRefresh && isFresh) {
+            return cached.weather.copy(locationName = locationName)
+        }
+
+        if (allowNetwork && (forceRefresh || !isFresh)) {
             if (openWeatherApiKey.isNotBlank()) {
                 val openWeatherResult = runCatching {
                     val endpoint =
                         "https://api.openweathermap.org/data/2.5/weather?lat=$latitude&lon=$longitude&units=imperial&appid=${openWeatherApiKey.trim()}"
                     val body = httpGet(endpoint)
                     parseOpenWeatherJson(body, date, locationName, useCelsius)
+                        .copy(latitude = latitude, longitude = longitude)
                 }.getOrNull()
-                if (openWeatherResult != null) return openWeatherResult
+                if (openWeatherResult != null) {
+                    cacheLiveWeather(openWeatherResult, useCelsius, nowMs)
+                    return openWeatherResult
+                }
             }
 
             val freeApiResult = runCatching {
@@ -331,7 +407,14 @@ object LiveWeatherService {
                 val body = httpGet(endpoint)
                 parseFreeWeatherJson(body, date, locationName, latitude, longitude, useCelsius)
             }.getOrNull()
-            if (freeApiResult != null) return freeApiResult
+            if (freeApiResult != null) {
+                cacheLiveWeather(freeApiResult, useCelsius, nowMs)
+                return freeApiResult
+            }
+        }
+
+        if (cached != null) {
+            return cached.weather.copy(locationName = locationName)
         }
 
         val sourceLabel = if (openWeatherApiKey.isNotBlank()) {
@@ -355,7 +438,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "SunriseCalendar/2.5.0 (Android Weather)")
+            setRequestProperty("User-Agent", "SunriseCalendar/2.8.1 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }

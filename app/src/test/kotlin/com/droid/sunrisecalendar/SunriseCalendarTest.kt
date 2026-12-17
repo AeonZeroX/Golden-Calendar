@@ -1906,4 +1906,62 @@ class SunriseCalendarTest {
         assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.INSTAGRAM && it.authModeLabel.contains("Threads SSO") })
         assertTrue(vm.uiState.value.socialAuthSessions.any { it.provider == SsoProvider.THREADS && it.accountHandle == "@pixel_creator" })
     }
+
+    @Test
+    fun liveWeatherService_cachesLivePullsForOneHour_andPreservesLiveWeatherAcrossRefresh() {
+        LiveWeatherService.clearLiveWeatherCache()
+        assertEquals(3_600_000L, LiveWeatherService.HOURLY_REFRESH_INTERVAL_MS)
+
+        val openMeteoJson = """
+            {
+              "current_units": {"temperature_2m": "°F", "weather_code": "wmo code"},
+              "current": {"temperature_2m": 74.2, "relative_humidity_2m": 48, "wind_speed_10m": 6.4, "weather_code": 0},
+              "daily": {"temperature_2m_max": [79.0], "temperature_2m_min": [61.0]}
+            }
+        """.trimIndent()
+        val parsed = LiveWeatherService.parseFreeWeatherJson(
+            json = openMeteoJson,
+            date = anchorDate,
+            locationName = "Austin, TX",
+            latitude = 30.2672,
+            longitude = -97.7431,
+            useCelsius = false
+        )
+        assertTrue(parsed.isLiveSynced)
+        assertTrue(parsed.summary.contains("74°F"))
+        assertEquals(61, parsed.morningTempF)
+        assertEquals(79, parsed.afternoonTempF)
+        assertEquals(48, parsed.humidityPercent)
+
+        val t0 = 1_700_000_000_000L
+        assertTrue(LiveWeatherService.isWeatherRefreshDue(anchorDate, 30.2672, -97.7431, false, nowMs = t0))
+        LiveWeatherService.cacheLiveWeather(parsed, useCelsius = false, fetchedAtEpochMs = t0)
+
+        // Fresh within 1 hour -> refresh NOT due, and offline/recompute lookup returns cached live data
+        assertFalse(LiveWeatherService.isWeatherRefreshDue(anchorDate, 30.2672, -97.7431, false, nowMs = t0 + 30L * 60L * 1000L))
+        val cachedHit = LiveWeatherService.fetchLiveWeather(
+            date = anchorDate,
+            locationName = "Austin, TX",
+            latitude = 30.2672,
+            longitude = -97.7431,
+            useCelsius = false,
+            allowNetwork = false,
+            nowMs = t0 + 30L * 60L * 1000L
+        )
+        assertTrue(cachedHit.isLiveSynced)
+        assertTrue(cachedHit.summary.contains("74°F"))
+
+        // After 1 hour -> refresh IS due again
+        assertTrue(LiveWeatherService.isWeatherRefreshDue(anchorDate, 30.2672, -97.7431, false, nowMs = t0 + 61L * 60L * 1000L))
+
+        // Applying live weather to ViewModel preserves it even after recomputeState()
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        vm.updateCustomWeatherLocation("Austin, TX", 30.2672, -97.7431, allowNetwork = false)
+        vm.applyFetchedLiveWeather(parsed)
+        vm.selectDate(anchorDate) // triggers recomputeState()
+        assertTrue(vm.uiState.value.selectedDateWeather.isLiveSynced)
+        assertTrue(vm.uiState.value.selectedDateWeather.summary.contains("74°F"))
+        LiveWeatherService.clearLiveWeatherCache()
+    }
 }

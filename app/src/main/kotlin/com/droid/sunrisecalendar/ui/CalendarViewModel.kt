@@ -508,7 +508,10 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
-    fun refreshLiveWeatherFromApi(allowNetwork: Boolean = false): DailyWeather {
+    fun refreshLiveWeatherFromApi(
+        allowNetwork: Boolean = false,
+        forceRefresh: Boolean = true
+    ): DailyWeather {
         val appConfig = _uiState.value.appCustomization
         val liveWeather = LiveWeatherService.fetchLiveWeather(
             date = _uiState.value.selectedDate,
@@ -517,7 +520,8 @@ class CalendarViewModel(
             longitude = appConfig.weatherLongitude,
             useCelsius = appConfig.useCelsius,
             openWeatherApiKey = appConfig.openWeatherApiKey,
-            allowNetwork = allowNetwork
+            allowNetwork = allowNetwork,
+            forceRefresh = forceRefresh
         )
         _uiState.value = _uiState.value.copy(
             selectedDateWeather = liveWeather,
@@ -525,6 +529,23 @@ class CalendarViewModel(
         )
         onWidgetChanged()
         return liveWeather
+    }
+
+    fun applyFetchedLiveWeather(
+        liveWeather: DailyWeather,
+        statusMessage: String? = null
+    ) {
+        val appConfig = _uiState.value.appCustomization
+        if (liveWeather.isLiveSynced) {
+            LiveWeatherService.cacheLiveWeather(liveWeather, appConfig.useCelsius)
+        }
+        _uiState.value = _uiState.value.copy(
+            selectedDateWeather = liveWeather,
+            isDetectingWeatherLocation = false,
+            lastSyncStatus = statusMessage
+                ?: "Live weather synced for ${liveWeather.locationName} (${liveWeather.apiSourceLabel})"
+        )
+        onWidgetChanged()
     }
 
     fun setTimeZoneSync(

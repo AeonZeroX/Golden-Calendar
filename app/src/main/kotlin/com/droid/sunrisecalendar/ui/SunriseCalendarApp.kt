@@ -181,6 +181,7 @@ fun SunriseCalendarApp(
     onExtractInstagramWebPayload: (String) -> Unit = {},
     onAutoDetectWeatherLocation: () -> Unit = {},
     onSearchWeatherCity: (String) -> Unit = {},
+    onRefreshLiveWeather: () -> Unit = {},
     onOpenNewWindow: () -> Unit = {},
     onPrintSchedulePdf: () -> Unit = {},
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
@@ -277,6 +278,7 @@ fun SunriseCalendarApp(
                     viewModel = viewModel,
                     onRefreshSystemWidget = onRefreshSystemWidget,
                     onAutoDetectWeatherLocation = onAutoDetectWeatherLocation,
+                    onRefreshLiveWeather = onRefreshLiveWeather,
                     onOpenNewWindow = onOpenNewWindow,
                     onPrintSchedulePdf = onPrintSchedulePdf
                 )
@@ -361,12 +363,12 @@ fun SunriseCalendarApp(
                     onAutoDetectCurrentLocation = onAutoDetectWeatherLocation,
                     onSearchCity = onSearchWeatherCity,
                     onSelectPreset = { preset ->
-                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
+                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = false)
+                        onRefreshLiveWeather()
                         onRefreshSystemWidget()
                     },
                     onRefreshLiveWeather = {
-                        viewModel.refreshLiveWeatherFromApi(allowNetwork = true)
-                        onRefreshSystemWidget()
+                        onRefreshLiveWeather()
                     },
                     onDismiss = { viewModel.setWeatherLocationDialogOpen(false) }
                 )
@@ -509,7 +511,8 @@ fun SunriseCalendarApp(
                     },
                     onLaunchInAppLogin = onLaunchInAppLogin,
                     onSelectWeatherLocationPreset = { preset ->
-                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = true)
+                        viewModel.selectWeatherLocationPreset(preset, allowNetwork = false)
+                        onRefreshLiveWeather()
                         onRefreshSystemWidget()
                     },
                     onAutoDetectWeatherLocation = onAutoDetectWeatherLocation,
@@ -517,12 +520,12 @@ fun SunriseCalendarApp(
                     onOpenNewWindow = onOpenNewWindow,
                     onPrintSchedulePdf = onPrintSchedulePdf,
                     onUpdateCustomWeatherLocation = { city, lat, lon, apiKey ->
-                        viewModel.updateCustomWeatherLocation(city, lat, lon, apiKey, allowNetwork = true)
+                        viewModel.updateCustomWeatherLocation(city, lat, lon, apiKey, allowNetwork = false)
+                        onRefreshLiveWeather()
                         onRefreshSystemWidget()
                     },
                     onRefreshLiveWeather = {
-                        viewModel.refreshLiveWeatherFromApi(allowNetwork = true)
-                        onRefreshSystemWidget()
+                        onRefreshLiveWeather()
                     },
                     onSetTimeZoneSync = { zoneId ->
                         viewModel.setTimeZoneSync(zoneId)
@@ -601,6 +604,7 @@ private fun SunriseAdaptiveWorkspace(
     viewModel: CalendarViewModel,
     onRefreshSystemWidget: () -> Unit,
     onAutoDetectWeatherLocation: () -> Unit = {},
+    onRefreshLiveWeather: () -> Unit = {},
     onOpenNewWindow: () -> Unit = {},
     onPrintSchedulePdf: () -> Unit = {}
 ) {
@@ -718,6 +722,7 @@ private fun SunriseAdaptiveWorkspace(
                 onSyncAllNow = {
                     viewModel.syncDeviceCalendarsFromContext(context)
                     viewModel.syncConnectedPlatforms()
+                    onRefreshLiveWeather()
                     onRefreshSystemWidget()
                     drawerScope.launch { drawerState.close() }
                 },

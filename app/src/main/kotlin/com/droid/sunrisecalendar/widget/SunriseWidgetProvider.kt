@@ -35,6 +35,31 @@ class SunriseWidgetProvider : AppWidgetProvider() {
         appWidgetIds.forEach { widgetId ->
             updateAppWidget(context, appWidgetManager, widgetId)
         }
+        // If hourly live weather cache is stale, pull fresh live weather off the main thread and re-update widgets
+        val appContext = context.applicationContext
+        val today = LocalDate.now()
+        val appConfig = SqliteCalendarDataSource(appContext, anchorDate = today).loadAppCustomization()
+        if (LiveWeatherService.isWeatherRefreshDue(today, appConfig.weatherLatitude, appConfig.weatherLongitude, appConfig.useCelsius)) {
+            Thread {
+                val fetched = runCatching {
+                    LiveWeatherService.fetchLiveWeather(
+                        date = today,
+                        locationName = appConfig.weatherLocationName,
+                        latitude = appConfig.weatherLatitude,
+                        longitude = appConfig.weatherLongitude,
+                        useCelsius = appConfig.useCelsius,
+                        openWeatherApiKey = appConfig.openWeatherApiKey,
+                        allowNetwork = true,
+                        forceRefresh = false
+                    )
+                }.getOrNull()
+                if (fetched?.isLiveSynced == true) {
+                    appWidgetIds.forEach { widgetId ->
+                        updateAppWidget(appContext, appWidgetManager, widgetId)
+                    }
+                }
+            }.start()
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
