@@ -595,10 +595,11 @@ fun EventEditorDialog(
     connectedThreadsHandle: String = "",
     connectedFacebookHandle: String = "",
     onOpenThreadsSso: () -> Unit = {},
-    onOpenFacebookEventsSync: () -> Unit = {}
+    onOpenFacebookEventsSync: () -> Unit = {},
+    prefill: com.droid.sunrisecalendar.data.CalendarInsertPrefill? = null
 ) {
-    val computedStart = editingEvent?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
-    val computedEnd = editingEvent?.endTime ?: run {
+    val computedStart = editingEvent?.startTime ?: prefill?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
+    val computedEnd = editingEvent?.endTime ?: prefill?.endTime?.takeIf { it.isAfter(computedStart) } ?: run {
         val candidate = computedStart.plusMinutes(defaultDurationMinutes.toLong())
         if (candidate.isBefore(computedStart)) LocalTime.of(23, 59) else candidate
     }
@@ -614,13 +615,13 @@ fun EventEditorDialog(
         IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
     }
     var entryType by remember { mutableStateOf(editingEvent?.entryType ?: initialEntryType) }
-    var title by remember { mutableStateOf(editingEvent?.title ?: "") }
-    var description by remember { mutableStateOf(editingEvent?.description ?: "") }
-    var dateIso by remember { mutableStateOf((editingEvent?.date ?: initialDate).toString()) }
+    var title by remember { mutableStateOf(editingEvent?.title ?: prefill?.title ?: "") }
+    var description by remember { mutableStateOf(editingEvent?.description ?: prefill?.description ?: "") }
+    var dateIso by remember { mutableStateOf((editingEvent?.date ?: prefill?.date ?: initialDate).toString()) }
     var startText by remember { mutableStateOf(computedStart.toString()) }
     var endText by remember { mutableStateOf(computedEnd.toString()) }
-    var isAllDay by remember { mutableStateOf(editingEvent?.isAllDay ?: false) }
-    var location by remember { mutableStateOf(editingEvent?.location ?: "") }
+    var isAllDay by remember { mutableStateOf(editingEvent?.isAllDay ?: prefill?.isAllDay ?: false) }
+    var location by remember { mutableStateOf(editingEvent?.location ?: prefill?.location ?: "") }
     var guestsText by remember { mutableStateOf(editingEvent?.attendees?.joinToString(", ") ?: "") }
     var meetingUrl by remember { mutableStateOf(editingEvent?.meetingUrl ?: "") }
     var socialHandle by remember {

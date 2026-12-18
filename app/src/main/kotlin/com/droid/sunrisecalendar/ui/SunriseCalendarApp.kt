@@ -661,6 +661,10 @@ fun SunriseCalendarApp(
                         viewModel.toggleSyncDayToDayCalendarWeather()
                         onRefreshSystemWidget()
                     },
+                    isDefaultCalendarApp = state.isDefaultCalendarApp,
+                    onToggleKeepCalendarLinksInApp = {
+                        viewModel.toggleKeepCalendarLinksInApp()
+                    },
                     onSetTimeZoneSync = { zoneId ->
                         viewModel.setTimeZoneSync(zoneId)
                         onRefreshSystemWidget()
@@ -2026,7 +2030,8 @@ private fun SunriseAdaptiveWorkspace(
             onOpenFacebookEventsSync = {
                 viewModel.closeEventEditor()
                 viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
-            }
+            },
+            prefill = state.editorInsertPrefill
         )
     }
 

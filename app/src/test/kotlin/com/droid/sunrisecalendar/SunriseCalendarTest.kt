@@ -2665,4 +2665,124 @@ class SunriseCalendarTest {
         vm.toggleSyncDayToDayCalendarWeather()
         assertTrue(vm.uiState.value.appCustomization.syncDayToDayCalendarWeather)
     }
+
+    @Test
+    fun defaultCalendarIntents_parseAndroidCalendarActions_andKeepCalendarLinksInApp() {
+        val svc = com.droid.sunrisecalendar.data.DefaultCalendarIntentService
+        val utc = java.time.ZoneId.of("UTC")
+        val millis = java.time.LocalDateTime.of(2026, 12, 24, 15, 30).atZone(utc).toInstant().toEpochMilli()
+        val endMillis = java.time.LocalDateTime.of(2026, 12, 24, 17, 0).atZone(utc).toInstant().toEpochMilli()
+
+        // 1. CATEGORY_APP_CALENDAR launch -> open app
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenApp,
+            svc.parse("android.intent.action.MAIN", null, null, setOf("android.intent.category.APP_CALENDAR"), today = anchorDate, zone = utc)
+        )
+
+        // 2. content://com.android.calendar/time/<millis> -> open that date
+        val timeReq = svc.parse("android.intent.action.VIEW", "content://com.android.calendar/time/$millis", null, today = anchorDate, zone = utc)
+        assertEquals(com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenDate(LocalDate.of(2026, 12, 24)), timeReq)
+
+        // 3. ACTION_INSERT with CalendarContract extras -> prefilled new event
+        val insertReq = svc.parse(
+            action = "android.intent.action.INSERT",
+            dataUri = "content://com.android.calendar/events",
+            mimeType = "vnd.android.cursor.dir/event",
+            extraTitle = "Holiday Dinner",
+            extraLocation = "Ferry Building",
+            extraBeginMillis = millis,
+            extraEndMillis = endMillis,
+            today = anchorDate,
+            zone = utc
+        ) as com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.InsertEvent
+        assertEquals("Holiday Dinner", insertReq.prefill.title)
+        assertEquals("Ferry Building", insertReq.prefill.location)
+        assertEquals(LocalDate.of(2026, 12, 24), insertReq.prefill.date)
+        assertEquals(LocalTime.of(15, 30), insertReq.prefill.startTime)
+        assertEquals(LocalTime.of(17, 0), insertReq.prefill.endTime)
+
+        // 4. View system event & webcal & .ics & Google/Outlook day links & in-app scheme
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.ViewSystemEvent(42L, anchorDate),
+            svc.parse("android.intent.action.VIEW", "content://com.android.calendar/events/42", null, today = anchorDate, zone = utc)
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.SubscribeFeed("https://example.com/team/basic.ics"),
+            svc.parse("android.intent.action.VIEW", "webcal://example.com/team/basic.ics", null, today = anchorDate, zone = utc)
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.ImportIcsFile("content://downloads/invite.ics"),
+            svc.parse("android.intent.action.VIEW", "content://downloads/invite.ics", "text/calendar", today = anchorDate, zone = utc)
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenDate(LocalDate.of(2026, 12, 31)),
+            svc.parse("android.intent.action.VIEW", "https://calendar.google.com/calendar/r/day/2026/12/31", null, today = anchorDate, zone = utc)
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenDate(LocalDate.of(2027, 1, 5)),
+            svc.parse("android.intent.action.VIEW", "https://outlook.live.com/calendar/0/view/day/2027-01-05", null, today = anchorDate, zone = utc)
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenDate(LocalDate.of(2026, 12, 20)),
+            svc.parse("android.intent.action.VIEW", svc.buildDayLink(LocalDate.of(2026, 12, 20)), null, today = anchorDate, zone = utc)
+        )
+        val eventLinkReq = svc.parse(
+            "android.intent.action.VIEW",
+            svc.buildEventLink("ev 1/a", LocalDate.of(2026, 12, 21)),
+            null,
+            today = anchorDate,
+            zone = utc
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenGoldenEvent("ev 1/a", LocalDate.of(2026, 12, 21)),
+            eventLinkReq
+        )
+        // Non-calendar links are ignored (social links still open their native apps)
+        assertNull(svc.parse("android.intent.action.VIEW", "https://www.facebook.com/events/123/", null, today = anchorDate, zone = utc))
+        assertTrue(svc.isCalendarLink("webcal://x.com/a.ics"))
+        assertFalse(svc.isCalendarLink("https://www.threads.net/@sunrise"))
+
+        // 5. Calendar links resolve to Golden Calendar; social links stay external
+        val gcalEvent = CalendarEvent(
+            id = "gc-in-app",
+            title = "Planning",
+            date = LocalDate.of(2026, 12, 22),
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(10, 0),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR
+        )
+        val inApp = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(gcalEvent, inApp = true)
+        assertEquals("goldencalendar://day/2026-12-22", inApp.url)
+        assertEquals("Golden Calendar", inApp.destinationName)
+        assertNull(inApp.preferredPackage)
+        val external = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(gcalEvent, inApp = false)
+        assertTrue(external.url.contains("calendar.google.com"))
+        val msftEvent = gcalEvent.copy(id = "ms-in-app", platform = IntegrationPlatform.MICROSOFT)
+        assertEquals(
+            "goldencalendar://day/2026-12-22",
+            com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(msftEvent, inApp = true).url
+        )
+        val fbEvent = gcalEvent.copy(id = "fb-1", platform = IntegrationPlatform.FACEBOOK, meetingUrl = "https://www.facebook.com/events/987654321/")
+        assertTrue(com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(fbEvent, inApp = true).url.contains("facebook.com"))
+
+        // 6. ViewModel: prefilled insert, date jump & keep-links toggle
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        vm.openCreateEventFromCalendarIntent(insertReq.prefill)
+        assertTrue(vm.uiState.value.isEventEditorOpen)
+        assertEquals("Holiday Dinner", vm.uiState.value.editorInsertPrefill?.title)
+        assertEquals(LocalDate.of(2026, 12, 24), vm.uiState.value.selectedDate)
+        vm.closeEventEditor()
+        assertNull(vm.uiState.value.editorInsertPrefill)
+        vm.openDateFromCalendarIntent(LocalDate.of(2027, 1, 5))
+        assertEquals(LocalDate.of(2027, 1, 5), vm.uiState.value.selectedDate)
+        assertTrue(vm.uiState.value.appCustomization.keepCalendarLinksInApp)
+        vm.toggleKeepCalendarLinksInApp()
+        assertFalse(vm.uiState.value.appCustomization.keepCalendarLinksInApp)
+        assertFalse(com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.keepCalendarLinksInApp)
+        vm.toggleKeepCalendarLinksInApp()
+        assertTrue(com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.keepCalendarLinksInApp)
+        vm.setDefaultCalendarAppStatus(true)
+        assertTrue(vm.uiState.value.isDefaultCalendarApp)
+    }
 }

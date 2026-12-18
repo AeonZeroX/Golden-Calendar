@@ -34,6 +34,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droid.sunrisecalendar.data.AndroidSystemCalendarSyncBridge
 import com.droid.sunrisecalendar.data.CalendarRepository
+import com.droid.sunrisecalendar.data.DefaultCalendarIntentService
+import com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest
 import com.droid.sunrisecalendar.data.FacebookEventsCalendarExtractor
 import com.droid.sunrisecalendar.data.InstagramWebSessionExtractor
 import com.droid.sunrisecalendar.data.LiveWeatherService
@@ -74,6 +76,7 @@ class MainActivity : ComponentActivity() {
     private var activeViewModel: CalendarViewModel? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingWidgetIntent: Intent? = null
+    private var pendingCalendarRequest: GoldenCalendarIntentRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,6 +124,13 @@ class MainActivity : ComponentActivity() {
                         pendingWidgetIntent = null
                         dispatchWidgetIntent(calendarViewModel, pending)
                     }
+                    pendingCalendarRequest?.let { pending ->
+                        pendingCalendarRequest = null
+                        dispatchCalendarRequest(repository, calendarViewModel, pending)
+                    }
+                    calendarViewModel.setDefaultCalendarAppStatus(
+                        DefaultCalendarIntentService.isDefaultCalendarApp(this@MainActivity)
+                    )
                 }
 
                 SunriseCalendarApp(
@@ -211,6 +221,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         activeViewModel?.let { vm ->
             refreshLiveWeatherAsync(vm, forceRefresh = false, showToast = false)
+            vm.setDefaultCalendarAppStatus(DefaultCalendarIntentService.isDefaultCalendarApp(this))
         }
     }
 
@@ -295,7 +306,20 @@ class MainActivity : ComponentActivity() {
             return
         }
         val dataUri = intent.data
-        if (dataUri != null && (intent.type == "text/calendar" || dataUri.toString().endsWith(".ics", ignoreCase = true))) {
+        val calendarRequest = DefaultCalendarIntentService.parse(intent)
+        if (calendarRequest != null && calendarRequest !is GoldenCalendarIntentRequest.ImportIcsFile) {
+            val vm = activeViewModel
+            val repo = activeRepository
+            if (vm != null && repo != null) {
+                dispatchCalendarRequest(repo, vm, calendarRequest)
+            } else {
+                pendingCalendarRequest = calendarRequest
+            }
+            return
+        }
+        if (dataUri != null && (calendarRequest is GoldenCalendarIntentRequest.ImportIcsFile ||
+                intent.type == "text/calendar" || dataUri.toString().endsWith(".ics", ignoreCase = true))
+        ) {
             lifecycleScope.launch {
                 val content = withContext(Dispatchers.IO) {
                     runCatching {
@@ -313,6 +337,43 @@ class MainActivity : ComponentActivity() {
             return
         }
         handleOAuthRedirectIntent(intent)
+    }
+
+    private fun dispatchCalendarRequest(
+        repository: CalendarRepository,
+        viewModel: CalendarViewModel,
+        request: GoldenCalendarIntentRequest
+    ) {
+        when (request) {
+            is GoldenCalendarIntentRequest.OpenApp -> Unit
+            is GoldenCalendarIntentRequest.OpenDate -> viewModel.openDateFromCalendarIntent(request.date)
+            is GoldenCalendarIntentRequest.InsertEvent -> viewModel.openCreateEventFromCalendarIntent(request.prefill)
+            is GoldenCalendarIntentRequest.OpenGoldenEvent -> viewModel.openEventFromWidget(request.eventId, request.fallbackDate)
+            is GoldenCalendarIntentRequest.ViewSystemEvent -> {
+                lifecycleScope.launch {
+                    val (date, title) = withContext(Dispatchers.IO) {
+                        DefaultCalendarIntentService.lookupSystemEventDate(applicationContext, request.systemEventId, request.fallbackDate)
+                    }
+                    val matched = repository.rawEvents.value.firstOrNull { ev ->
+                        ev.date == date && title.isNotBlank() && ev.title.equals(title, ignoreCase = true)
+                    }
+                    if (matched != null) {
+                        viewModel.openEventFromWidget(matched.id, date)
+                    } else {
+                        viewModel.openDateFromCalendarIntent(
+                            date,
+                            if (title.isNotBlank()) "Opened \"$title\" ($date) in Golden Calendar" else "Opened $date in Golden Calendar"
+                        )
+                    }
+                }
+            }
+            is GoldenCalendarIntentRequest.SubscribeFeed -> {
+                viewModel.openDateFromCalendarIntent(LocalDate.now(), "Subscribing to calendar feed in Golden Calendar…")
+                subscribeAndSyncLiveIcsFeed(repository, viewModel, request.httpsUrl)
+            }
+            is GoldenCalendarIntentRequest.ImportIcsFile -> Unit
+        }
+        viewModel.setDefaultCalendarAppStatus(DefaultCalendarIntentService.isDefaultCalendarApp(this))
     }
 
     private fun dispatchWidgetIntent(viewModel: CalendarViewModel, intent: Intent) {

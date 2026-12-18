@@ -574,6 +574,7 @@ data class AppCustomizationConfig(
     val weatherLatitude: Double = 37.7749,
     val weatherLongitude: Double = -122.4194,
     val syncDayToDayCalendarWeather: Boolean = true,
+    val keepCalendarLinksInApp: Boolean = true,
     val openWeatherApiKey: String = "",
     val defaultReminderMinutes: Int = 15,
     val defaultEventDurationMinutes: Int = 60,

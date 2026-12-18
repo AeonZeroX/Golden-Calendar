@@ -112,6 +112,8 @@ data class CalendarUiState(
     val editorEntryType: CreationEntryType = CreationEntryType.EVENT,
     val editorInitialPlatform: IntegrationPlatform? = null,
     val prefilledEditorStartTime: LocalTime? = null,
+    val editorInsertPrefill: com.droid.sunrisecalendar.data.CalendarInsertPrefill? = null,
+    val isDefaultCalendarApp: Boolean = false,
     val deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
     val customOAuthClientIds: Map<SsoProvider, String> = emptyMap(),
     val microsoftDeviceCodeChallenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge? = null,
@@ -170,6 +172,7 @@ class CalendarViewModel(
     val uiState: StateFlow<CalendarUiState> = _uiState.asStateFlow()
 
     init {
+        com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.keepCalendarLinksInApp = initialAppConfig.keepCalendarLinksInApp
         recomputeState()
     }
 
@@ -1550,7 +1553,71 @@ class CalendarViewModel(
             editingEvent = null,
             editorInitialPlatform = null,
             prefilledEditorStartTime = null,
+            editorInsertPrefill = null,
             isEventEditorOpen = false
+        )
+    }
+
+    private fun dismissIntroForIntent() {
+        if (!_uiState.value.hasCompletedOnboarding) {
+            repository.setOnboardingCompleted(true)
+        }
+    }
+
+    /** Opens the Create Event editor prefilled from another app's Android `ACTION_INSERT` / `ACTION_EDIT` calendar intent. */
+    fun openCreateEventFromCalendarIntent(prefill: com.droid.sunrisecalendar.data.CalendarInsertPrefill) {
+        dismissIntroForIntent()
+        _uiState.value = _uiState.value.copy(
+            isSplashVisible = false,
+            hasCompletedOnboarding = true,
+            isOnboardingVisible = false,
+            editingEvent = null,
+            selectedDate = prefill.date,
+            isEventEditorOpen = true,
+            inspectingEvent = null,
+            editorEntryType = CreationEntryType.EVENT,
+            editorInitialPlatform = null,
+            prefilledEditorStartTime = prefill.startTime,
+            editorInsertPrefill = prefill,
+            lastSyncStatus = if (prefill.title.isNotBlank()) {
+                "New event \"${prefill.title}\" from another app — review & save in Golden Calendar"
+            } else {
+                "New event from another app — review & save in Golden Calendar"
+            }
+        )
+        recomputeState()
+    }
+
+    /** Jumps every view (mini calendar, Day/Week/Month/Agenda) to [date] for Android calendar intents & in-app calendar links. */
+    fun openDateFromCalendarIntent(date: LocalDate, statusMessage: String = "Opened $date in Golden Calendar") {
+        dismissIntroForIntent()
+        _uiState.value = _uiState.value.copy(
+            isSplashVisible = false,
+            hasCompletedOnboarding = true,
+            isOnboardingVisible = false,
+            lastSyncStatus = statusMessage
+        )
+        selectDate(date)
+    }
+
+    fun setDefaultCalendarAppStatus(isDefault: Boolean) {
+        if (_uiState.value.isDefaultCalendarApp != isDefault) {
+            _uiState.value = _uiState.value.copy(isDefaultCalendarApp = isDefault)
+        }
+    }
+
+    fun toggleKeepCalendarLinksInApp() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(keepCalendarLinksInApp = !current.keepCalendarLinksInApp)
+        repository.saveAppCustomization(updated)
+        com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.keepCalendarLinksInApp = updated.keepCalendarLinksInApp
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (updated.keepCalendarLinksInApp) {
+                "Calendar links now open only inside Golden Calendar"
+            } else {
+                "Calendar links may open Google Calendar / Outlook apps"
+            }
         )
     }
 

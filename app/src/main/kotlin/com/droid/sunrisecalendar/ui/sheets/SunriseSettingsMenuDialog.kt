@@ -237,6 +237,8 @@ fun SunriseSettingsMenuDialog(
     onUpdateCustomWeatherLocation: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
     onRefreshLiveWeather: () -> Unit = {},
     onToggleSyncDayToDayCalendarWeather: () -> Unit = {},
+    isDefaultCalendarApp: Boolean = false,
+    onToggleKeepCalendarLinksInApp: () -> Unit = {},
     onSetTimeZoneSync: (String) -> Unit = {},
     onToggleAutoSyncTimeZone: () -> Unit = {},
     onImportBuiltInSampleIcs: () -> Unit = {},
@@ -893,6 +895,107 @@ fun SunriseSettingsMenuDialog(
                                     icon = Icons.Default.DarkMode,
                                     accentColor = accentPrimary
                                 )
+
+                                // Default Android Calendar App + In-App Calendar Links
+                                Surface(
+                                    color = if (isDefaultCalendarApp) accentPrimary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, accentPrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                        .testTag("settings_default_calendar_app_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = if (isDefaultCalendarApp) accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Default Calendar App",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = if (isDefaultCalendarApp) {
+                                                        "Golden Calendar is your default Android calendar ✓ — calendar links, invites & \"add to calendar\" actions open here."
+                                                    } else {
+                                                        "Make Golden Calendar your default Android calendar so calendar links, .ics invites, webcal feeds & \"Add to calendar\" from other apps open here."
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
+                                        }
+                                        if (!isDefaultCalendarApp) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    onClick = {
+                                                        com.droid.sunrisecalendar.data.DefaultCalendarIntentService.openDefaultAppSettings(context)
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("settings_set_default_calendar_button")
+                                                ) {
+                                                    Text("Set as Default", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        com.droid.sunrisecalendar.data.DefaultCalendarIntentService.launchSystemCalendarPicker(context)
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("settings_choose_calendar_app_button")
+                                                ) {
+                                                    Text("Choose App…", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            Text(
+                                                text = "Tip: In \"Open by default\" turn on supported links, or tap \"Choose App…\", pick Golden Calendar and select \"Always\".",
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Open Calendar Links Only in Golden Calendar",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Google Calendar / Outlook day links, webcal feeds & .ics files stay in this app. Social & meeting links still open their own apps.",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Switch(
+                                                checked = appCustomization.keepCalendarLinksInApp,
+                                                onCheckedChange = { onToggleKeepCalendarLinksInApp() },
+                                                modifier = Modifier.testTag("settings_keep_calendar_links_in_app_switch")
+                                            )
+                                        }
+                                    }
+                                }
 
                                 // Dark Mode Switch + Theme Mode Chips
                                 Surface(

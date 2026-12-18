@@ -30,6 +30,37 @@ data class ExternalLinkLaunchResult(
  */
 object ExternalEventLinkLauncher {
 
+    /**
+     * When true (default), calendar links (Google Calendar / Outlook web calendar day links, webcal feeds,
+     * `.ics` files) open inside Golden Calendar only instead of handing off to another calendar app.
+     * Social & meeting links (Facebook, Threads, Instagram, Meet, Teams, Zoom) still open their native apps.
+     */
+    @Volatile
+    var keepCalendarLinksInApp: Boolean = true
+
+    /** Rewrites a calendar destination into an in-app Golden Calendar link when [keepCalendarLinksInApp] is on. */
+    private fun toInAppIfCalendar(link: ResolvedEventLink, fallbackDate: java.time.LocalDate?, inApp: Boolean): ResolvedEventLink {
+        if (!inApp || !DefaultCalendarIntentService.isCalendarLink(link.url)) return link
+        val parsed = DefaultCalendarIntentService.parse(
+            action = Intent.ACTION_VIEW,
+            dataUri = link.url,
+            mimeType = null,
+            today = fallbackDate ?: java.time.LocalDate.now()
+        )
+        val inAppUrl = when (parsed) {
+            is GoldenCalendarIntentRequest.OpenDate -> DefaultCalendarIntentService.buildDayLink(parsed.date)
+            is GoldenCalendarIntentRequest.SubscribeFeed,
+            is GoldenCalendarIntentRequest.ImportIcsFile -> link.url
+            else -> DefaultCalendarIntentService.buildDayLink(fallbackDate ?: java.time.LocalDate.now())
+        }
+        return ResolvedEventLink(
+            url = inAppUrl,
+            actionLabel = "Open in Golden Calendar",
+            destinationName = "Golden Calendar",
+            preferredPackage = null
+        )
+    }
+
     private val embeddedUrlRegex = Regex("""https?://[^\s<>")]+""", RegexOption.IGNORE_CASE)
     private val bareDomainRegex = Regex(
         """\b((?:www\.)?(?:facebook\.com|fb\.com|fb\.me|threads\.net|threads\.com|instagram\.com|instagr\.am|meet\.google\.com|calendar\.google\.com|drive\.google\.com|outlook\.live\.com|outlook\.office\.com|teams\.microsoft\.com|zoom\.us)/[^\s<>")]+)""",
@@ -125,7 +156,10 @@ object ExternalEventLinkLauncher {
      * [CalendarEvent] — supporting Facebook Events, Threads, Instagram, Google Calendar,
      * Microsoft 365 / Outlook, Google Meet, Microsoft Teams, Zoom, and Tasks.
      */
-    fun resolveEventLink(event: CalendarEvent): ResolvedEventLink {
+    fun resolveEventLink(event: CalendarEvent, inApp: Boolean = keepCalendarLinksInApp): ResolvedEventLink =
+        toInAppIfCalendar(resolveRawEventLink(event), event.date, inApp)
+
+    private fun resolveRawEventLink(event: CalendarEvent): ResolvedEventLink {
         val explicitUrl = normalizeUrl(event.meetingUrl)
             ?: normalizeUrl(event.socialHandle)
             ?: extractEmbeddedUrl(event.description)
@@ -250,7 +284,11 @@ object ExternalEventLinkLauncher {
     }
 
     /** Resolves the canonical URL + native package for opening a connected provider directly. */
-    fun resolveProviderDestination(provider: SsoProvider, accountHandle: String = ""): ResolvedEventLink {
+    fun resolveProviderDestination(
+        provider: SsoProvider,
+        accountHandle: String = "",
+        inApp: Boolean = keepCalendarLinksInApp
+    ): ResolvedEventLink {
         val handleUser = extractCleanSocialUsername(accountHandle)
         val url = when (provider) {
             SsoProvider.FACEBOOK -> "https://www.facebook.com/events/"
@@ -259,11 +297,15 @@ object ExternalEventLinkLauncher {
             SsoProvider.GOOGLE -> "https://calendar.google.com/"
             SsoProvider.MICROSOFT -> "https://outlook.live.com/calendar/"
         }
-        return ResolvedEventLink(
-            url = url,
-            actionLabel = "Open ${provider.providerName}",
-            destinationName = provider.providerName,
-            preferredPackage = SocialSsoPlumbingService.nativePackageNameFor(provider)
+        return toInAppIfCalendar(
+            ResolvedEventLink(
+                url = url,
+                actionLabel = "Open ${provider.providerName}",
+                destinationName = provider.providerName,
+                preferredPackage = SocialSsoPlumbingService.nativePackageNameFor(provider)
+            ),
+            null,
+            inApp
         )
     }
 
@@ -305,6 +347,18 @@ object ExternalEventLinkLauncher {
      * browser / Chrome Custom Tabs so tapping a calendar link ALWAYS works.
      */
     fun launch(context: Context, link: ResolvedEventLink): ExternalLinkLaunchResult {
+        // Calendar links stay inside Golden Calendar (explicit package — never another calendar app)
+        if (keepCalendarLinksInApp && DefaultCalendarIntentService.isCalendarLink(link.url)) {
+            val inAppIntent = DefaultCalendarIntentService.buildInAppIntent(context, link.url)
+            if (runCatching { context.startActivity(inAppIntent) }.isSuccess) {
+                return ExternalLinkLaunchResult(
+                    launched = true,
+                    destinationName = "Golden Calendar",
+                    resolvedUrl = link.url,
+                    usedNativeApp = true
+                )
+            }
+        }
         val pkg = link.preferredPackage
         if (!pkg.isNullOrBlank()) {
             val isInstalled = runCatching {
