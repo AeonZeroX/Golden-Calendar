@@ -744,6 +744,22 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
+    fun toggleSyncDayToDayCalendarWeather() {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(syncDayToDayCalendarWeather = !current.syncDayToDayCalendarWeather)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (updated.syncDayToDayCalendarWeather) {
+                "Linked day-to-day calendar weather to ${updated.weatherLocationName} (7-day window)"
+            } else {
+                "Hidden day-to-day weather badges on calendar dates"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
     fun updateCustomWeatherLocation(
         locationName: String,
         latitude: Double,
@@ -752,8 +768,11 @@ class CalendarViewModel(
         allowNetwork: Boolean = false
     ) {
         val cleanName = locationName.trim().ifBlank { "Custom Location" }
+        val extractedZip = Regex("""\b\d{5}\b""").find(cleanName)?.value
+            ?: _uiState.value.appCustomization.weatherZipCode
         val updated = _uiState.value.appCustomization.copy(
             weatherLocationName = cleanName,
+            weatherZipCode = extractedZip,
             weatherLatitude = latitude,
             weatherLongitude = longitude,
             openWeatherApiKey = openWeatherApiKey.trim()
@@ -766,12 +785,13 @@ class CalendarViewModel(
             longitude = updated.weatherLongitude,
             useCelsius = updated.useCelsius,
             openWeatherApiKey = updated.openWeatherApiKey,
-            allowNetwork = allowNetwork
+            allowNetwork = allowNetwork,
+            referenceToday = _uiState.value.today
         )
         _uiState.value = _uiState.value.copy(
             appCustomization = updated,
             selectedDateWeather = liveWeather,
-            lastSyncStatus = "Updated weather location to $cleanName (${liveWeather.apiSourceLabel})"
+            lastSyncStatus = "Linked day-to-day weather to $cleanName (${liveWeather.apiSourceLabel})"
         )
         recomputeState()
         onWidgetChanged()

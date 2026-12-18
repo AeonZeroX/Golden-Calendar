@@ -657,6 +657,10 @@ fun SunriseCalendarApp(
                     onRefreshLiveWeather = {
                         onRefreshLiveWeather()
                     },
+                    onToggleSyncDayToDayCalendarWeather = {
+                        viewModel.toggleSyncDayToDayCalendarWeather()
+                        onRefreshSystemWidget()
+                    },
                     onSetTimeZoneSync = { zoneId ->
                         viewModel.setTimeZoneSync(zoneId)
                         onRefreshSystemWidget()
@@ -2060,7 +2064,8 @@ private fun ActiveCalendarViewContent(
             onEventClick = { viewModel.inspectEvent(it) },
             onToggleTask = { viewModel.toggleTaskCompleted(it) },
             onCreateEventAtDate = { viewModel.openCreateEvent(it) },
-            dateNavigationNonce = state.dateNavigationNonce
+            dateNavigationNonce = state.dateNavigationNonce,
+            appCustomization = state.appCustomization
         )
 
         CalendarViewMode.DAY -> SunriseDayView(
@@ -2084,7 +2089,8 @@ private fun ActiveCalendarViewContent(
             onSelectDate = { viewModel.selectDate(it) },
             onEventClick = { viewModel.inspectEvent(it) },
             onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) },
-            dateNavigationNonce = state.dateNavigationNonce
+            dateNavigationNonce = state.dateNavigationNonce,
+            appCustomization = state.appCustomization
         )
 
         CalendarViewMode.MONTH -> SunriseMonthView(
@@ -2095,7 +2101,8 @@ private fun ActiveCalendarViewContent(
             onSelectDate = { viewModel.selectDate(it) },
             onEventClick = { viewModel.inspectEvent(it) },
             onToggleTask = { viewModel.toggleTaskCompleted(it) },
-            dateNavigationNonce = state.dateNavigationNonce
+            dateNavigationNonce = state.dateNavigationNonce,
+            appCustomization = state.appCustomization
         )
 
         CalendarViewMode.WIDGET_PREVIEW -> SunriseWidgetPreviewView(

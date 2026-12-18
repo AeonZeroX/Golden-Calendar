@@ -101,6 +101,91 @@ struct LiveWeatherService {
         }
     }
 
+    struct ResolvedWeatherLocation: Equatable, Sendable {
+        let locationName: String
+        let zipCode: String
+        let latitude: Double
+        let longitude: Double
+    }
+
+    private struct ZippopotamResponse: Decodable {
+        struct Place: Decodable {
+            let placeName: String?
+            let stateAbbreviation: String?
+            let state: String?
+            let latitude: String?
+            let longitude: String?
+
+            enum CodingKeys: String, CodingKey {
+                case placeName = "place name"
+                case stateAbbreviation = "state abbreviation"
+                case state
+                case latitude
+                case longitude
+            }
+        }
+        let places: [Place]?
+    }
+
+    private struct GeocodingResponse: Decodable {
+        struct Result: Decodable {
+            let name: String?
+            let admin1: String?
+            let country_code: String?
+            let latitude: Double?
+            let longitude: Double?
+        }
+        let results: [Result]?
+    }
+
+    static func parseZippopotam(data: Data, zipCode: String) -> ResolvedWeatherLocation? {
+        guard let decoded = try? JSONDecoder().decode(ZippopotamResponse.self, from: data),
+              let first = decoded.places?.first,
+              let latStr = first.latitude, let lat = Double(latStr),
+              let lonStr = first.longitude, let lon = Double(lonStr) else {
+            return nil
+        }
+        let parts = [first.placeName, first.stateAbbreviation ?? first.state].compactMap { $0?.isEmpty == false ? $0 : nil }
+        let base = parts.isEmpty ? "ZIP \(zipCode)" : parts.joined(separator: ", ")
+        return ResolvedWeatherLocation(
+            locationName: "\(base) (\(zipCode))",
+            zipCode: zipCode,
+            latitude: lat,
+            longitude: lon
+        )
+    }
+
+    static func resolveLocation(query: String) async -> ResolvedWeatherLocation? {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+
+        let isUsZip = clean.count == 5 && clean.allSatisfy { $0.isNumber }
+        if isUsZip, let zipUrl = URL(string: "https://api.zippopotam.us/us/\(clean)") {
+            if let (data, _) = try? await URLSession.shared.data(from: zipUrl),
+               let parsed = parseZippopotam(data: data, zipCode: clean) {
+                return parsed
+            }
+        }
+
+        let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? clean
+        guard let geoUrl = URL(string: "https://geocoding-api.open-meteo.com/v1/search?name=\(encoded)&count=1&language=en&format=json"),
+              let (data, _) = try? await URLSession.shared.data(from: geoUrl),
+              let decoded = try? JSONDecoder().decode(GeocodingResponse.self, from: data),
+              let top = decoded.results?.first,
+              let lat = top.latitude,
+              let lon = top.longitude else {
+            return nil
+        }
+        let parts = [top.name, top.admin1 ?? top.country_code].compactMap { $0?.isEmpty == false ? $0 : nil }
+        let label = parts.isEmpty ? clean : parts.joined(separator: ", ")
+        return ResolvedWeatherLocation(
+            locationName: label,
+            zipCode: isUsZip ? clean : "",
+            latitude: lat,
+            longitude: lon
+        )
+    }
+
     static func describe(code: Int) -> (label: String, symbol: String) {
         switch code {
         case 0: return ("Clear Sky", "sun.max.fill")

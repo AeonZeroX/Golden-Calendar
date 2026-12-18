@@ -91,6 +91,11 @@ final class GoldenCalendarTests: XCTestCase {
 
         let profile = UserProfileData(displayName: "Aeon Zero", username: "aeonzerox", email: "aeon@gmail.com")
         XCTAssertEqual(profile.initials, "AZ")
+
+        let zipJson = #"{"post code":"78701","places":[{"place name":"Austin","state abbreviation":"TX","latitude":"30.2672","longitude":"-97.7431"}]}"#
+        let zipLoc = LiveWeatherService.parseZippopotam(data: Data(zipJson.utf8), zipCode: "78701")
+        XCTAssertEqual(zipLoc?.locationName, "Austin, TX (78701)")
+        XCTAssertEqual(zipLoc?.zipCode, "78701")
     }
 
     @MainActor

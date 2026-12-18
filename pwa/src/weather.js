@@ -190,9 +190,39 @@ export async function fetchLiveWeather({
   }
 }
 
+export function parseZippopotamResponse(data, zipCode) {
+  const first = data?.places?.[0];
+  if (!first) return null;
+  const lat = Number(first.latitude);
+  const lon = Number(first.longitude);
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return null;
+  const place = first['place name'] || '';
+  const state = first['state abbreviation'] || first.state || '';
+  const base = [place, state].filter(Boolean).join(', ') || `ZIP ${zipCode}`;
+  return {
+    locationName: `${base} (${zipCode})`,
+    zipCode,
+    latitude: lat,
+    longitude: lon
+  };
+}
+
 export async function searchCityCoordinates(query, fetchImpl = globalThis.fetch) {
   const clean = String(query || '').trim();
   if (!clean) return null;
+
+  if (/^\d{5}$/.test(clean)) {
+    try {
+      const res = await fetchImpl(`https://api.zippopotam.us/us/${clean}`);
+      if (res.ok) {
+        const parsed = parseZippopotamResponse(await res.json(), clean);
+        if (parsed) return parsed;
+      }
+    } catch {
+      // fall through to Open-Meteo geocoding
+    }
+  }
+
   try {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=1&language=en&format=json`;
     const res = await fetchImpl(url);
@@ -201,7 +231,7 @@ export async function searchCityCoordinates(query, fetchImpl = globalThis.fetch)
     const top = data?.results?.[0];
     if (!top) return null;
     const label = [top.name, top.admin1 || top.country_code].filter(Boolean).join(', ');
-    return { locationName: label, latitude: top.latitude, longitude: top.longitude };
+    return { locationName: label, zipCode: /^\d{5}$/.test(clean) ? clean : '', latitude: top.latitude, longitude: top.longitude };
   } catch {
     return null;
   }

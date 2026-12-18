@@ -100,7 +100,8 @@ fun SunriseAgendaView(
     onEventClick: (CalendarEvent) -> Unit,
     onToggleTask: (String) -> Unit,
     onCreateEventAtDate: (LocalDate) -> Unit,
-    dateNavigationNonce: Long = 0L
+    dateNavigationNonce: Long = 0L,
+    appCustomization: AppCustomizationConfig = AppCustomizationConfig()
 ) {
     val agendaDates = remember(selectedDate) {
         (-2..14).map { offset -> selectedDate.plusDays(offset.toLong()) }
@@ -121,14 +122,18 @@ fun SunriseAgendaView(
     ) {
         items(agendaDates, key = { it.toString() }) { date ->
             val dayEvents = eventsByDate[date].orEmpty()
-            val weather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
-                date = date,
-                locationName = "Current Location",
-                latitude = 37.7749,
-                longitude = -122.4194,
-                allowNetwork = false,
-                referenceToday = today
-            )
+            val weather = if (appCustomization.syncDayToDayCalendarWeather) {
+                com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+                    date = date,
+                    locationName = appCustomization.weatherLocationName,
+                    latitude = appCustomization.weatherLatitude,
+                    longitude = appCustomization.weatherLongitude,
+                    useCelsius = appCustomization.useCelsius,
+                    openWeatherApiKey = appCustomization.openWeatherApiKey,
+                    allowNetwork = false,
+                    referenceToday = today
+                )
+            } else null
             val isToday = date == today
             val isSelected = date == selectedDate
 
@@ -171,20 +176,25 @@ fun SunriseAgendaView(
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (weather.isForecastAvailable) {
-                                "${weather.condition.symbol} ${weather.morningTempF}° / ${weather.afternoonTempF}°F"
-                            } else {
-                                "📅 Forecast within 7 days"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SunriseTextSecondary
-                        )
+                    if (weather != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val lowStr = CalendarDateUtils.formatTemperature(weather.morningTempF, appCustomization.useCelsius)
+                            val highStr = CalendarDateUtils.formatTemperature(weather.afternoonTempF, appCustomization.useCelsius)
+                            Text(
+                                text = if (weather.isForecastAvailable) {
+                                    "${weather.condition.symbol} $lowStr / $highStr"
+                                } else {
+                                    "📅 Forecast within 7 days"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = SunriseTextSecondary,
+                                modifier = Modifier.testTag("agenda_weather_$date")
+                            )
+                        }
                     }
                 }
 
@@ -784,7 +794,8 @@ fun SunriseWeekView(
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onSelectDate(d) },
-    dateNavigationNonce: Long = 0L
+    dateNavigationNonce: Long = 0L,
+    appCustomization: AppCustomizationConfig = AppCustomizationConfig()
 ) {
     val scrollState = rememberScrollState()
     val dayOfWeekFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
@@ -856,6 +867,29 @@ fun SunriseWeekView(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isToday) Color.White else SunriseTextPrimary
+                                )
+                            }
+                            if (appCustomization.syncDayToDayCalendarWeather) {
+                                val dayW = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+                                    date = date,
+                                    locationName = appCustomization.weatherLocationName,
+                                    latitude = appCustomization.weatherLatitude,
+                                    longitude = appCustomization.weatherLongitude,
+                                    useCelsius = appCustomization.useCelsius,
+                                    openWeatherApiKey = appCustomization.openWeatherApiKey,
+                                    allowNetwork = false,
+                                    referenceToday = today
+                                )
+                                Text(
+                                    text = if (dayW.isForecastAvailable) {
+                                        "${dayW.condition.symbol}${CalendarDateUtils.formatTemperature(dayW.afternoonTempF, appCustomization.useCelsius)}"
+                                    } else {
+                                        "·"
+                                    },
+                                    fontSize = 9.sp,
+                                    color = SunriseTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("week_weather_$date")
                                 )
                             }
                         }
@@ -999,7 +1033,8 @@ fun SunriseMonthView(
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onToggleTask: (String) -> Unit,
-    dateNavigationNonce: Long = 0L
+    dateNavigationNonce: Long = 0L,
+    appCustomization: AppCustomizationConfig = AppCustomizationConfig()
 ) {
     val activeMonth = YearMonth.from(selectedDate)
     val selectedDayEvents = eventsByDate[selectedDate].orEmpty()
@@ -1141,19 +1176,24 @@ fun SunriseMonthView(
                 color = SunriseCoral,
                 modifier = Modifier.testTag("month_selected_day_header")
             )
-            val monthDayWeather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
-                date = selectedDate,
-                locationName = "Current Location",
-                latitude = 37.7749,
-                longitude = -122.4194,
-                allowNetwork = false,
-                referenceToday = today
-            )
-            Text(
-                text = if (monthDayWeather.isForecastAvailable) monthDayWeather.summary else "📅 Forecast updates within 7 days",
-                fontSize = 12.sp,
-                color = SunriseTextSecondary
-            )
+            if (appCustomization.syncDayToDayCalendarWeather) {
+                val monthDayWeather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+                    date = selectedDate,
+                    locationName = appCustomization.weatherLocationName,
+                    latitude = appCustomization.weatherLatitude,
+                    longitude = appCustomization.weatherLongitude,
+                    useCelsius = appCustomization.useCelsius,
+                    openWeatherApiKey = appCustomization.openWeatherApiKey,
+                    allowNetwork = false,
+                    referenceToday = today
+                )
+                Text(
+                    text = if (monthDayWeather.isForecastAvailable) monthDayWeather.summary else "📅 Forecast updates within 7 days",
+                    fontSize = 12.sp,
+                    color = SunriseTextSecondary,
+                    modifier = Modifier.testTag("month_selected_day_weather")
+                )
+            }
         }
 
         LazyColumn(

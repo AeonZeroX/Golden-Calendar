@@ -555,26 +555,40 @@ class MainActivity : ComponentActivity() {
                 LiveWeatherService.searchCityLocation(clean, allowNetwork = true)
             }
             if (found != null) {
+                val state = viewModel.uiState.value
+                val queryDate = if (LiveWeatherService.isWithinSevenDayForecastWindow(state.selectedDate, state.today)) {
+                    state.selectedDate
+                } else {
+                    state.today
+                }
                 val liveWeather = withContext(Dispatchers.IO) {
-                    LiveWeatherService.fetchLiveWeather(
-                        date = viewModel.uiState.value.selectedDate,
+                    val fetched = LiveWeatherService.fetchLiveWeather(
+                        date = queryDate,
                         locationName = found.locationName,
                         latitude = found.latitude,
                         longitude = found.longitude,
-                        useCelsius = viewModel.uiState.value.appCustomization.useCelsius,
-                        openWeatherApiKey = viewModel.uiState.value.appCustomization.openWeatherApiKey,
+                        useCelsius = state.appCustomization.useCelsius,
+                        openWeatherApiKey = state.appCustomization.openWeatherApiKey,
                         allowNetwork = true,
-                        forceRefresh = true
+                        forceRefresh = true,
+                        referenceToday = state.today
+                    )
+                    if (queryDate == state.selectedDate) fetched else LiveWeatherService.buildBeyondForecastHorizonWeather(
+                        date = state.selectedDate,
+                        referenceToday = state.today,
+                        locationName = found.locationName,
+                        latitude = found.latitude,
+                        longitude = found.longitude
                     )
                 }
                 viewModel.applyDetectedWeatherLocation(found, allowNetwork = false)
                 viewModel.applyFetchedLiveWeather(
                     liveWeather = liveWeather,
-                    statusMessage = "Weather set to ${found.locationName} (${liveWeather.summary})"
+                    statusMessage = "Linked day-to-day calendar weather to ${found.locationName} (${liveWeather.summary})"
                 )
                 SunriseEventNotificationEngine.triggerAndroidCustomToast(
                     applicationContext,
-                    "Weather set to ${found.locationName}"
+                    "7-day calendar weather linked to ${found.locationName}"
                 )
             } else {
                 viewModel.setDetectingWeatherLocation(false)

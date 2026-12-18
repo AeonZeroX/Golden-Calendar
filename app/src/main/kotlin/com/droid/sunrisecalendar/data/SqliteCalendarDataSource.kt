@@ -575,8 +575,10 @@ class SqliteCalendarDataSource(
         val timeZoneId = prefs.getString(KEY_APP_TIMEZONE_ID, "America/Los_Angeles") ?: "America/Los_Angeles"
         val autoSyncTz = prefs.getBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, true)
         val weatherLocation = prefs.getString(KEY_APP_WEATHER_LOCATION, "San Francisco, CA") ?: "San Francisco, CA"
+        val weatherZipCode = prefs.getString(KEY_APP_WEATHER_ZIP_CODE, "") ?: ""
         val weatherLat = prefs.getString(KEY_APP_WEATHER_LAT, "37.7749")?.toDoubleOrNull() ?: 37.7749
         val weatherLon = prefs.getString(KEY_APP_WEATHER_LON, "-122.4194")?.toDoubleOrNull() ?: -122.4194
+        val syncDayToDayWeather = prefs.getBoolean(KEY_APP_SYNC_DAY_TO_DAY_WEATHER, true)
         val openWeatherKey = prefs.getString(KEY_APP_OPENWEATHER_KEY, "") ?: ""
         val defaultReminder = prefs.getInt(KEY_APP_DEFAULT_REMINDER_MINS, 15)
         val defaultDuration = prefs.getInt(KEY_APP_DEFAULT_DURATION_MINS, 60)
@@ -612,8 +614,10 @@ class SqliteCalendarDataSource(
             timeZoneId = timeZoneId,
             autoSyncTimeZone = autoSyncTz,
             weatherLocationName = weatherLocation,
+            weatherZipCode = weatherZipCode,
             weatherLatitude = weatherLat,
             weatherLongitude = weatherLon,
+            syncDayToDayCalendarWeather = syncDayToDayWeather,
             openWeatherApiKey = openWeatherKey,
             defaultReminderMinutes = defaultReminder,
             defaultEventDurationMinutes = defaultDuration,
@@ -654,8 +658,10 @@ class SqliteCalendarDataSource(
             .putString(KEY_APP_TIMEZONE_ID, config.timeZoneId)
             .putBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, config.autoSyncTimeZone)
             .putString(KEY_APP_WEATHER_LOCATION, config.weatherLocationName)
+            .putString(KEY_APP_WEATHER_ZIP_CODE, config.weatherZipCode)
             .putString(KEY_APP_WEATHER_LAT, config.weatherLatitude.toString())
             .putString(KEY_APP_WEATHER_LON, config.weatherLongitude.toString())
+            .putBoolean(KEY_APP_SYNC_DAY_TO_DAY_WEATHER, config.syncDayToDayCalendarWeather)
             .putString(KEY_APP_OPENWEATHER_KEY, config.openWeatherApiKey)
             .putInt(KEY_APP_DEFAULT_REMINDER_MINS, config.defaultReminderMinutes)
             .putInt(KEY_APP_DEFAULT_DURATION_MINS, config.defaultEventDurationMinutes)
@@ -1766,8 +1772,10 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_TIMEZONE_ID = "app_timezone_id"
         private const val KEY_APP_AUTO_SYNC_TIMEZONE = "app_auto_sync_timezone"
         private const val KEY_APP_WEATHER_LOCATION = "app_weather_location"
+        private const val KEY_APP_WEATHER_ZIP_CODE = "app_weather_zip_code"
         private const val KEY_APP_WEATHER_LAT = "app_weather_lat"
         private const val KEY_APP_WEATHER_LON = "app_weather_lon"
+        private const val KEY_APP_SYNC_DAY_TO_DAY_WEATHER = "app_sync_day_to_day_weather"
         private const val KEY_APP_OPENWEATHER_KEY = "app_openweather_key"
         private const val KEY_APP_DEFAULT_REMINDER_MINS = "app_default_reminder_mins"
         private const val KEY_APP_DEFAULT_DURATION_MINS = "app_default_duration_mins"

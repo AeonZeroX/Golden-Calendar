@@ -2648,5 +2648,21 @@ class SunriseCalendarTest {
         assertFalse(vm.uiState.value.selectedDateWeather.isForecastAvailable)
         vm.jumpToToday()
         assertTrue(vm.uiState.value.selectedDateWeather.isForecastAvailable)
+
+        // 3. ZIP code lookup parser & day-to-day calendar weather sync toggle
+        val zipSample = """{"post code":"78701","country":"United States","places":[{"place name":"Austin","longitude":"-97.7431","state":"Texas","state abbreviation":"TX","latitude":"30.2672"}]}"""
+        val parsedZip = com.droid.sunrisecalendar.data.LiveWeatherService.parseZippopotamJson(zipSample, "78701")
+        assertNotNull(parsedZip)
+        assertEquals("Austin, TX (78701)", parsedZip!!.locationName)
+        assertEquals(30.2672, parsedZip.latitude, 0.001)
+        assertEquals(-97.7431, parsedZip.longitude, 0.001)
+
+        vm.updateCustomWeatherLocation(parsedZip.locationName, parsedZip.latitude, parsedZip.longitude, allowNetwork = false)
+        assertEquals("78701", vm.uiState.value.appCustomization.weatherZipCode)
+        assertTrue(vm.uiState.value.appCustomization.syncDayToDayCalendarWeather)
+        vm.toggleSyncDayToDayCalendarWeather()
+        assertFalse(vm.uiState.value.appCustomization.syncDayToDayCalendarWeather)
+        vm.toggleSyncDayToDayCalendarWeather()
+        assertTrue(vm.uiState.value.appCustomization.syncDayToDayCalendarWeather)
     }
 }

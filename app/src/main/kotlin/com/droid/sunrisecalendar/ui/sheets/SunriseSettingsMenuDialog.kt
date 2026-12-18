@@ -236,6 +236,7 @@ fun SunriseSettingsMenuDialog(
     onPrintSchedulePdf: () -> Unit = {},
     onUpdateCustomWeatherLocation: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
     onRefreshLiveWeather: () -> Unit = {},
+    onToggleSyncDayToDayCalendarWeather: () -> Unit = {},
     onSetTimeZoneSync: (String) -> Unit = {},
     onToggleAutoSyncTimeZone: () -> Unit = {},
     onImportBuiltInSampleIcs: () -> Unit = {},
@@ -1480,12 +1481,46 @@ fun SunriseSettingsMenuDialog(
                             ) {
                                 SettingsSectionHeader(
                                     sectionNumber = 2,
-                                    categoryLabel = "LIVE WEATHER",
-                                    title = "Live Weather Location & Forecast API",
-                                    subtitle = "Active Location: ${appCustomization.weatherLocationName} (${appCustomization.weatherLatitude}, ${appCustomization.weatherLongitude})",
+                                    categoryLabel = "LIVE WEATHER & CALENDAR SYNC",
+                                    title = "ZIP Code / Location & Day-to-Day Calendar Forecast",
+                                    subtitle = "Linked Location: ${appCustomization.weatherLocationName}${if (appCustomization.weatherZipCode.isNotBlank()) " · ZIP ${appCustomization.weatherZipCode}" else ""} (${appCustomization.weatherLatitude}, ${appCustomization.weatherLongitude})",
                                     icon = Icons.Default.LocationOn,
                                     accentColor = accentPrimary
                                 )
+
+                                // Sync Day-to-Day Calendar Weather Switch (Agenda, Week, Day & Month Views)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Sync Calendar Day-to-Day Weather (7-Day Forecast)",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Links daily weather across Agenda, Week, Day & Month views directly to your ZIP code / weather location (up to 7 days ahead).",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = appCustomization.syncDayToDayCalendarWeather,
+                                            onCheckedChange = { onToggleSyncDayToDayCalendarWeather() },
+                                            modifier = Modifier.testTag("settings_sync_day_to_day_weather_switch")
+                                        )
+                                    }
+                                }
 
                                 if (currentWeather != null) {
                                     Surface(
@@ -1553,7 +1588,7 @@ fun SunriseSettingsMenuDialog(
                                 OutlinedTextField(
                                     value = customWeatherCityInput,
                                     onValueChange = { customWeatherCityInput = it },
-                                    label = { Text("Custom Weather Location City") },
+                                    label = { Text("ZIP Code or Weather City (e.g. 94107, 10001, Austin TX)") },
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1582,7 +1617,7 @@ fun SunriseSettingsMenuDialog(
                                     ) {
                                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Pull Live Weather", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Sync 7-Day Forecast", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
 
                                     Button(
@@ -1603,7 +1638,7 @@ fun SunriseSettingsMenuDialog(
                                             .weight(1f)
                                             .testTag("settings_save_weather_location_button")
                                     ) {
-                                        Text("Search City & Save", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Update ZIP / City", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

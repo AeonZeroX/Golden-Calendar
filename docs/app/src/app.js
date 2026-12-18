@@ -324,10 +324,14 @@ function renderMainStage(events) {
           day: 'numeric'
         });
         const isToday = iso === todayIso;
-        const dayWeather = resolveWeatherForDate(state.weather, iso, todayIso, state.settings.useCelsius);
-        const weatherChip = dayWeather.isForecastAvailable
-          ? `${dayWeather.emoji} ${formatTemp(dayWeather.afternoonTempF, state.settings.useCelsius)}`
-          : '📅 7-day forecast window';
+        const dayWeather = state.settings.syncCalendarDayWeather !== false
+          ? resolveWeatherForDate(state.weather, iso, todayIso, state.settings.useCelsius)
+          : null;
+        const weatherChip = dayWeather
+          ? (dayWeather.isForecastAvailable
+            ? `${dayWeather.emoji} ${formatTemp(dayWeather.afternoonTempF, state.settings.useCelsius)}`
+            : '📅 7-day forecast window')
+          : '';
         const body = list.length
           ? list.map(renderEventCardHtml).join('')
           : `<div class="muted" style="padding:8px 12px;">No events scheduled — <button class="link-btn" data-quick-add="${iso}" type="button">+ Add event for this day</button></div>`;
@@ -335,7 +339,7 @@ function renderMainStage(events) {
           <section class="agenda-group" id="agenda-${iso}">
             <div class="agenda-date-header ${isToday ? 'is-today' : ''}">
               <span>${escapeHtml(label)}${isToday ? ' · TODAY' : ''}</span>
-              <span class="muted">${escapeHtml(weatherChip)} · ${list.length} item${list.length === 1 ? '' : 's'}</span>
+              <span class="muted">${weatherChip ? `${escapeHtml(weatherChip)} · ` : ''}${list.length} item${list.length === 1 ? '' : 's'}</span>
             </div>
             ${body}
           </section>
@@ -798,14 +802,19 @@ async function renderSettingsModal() {
     </section>
 
     <section id="sec-weather" class="settings-section">
-      <div class="settings-sec-head"><span class="sec-num">4</span><strong>Live Hourly Weather &amp; City Search</strong></div>
+      <div class="settings-sec-head"><span class="sec-num">4</span><strong>ZIP Code / Weather Location &amp; Day-to-Day Calendar Forecast</strong></div>
+      <p class="muted">Linked Location: <strong>${escapeHtml(state.settings.weatherLocationName)}</strong>${state.settings.weatherZipCode ? ` · ZIP ${escapeHtml(state.settings.weatherZipCode)}` : ''}</p>
+      <label class="checkbox-field">
+        <input id="syncDayWeatherToggle" type="checkbox" ${state.settings.syncCalendarDayWeather !== false ? 'checked' : ''} />
+        <span>Sync calendar day-to-day weather (links Agenda &amp; Week dates to your 7-day location forecast)</span>
+      </label>
       <div class="form-row-2">
         <label class="field">
-          <span>Search Any City</span>
-          <input id="citySearchInput" type="text" value="${escapeHtml(state.settings.weatherLocationName)}" placeholder="e.g. Tokyo, London, Austin" />
+          <span>ZIP Code or City (e.g. 94107, 10001, Austin TX)</span>
+          <input id="citySearchInput" type="text" value="${escapeHtml(state.settings.weatherZipCode || state.settings.weatherLocationName)}" placeholder="e.g. 94107 or Tokyo" />
         </label>
         <div style="display:flex;align-items:flex-end;gap:6px;">
-          <button id="citySearchBtn" class="btn btn-primary btn-sm" type="button">Update City</button>
+          <button id="citySearchBtn" class="btn btn-primary btn-sm" type="button">Update ZIP / City</button>
           <button id="settingsAutoLocateBtn" class="btn btn-outline btn-sm" type="button">📍 Auto-Locate</button>
         </div>
       </div>
@@ -907,17 +916,26 @@ async function renderSettingsModal() {
     renderSettingsModal();
   });
 
+  $('syncDayWeatherToggle')?.addEventListener('change', (e) => {
+    state.settings.syncCalendarDayWeather = e.target.checked;
+    persist();
+    renderAll();
+    showToast(e.target.checked ? 'Linked day-to-day calendar weather to location ✓' : 'Hidden day-to-day weather badges');
+  });
+
   $('citySearchBtn')?.addEventListener('click', async () => {
     const q = $('citySearchInput').value.trim();
     const found = await searchCityCoordinates(q);
     if (!found) {
-      showToast('City not found — check spelling or network');
+      showToast('ZIP code or city not found — check spelling or network');
       return;
     }
     state.settings.weatherLocationName = found.locationName;
+    state.settings.weatherZipCode = found.zipCode || '';
     state.settings.weatherLatitude = found.latitude;
     state.settings.weatherLongitude = found.longitude;
     await refreshWeather(true);
+    renderAll();
     renderSettingsModal();
   });
 

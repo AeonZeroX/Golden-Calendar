@@ -17,6 +17,7 @@ import {
   isWeatherRefreshDue,
   isWithinSevenDayWindow,
   parseSevenDayOpenMeteoPayload,
+  parseZippopotamResponse,
   resolveWeatherForDate
 } from '../src/weather.js';
 import { createDefaultState, loadPersistedState, savePersistedState } from '../src/storage.js';
@@ -189,4 +190,12 @@ test('7-day weather forecast returns accurate day-specific predictions for days 
   const futureBeyond = resolveWeatherForDate(weatherState, '2026-12-26', today, false);
   assert.equal(futureBeyond.isForecastAvailable, false);
   assert.ok(futureBeyond.summary.includes('7 days'));
+
+  const zipParsed = parseZippopotamResponse(
+    { places: [{ 'place name': 'Austin', 'state abbreviation': 'TX', latitude: '30.2672', longitude: '-97.7431' }] },
+    '78701'
+  );
+  assert.equal(zipParsed.locationName, 'Austin, TX (78701)');
+  assert.equal(zipParsed.zipCode, '78701');
+  assert.equal(zipParsed.latitude, 30.2672);
 });

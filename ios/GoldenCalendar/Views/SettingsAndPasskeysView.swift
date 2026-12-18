@@ -18,6 +18,7 @@ struct SettingsAndPasskeysView: View {
     @State private var activeTab: SettingsActiveTab = .all
     @State private var selectedPasskeyProvider: PasskeyProviderSystem = .appleICloud
     @State private var purgeVerifyInput: String = ""
+    @State private var weatherLocationInput: String = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
 
     @State private var draftDisplayName: String = ""
@@ -89,6 +90,7 @@ struct SettingsAndPasskeysView: View {
         draftLocation = store.userProfile.location
         draftAvatarPreset = store.userProfile.avatarPreset
         draftAvatarData = store.userProfile.avatarImageData
+        weatherLocationInput = store.weatherZipCode.isEmpty ? store.weatherLocationName : store.weatherZipCode
     }
 
     private var profileTabForm: some View {
@@ -207,6 +209,22 @@ struct SettingsAndPasskeysView: View {
 
                 Toggle("Celsius (°C) Weather", isOn: $store.useCelsius)
                     .onChange(of: store.useCelsius) { _, _ in store.persist() }
+
+                Toggle("Sync Calendar Day-to-Day Weather (7-Day Window)", isOn: $store.syncDayToDayCalendarWeather)
+                    .onChange(of: store.syncDayToDayCalendarWeather) { _, _ in store.persist() }
+
+                HStack {
+                    TextField("ZIP Code or City (e.g. 94107, Austin TX)", text: $weatherLocationInput)
+                        .autocorrectionDisabled()
+                    Button("Update") {
+                        Task { await store.updateWeatherLocation(query: weatherLocationInput) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                }
+                Text("Linked Location: \(store.weatherLocationName)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             // Section 2: Primary Account (Google / Gmail) & Social Accounts

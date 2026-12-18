@@ -12,6 +12,11 @@ final class CalendarStore: ObservableObject {
     @Published var enabledPlatforms: Set<GoldenPlatform> = Set(GoldenPlatform.allCases)
     @Published var weather: DailyWeather = .placeholder
     @Published var dailyForecastByIsoDate: [String: DailyWeather] = [:]
+    @Published var weatherLocationName: String = "San Francisco, CA"
+    @Published var weatherZipCode: String = ""
+    @Published var weatherLatitude: Double = 37.7749
+    @Published var weatherLongitude: Double = -122.4194
+    @Published var syncDayToDayCalendarWeather: Bool = true
     @Published var useCelsius: Bool = false
     @Published var themeMode: AppThemeMode = .system
     @Published var uiScaleFactor: Double = 1.0
@@ -173,7 +178,11 @@ final class CalendarStore: ObservableObject {
     func refreshLiveWeather(force: Bool = false) async {
         let age = Date().timeIntervalSince(weather.fetchedAt)
         guard force || dailyForecastByIsoDate.isEmpty || age >= LiveWeatherService.hourlyRefreshInterval else { return }
-        let fetchedMap = await LiveWeatherService.fetchSevenDayForecast(locationName: weather.locationName)
+        let fetchedMap = await LiveWeatherService.fetchSevenDayForecast(
+            latitude: weatherLatitude,
+            longitude: weatherLongitude,
+            locationName: weatherLocationName
+        )
         if !fetchedMap.isEmpty {
             dailyForecastByIsoDate = fetchedMap
             let todayKey = LiveWeatherService.isoDayKey(for: Date())
@@ -182,8 +191,28 @@ final class CalendarStore: ObservableObject {
             }
             publishWidgetSnapshot()
             if force {
-                statusBanner = "7-day live forecast updated: \(weather.locationName)"
+                statusBanner = "7-day calendar weather synced for \(weatherLocationName) ✓"
             }
+        }
+    }
+
+    func updateWeatherLocation(query: String) async {
+        let clean = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        if let resolved = await LiveWeatherService.resolveLocation(query: clean) {
+            weatherLocationName = resolved.locationName
+            weatherZipCode = resolved.zipCode
+            weatherLatitude = resolved.latitude
+            weatherLongitude = resolved.longitude
+            persist()
+            await refreshLiveWeather(force: true)
+        } else {
+            weatherLocationName = clean
+            if clean.count == 5 && clean.allSatisfy({ $0.isNumber }) {
+                weatherZipCode = clean
+            }
+            persist()
+            statusBanner = "Saved weather location: \(clean)"
         }
     }
 
@@ -237,6 +266,11 @@ final class CalendarStore: ObservableObject {
         defaults.set(instagramHandle, forKey: "gc_ig_handle")
         defaults.set(threadsHandle, forKey: "gc_threads_handle")
         defaults.set(useCelsius, forKey: "gc_use_celsius")
+        defaults.set(weatherLocationName, forKey: "gc_weather_location")
+        defaults.set(weatherZipCode, forKey: "gc_weather_zip")
+        defaults.set(weatherLatitude, forKey: "gc_weather_lat")
+        defaults.set(weatherLongitude, forKey: "gc_weather_lon")
+        defaults.set(syncDayToDayCalendarWeather, forKey: "gc_sync_day_weather")
         defaults.set(themeMode.rawValue, forKey: "gc_theme_mode")
         defaults.set(uiScaleFactor, forKey: "gc_ui_scale")
         defaults.set(layoutOverride.rawValue, forKey: "gc_layout_override")
@@ -262,6 +296,17 @@ final class CalendarStore: ObservableObject {
         instagramHandle = defaults.string(forKey: "gc_ig_handle") ?? ""
         threadsHandle = defaults.string(forKey: "gc_threads_handle") ?? ""
         useCelsius = defaults.bool(forKey: "gc_use_celsius")
+        weatherLocationName = defaults.string(forKey: "gc_weather_location") ?? "San Francisco, CA"
+        weatherZipCode = defaults.string(forKey: "gc_weather_zip") ?? ""
+        let savedLat = defaults.double(forKey: "gc_weather_lat")
+        let savedLon = defaults.double(forKey: "gc_weather_lon")
+        if savedLat != 0 || savedLon != 0 {
+            weatherLatitude = savedLat
+            weatherLongitude = savedLon
+        }
+        if defaults.object(forKey: "gc_sync_day_weather") != nil {
+            syncDayToDayCalendarWeather = defaults.bool(forKey: "gc_sync_day_weather")
+        }
         if let rawTheme = defaults.string(forKey: "gc_theme_mode"),
            let mode = AppThemeMode(rawValue: rawTheme) {
             themeMode = mode

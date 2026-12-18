@@ -280,10 +280,23 @@ object LiveWeatherService {
         parseNominatimReverseJson(body, lat, lon)
     }.getOrNull()
 
-    /** Searches any city worldwide via Open-Meteo Geocoding API (no API key required). */
+    /**
+     * Resolves a US 5-digit ZIP code (`94107`, `78701`, `10001`) or any city/postal query worldwide
+     * to accurate coordinates so Golden Calendar's 7-day day-to-day forecast stays linked to the user's location.
+     */
     fun searchCityLocation(query: String, allowNetwork: Boolean = true): DetectedWeatherLocation? {
         val clean = query.trim()
         if (clean.isBlank() || !allowNetwork) return null
+
+        val zipMatch = Regex("""^\d{5}$""").find(clean)
+        if (zipMatch != null) {
+            val zipResult = runCatching {
+                val body = httpGet("https://api.zippopotam.us/us/$clean", timeoutMs = 4500)
+                parseZippopotamJson(body, clean)
+            }.getOrNull()
+            if (zipResult != null) return zipResult
+        }
+
         return runCatching {
             val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
             val body = httpGet(
@@ -292,6 +305,50 @@ object LiveWeatherService {
             )
             parseOpenMeteoGeocodingJson(body)
         }.getOrNull()
+    }
+
+    fun parseZippopotamJson(json: String, zipCode: String): DetectedWeatherLocation? {
+        if (json.isBlank()) return null
+        val root = runCatching { JSONObject(json) }.getOrNull()
+        val places = root?.optJSONArray("places")
+        if (places != null && places.length() > 0) {
+            val first = places.optJSONObject(0) ?: return null
+            val placeName = first.optString("place name").trim()
+            val stateAbbr = first.optString("state abbreviation").trim()
+                .ifBlank { first.optString("state").trim() }
+            val lat = first.optString("latitude").toDoubleOrNull()
+                ?: first.optDouble("latitude", Double.NaN).takeIf { !it.isNaN() }
+                ?: return null
+            val lon = first.optString("longitude").toDoubleOrNull()
+                ?: first.optDouble("longitude", Double.NaN).takeIf { !it.isNaN() }
+                ?: return null
+            val baseLabel = listOf(placeName, stateAbbr).filter { it.isNotBlank() }.joinToString(", ")
+                .ifBlank { "ZIP $zipCode" }
+            return DetectedWeatherLocation(
+                locationName = "$baseLabel ($zipCode)",
+                latitude = lat,
+                longitude = lon,
+                timeZoneId = "",
+                sourceLabel = "ZIP Code $zipCode"
+            )
+        }
+        val placeName = extractStringField(json, "place name")
+        val stateAbbr = extractStringField(json, "state abbreviation").ifBlank { extractStringField(json, "state") }
+        val lat = extractStringField(json, "latitude").toDoubleOrNull()
+            ?: extractDoubleField(json, "latitude", Double.NaN).takeIf { !it.isNaN() }
+            ?: return null
+        val lon = extractStringField(json, "longitude").toDoubleOrNull()
+            ?: extractDoubleField(json, "longitude", Double.NaN).takeIf { !it.isNaN() }
+            ?: return null
+        val baseLabel = listOf(placeName, stateAbbr).filter { it.isNotBlank() }.joinToString(", ")
+            .ifBlank { "ZIP $zipCode" }
+        return DetectedWeatherLocation(
+            locationName = "$baseLabel ($zipCode)",
+            latitude = lat,
+            longitude = lon,
+            timeZoneId = "",
+            sourceLabel = "ZIP Code $zipCode"
+        )
     }
 
     fun parseOpenMeteoGeocodingJson(json: String): DetectedWeatherLocation? {
@@ -591,7 +648,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "GoldenCalendar/2.17.0 (Android Weather)")
+            setRequestProperty("User-Agent", "GoldenCalendar/2.18.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -1052,7 +1109,7 @@ object ICalParserAndExporter {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.17.0//EN")
+        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.18.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
@@ -1895,7 +1952,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.17.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.18.0"): String = buildString {
         appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()
