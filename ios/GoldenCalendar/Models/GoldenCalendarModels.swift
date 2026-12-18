@@ -1,0 +1,323 @@
+import Foundation
+import SwiftUI
+
+public enum GoldenPlatform: String, CaseIterable, Codable, Identifiable, Sendable {
+    case googleCalendar = "GOOGLE_CALENDAR"
+    case microsoft = "MICROSOFT"
+    case appleICloud = "APPLE_ICAL"
+    case facebook = "FACEBOOK"
+    case instagram = "INSTAGRAM"
+    case threads = "THREADS"
+    case tasks = "TASKS"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .googleCalendar: return "Google Calendar"
+        case .microsoft: return "Microsoft 365 Outlook"
+        case .appleICloud: return "Apple iCloud Calendar"
+        case .facebook: return "Facebook Events"
+        case .instagram: return "Instagram Events"
+        case .threads: return "Threads Events"
+        case .tasks: return "Tasks & To Do"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .googleCalendar: return "Google"
+        case .microsoft: return "Outlook"
+        case .appleICloud: return "iCloud"
+        case .facebook: return "Facebook"
+        case .instagram: return "Instagram"
+        case .threads: return "Threads"
+        case .tasks: return "Tasks"
+        }
+    }
+
+    public var tintColor: Color {
+        switch self {
+        case .googleCalendar: return Color(red: 0.26, green: 0.52, blue: 0.96)
+        case .microsoft: return Color(red: 0.00, green: 0.47, blue: 0.83)
+        case .appleICloud: return Color(red: 0.96, green: 0.62, blue: 0.04)
+        case .facebook: return Color(red: 0.09, green: 0.47, blue: 0.95)
+        case .instagram: return Color(red: 0.88, green: 0.19, blue: 0.42)
+        case .threads: return Color(red: 0.49, green: 0.30, blue: 1.00)
+        case .tasks: return Color(red: 0.00, green: 0.54, blue: 0.48)
+        }
+    }
+
+    public var defaultURL: URL {
+        switch self {
+        case .googleCalendar: return URL(string: "https://calendar.google.com/")!
+        case .microsoft: return URL(string: "https://outlook.live.com/calendar/")!
+        case .appleICloud: return URL(string: "https://www.icloud.com/calendar/")!
+        case .facebook: return URL(string: "https://www.facebook.com/events/")!
+        case .instagram: return URL(string: "https://www.instagram.com/")!
+        case .threads: return URL(string: "https://www.threads.net/")!
+        case .tasks: return URL(string: "https://tasks.google.com/")!
+        }
+    }
+}
+
+public enum CalendarViewMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case agenda = "Agenda"
+    case day = "Day"
+    case week = "Week"
+    case month = "Month"
+
+    public var id: String { rawValue }
+}
+
+public enum RsvpStatus: String, CaseIterable, Codable, Sendable {
+    case going = "GOING"
+    case maybe = "MAYBE"
+    case declined = "DECLINED"
+
+    public var label: String {
+        switch self {
+        case .going: return "Going"
+        case .maybe: return "Maybe"
+        case .declined: return "Declined"
+        }
+    }
+}
+
+public enum AppThemeMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    public var id: String { rawValue }
+
+    public var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+public struct GoldenEvent: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var startDate: Date
+    public var endDate: Date
+    public var isAllDay: Bool
+    public var platform: GoldenPlatform
+    public var isTask: Bool
+    public var isCompleted: Bool
+    public var location: String
+    public var notes: String
+    public var meetingURL: String
+    public var rsvpStatus: RsvpStatus
+    public var tags: [String]
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isAllDay: Bool = false,
+        platform: GoldenPlatform = .appleICloud,
+        isTask: Bool = false,
+        isCompleted: Bool = false,
+        location: String = "",
+        notes: String = "",
+        meetingURL: String = "",
+        rsvpStatus: RsvpStatus = .going,
+        tags: [String] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isAllDay = isAllDay
+        self.platform = platform
+        self.isTask = isTask
+        self.isCompleted = isCompleted
+        self.location = location
+        self.notes = notes
+        self.meetingURL = meetingURL
+        self.rsvpStatus = rsvpStatus
+        self.tags = tags
+    }
+
+    public var resolvedExternalURL: URL {
+        let trimmed = meetingURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed), trimmed.hasPrefix("http") {
+            return url
+        }
+        return platform.defaultURL
+    }
+
+    public var resolvedMapsURL: URL? {
+        let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !loc.isEmpty else { return nil }
+        let lower = loc.lowercased()
+        if lower.contains("zoom") || lower.contains("teams") || lower.contains("online") {
+            return nil
+        }
+        let encoded = loc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? loc
+        return URL(string: "https://maps.apple.com/?q=\(encoded)")
+    }
+}
+
+public struct DailyWeather: Codable, Equatable, Sendable {
+    public var locationName: String
+    public var currentTempF: Int
+    public var morningTempF: Int
+    public var afternoonTempF: Int
+    public var eveningTempF: Int
+    public var condition: String
+    public var symbolName: String
+    public var fetchedAt: Date
+
+    public static let placeholder = DailyWeather(
+        locationName: "San Francisco, CA",
+        currentTempF: 68,
+        morningTempF: 61,
+        afternoonTempF: 72,
+        eveningTempF: 64,
+        condition: "Clear Sky",
+        symbolName: "sun.max.fill",
+        fetchedAt: .distantPast
+    )
+
+    public func formattedTemp(_ tempF: Int, useCelsius: Bool) -> String {
+        if useCelsius {
+            let c = Int(round(Double(tempF - 32) * 5.0 / 9.0))
+            return "\(c)°C"
+        }
+        return "\(tempF)°F"
+    }
+}
+
+public struct PrimaryAccountDisplay: Equatable, Sendable {
+    public let email: String
+    public let providerBadge: String
+    public let isGoogleGmail: Bool
+    public let hasAccount: Bool
+
+    public static func resolve(
+        googleEmail: String,
+        microsoftEmail: String,
+        appleEmail: String
+    ) -> PrimaryAccountDisplay {
+        func clean(_ value: String) -> String {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.contains("@") && !trimmed.hasPrefix("@") ? trimmed : ""
+        }
+        let g = clean(googleEmail)
+        if !g.isEmpty {
+            let isGmail = g.lowercased().hasSuffix("@gmail.com") || g.lowercased().hasSuffix("@googlemail.com")
+            return PrimaryAccountDisplay(
+                email: g,
+                providerBadge: isGmail ? "Google · Gmail" : "Google Account",
+                isGoogleGmail: true,
+                hasAccount: true
+            )
+        }
+        let m = clean(microsoftEmail)
+        if !m.isEmpty {
+            return PrimaryAccountDisplay(
+                email: m,
+                providerBadge: "Microsoft 365",
+                isGoogleGmail: false,
+                hasAccount: true
+            )
+        }
+        let a = clean(appleEmail)
+        if !a.isEmpty {
+            return PrimaryAccountDisplay(
+                email: a,
+                providerBadge: "Apple iCloud",
+                isGoogleGmail: false,
+                hasAccount: true
+            )
+        }
+        return PrimaryAccountDisplay(
+            email: "",
+            providerBadge: "Sign in (Google / Passkey)",
+            isGoogleGmail: false,
+            hasAccount: false
+        )
+    }
+}
+
+public enum PasskeyProviderSystem: String, CaseIterable, Codable, Identifiable, Sendable {
+    case appleICloud = "APPLE_ICLOUD_PASSKEY"
+    case googlePasskey = "GOOGLE_PASSKEY"
+    case onePassword = "ONE_PASSWORD"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .appleICloud: return "Apple Passkeys"
+        case .googlePasskey: return "Google Passkeys"
+        case .onePassword: return "1Password Passkeys"
+        }
+    }
+
+    public var shortBadge: String {
+        switch self {
+        case .appleICloud: return "Apple"
+        case .googlePasskey: return "Google"
+        case .onePassword: return "1Password"
+        }
+    }
+
+    public var tagline: String {
+        switch self {
+        case .appleICloud: return "Apple iCloud Keychain · Face ID & Touch ID synced across iPhone, iPad & Mac"
+        case .googlePasskey: return "Google Password Manager · via iOS AutoFill Passwords & Passkeys or Cross-Device QR"
+        case .onePassword: return "1Password for iOS · native iOS AutoFill Passkey Provider across all vaults"
+        }
+    }
+
+    public var firstTimeSteps: [String] {
+        switch self {
+        case .appleICloud:
+            return [
+                "Open iOS Settings → Apple Account → iCloud → Passwords and turn on Sync this iPhone.",
+                "Ensure Face ID, Touch ID, or a device passcode is enabled on this iPhone or iPad.",
+                "Tap 'Create Apple Passkey' below — iOS displays the native Face ID / Touch ID sheet for aeonzerox.github.io.",
+                "Confirm with Face ID or Touch ID to sync your Golden Calendar passkey across all your Apple devices."
+            ]
+        case .googlePasskey:
+            return [
+                "Install Google Chrome on your iPhone or iPad and sign in with your Google / Gmail account.",
+                "Open iOS Settings → General → AutoFill & Passwords and toggle ON Chrome under AutoFill From.",
+                "Return to Golden Calendar, tap 'Create Google Passkey', and pick Chrome / Google Password Manager in the system prompt.",
+                "Or choose 'Other Sign-In Options' to pair via FIDO2 Hybrid QR with your Android Pixel or Googlebook."
+            ]
+        case .onePassword:
+            return [
+                "Install and unlock 1Password for iOS on your iPhone or iPad.",
+                "Open iOS Settings → General → AutoFill & Passwords and enable 1Password as a Passkey & Password provider.",
+                "Return to Golden Calendar, tap 'Create 1Password Passkey', and choose your 1Password vault in the iOS sheet.",
+                "Sign in anytime with 1-tap Face ID / Touch ID synced across iOS, Android, macOS, and Windows."
+            ]
+        }
+    }
+}
+
+public struct StoredPasskey: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var provider: PasskeyProviderSystem
+    public var accountLabel: String
+    public var rpId: String
+    public var createdAt: Date
+}
+
+public struct WidgetSnapshotPayload: Codable, Sendable {
+    public var generatedAt: Date
+    public var weather: DailyWeather
+    public var events: [GoldenEvent]
+
+    public static let appGroupId = "group.com.droid.sunrisecalendar.shared"
+    public static let storageKey = "golden_calendar_widget_snapshot_v1"
+}

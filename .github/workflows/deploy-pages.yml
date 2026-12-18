@@ -1,10 +1,11 @@
-name: Deploy Golden Calendar Splash Page (GitHub Pages)
+name: Deploy Golden Calendar Splash Page & Web PWA (GitHub Pages)
 
 on:
   push:
     branches: [ "main" ]
     paths:
       - "docs/**"
+      - "pwa/**"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -24,10 +25,21 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Golden Calendar PWA Tests & Build into docs/app
+        working-directory: pwa
+        run: |
+          npm test
+          npm run build
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Splash Page Artifact (docs/)
+      - name: Upload Site + Web PWA Artifact (docs/)
         uses: actions/upload-pages-artifact@v3
         with:
           path: "docs"

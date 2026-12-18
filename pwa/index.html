@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Golden Calendar — Web App (PWA)</title>
+  <meta name="description" content="Golden Calendar Progressive Web App — Unified Schedule, Tasks, Passkeys (Google, 1Password &amp; Apple), Social Events, iCal (.ics) &amp; Live Hourly Weather by AeonZeroX." />
+  <meta name="theme-color" content="#16131D" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Golden Calendar" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="../golden-calendar-icon.svg" />
+  <link rel="icon" type="image/png" sizes="512x512" href="../golden-calendar-icon.png" />
+  <link rel="apple-touch-icon" href="../golden-calendar-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Application Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="drawerToggleBtn" class="icon-btn mobile-only" type="button" aria-label="Open sidebar menu">☰</button>
+        <a href="../index.html" class="brand-chip" title="Back to Golden Calendar Splash Page">
+          <img src="../golden-calendar-icon.svg" alt="Golden Calendar" width="30" height="30" class="brand-svg" />
+          <span class="brand-name">Golden Calendar</span>
+        </a>
+        <button id="todayBtn" class="btn btn-outline btn-sm" type="button" title="Jump to Today (Shortcut: T)">Today</button>
+        <div class="date-nav">
+          <button id="prevPeriodBtn" class="icon-btn" type="button" aria-label="Previous period">‹</button>
+          <span id="activePeriodTitle" class="period-title">Loading…</span>
+          <button id="nextPeriodBtn" class="icon-btn" type="button" aria-label="Next period">›</button>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="view-switcher" role="tablist" aria-label="Calendar view mode">
+          <button class="view-tab" data-view="AGENDA" type="button">Agenda</button>
+          <button class="view-tab" data-view="DAY" type="button">Day</button>
+          <button class="view-tab" data-view="WEEK" type="button">Week</button>
+          <button class="view-tab" data-view="MONTH" type="button">Month</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="search-wrap">
+          <input id="searchInput" type="search" placeholder="Search events, #tags…" aria-label="Search calendar events" />
+        </div>
+        <button id="weatherPillBtn" class="weather-pill" type="button" title="Refresh live weather or auto-locate">
+          <span id="weatherPillText">☀️ 68°F</span>
+        </button>
+        <button id="installPwaBtn" class="btn btn-gold btn-sm hidden" type="button">⬇ Install App</button>
+        <button id="newEventBtn" class="btn btn-primary btn-sm" type="button" title="New Event (Shortcut: N)">+ Event</button>
+        <button id="themeQuickBtn" class="icon-btn" type="button" aria-label="Toggle dark mode" title="Toggle Dark Mode (Shortcut: D)">🌙</button>
+        <button id="inspectorToggleBtn" class="icon-btn desktop-only" type="button" aria-label="Toggle event details panel" title="Toggle Event Details Panel">◧</button>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Open Settings" title="Settings & Passkeys (Shortcut: ,)">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Mobile Drawer Backdrop -->
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+
+    <!-- Resizable 3-Pane Workspace -->
+    <div class="workspace" id="workspace">
+      <!-- Left Sidebar / Navigation Drawer -->
+      <aside id="leftSidebar" class="left-sidebar" aria-label="Calendar sidebar">
+        <!-- Primary Account Card right beneath Golden Calendar -->
+        <button id="sidebarAccountCard" class="sidebar-account-card" type="button" title="Manage Accounts & Passkeys">
+          <img src="../golden-calendar-icon.svg" alt="Golden Calendar" width="34" height="34" class="sidebar-account-icon" />
+          <div class="sidebar-account-info">
+            <div class="sidebar-brand-label">Golden Calendar</div>
+            <div id="sidebarPrimaryEmail" class="sidebar-primary-email">Sign in (Google / Passkey)</div>
+            <span id="sidebarPrimaryBadge" class="sidebar-account-badge hidden">Google · Gmail</span>
+          </div>
+        </button>
+
+        <!-- Interactive Mini-Month Calendar -->
+        <section class="mini-month-card" aria-label="Mini calendar">
+          <div class="mini-month-head">
+            <button id="miniPrevBtn" class="mini-nav-btn" type="button" aria-label="Previous month">‹</button>
+            <strong id="miniMonthTitle">Month</strong>
+            <button id="miniNextBtn" class="mini-nav-btn" type="button" aria-label="Next month">›</button>
+          </div>
+          <div id="miniWeekdayRow" class="mini-weekdays"></div>
+          <div id="miniMonthGrid" class="mini-grid"></div>
+        </section>
+
+        <!-- Live 3-Part Weather Card -->
+        <section class="sidebar-weather-card" aria-label="Live weather forecast">
+          <div class="weather-card-top">
+            <span class="kicker">LIVE WEATHER</span>
+            <button id="autoLocateBtn" class="link-btn" type="button">📍 Auto-Locate</button>
+          </div>
+          <div id="sidebarWeatherLocation" class="weather-loc">San Francisco, CA</div>
+          <div id="sidebarWeatherSummary" class="weather-sum">☀️ 68°F · Clear Sky</div>
+          <div id="sidebarWeatherParts" class="weather-parts"></div>
+        </section>
+
+        <!-- Calendar & Social Sources -->
+        <section class="sidebar-sources-card">
+          <div class="sources-head">
+            <span class="kicker">CALENDARS &amp; SOCIALS</span>
+            <span id="totalEventsBadge" class="pill-count">0</span>
+          </div>
+          <div id="platformFiltersList" class="sources-list"></div>
+        </section>
+
+        <!-- Quick Actions (.ics Import/Export, iOS/Android Links) -->
+        <section class="sidebar-actions-card">
+          <label class="btn btn-outline btn-block btn-sm file-btn">
+            📥 Import .ics File
+            <input id="icsFileInput" type="file" accept=".ics,text/calendar" hidden />
+          </label>
+          <button id="exportIcsBtn" class="btn btn-outline btn-block btn-sm" type="button">📤 Export Schedule (.ics)</button>
+          <a href="../index.html#download" class="btn btn-subtle btn-block btn-sm">📱 Android &amp; Wear OS APKs</a>
+        </section>
+      </aside>
+
+      <!-- Left Resize Handle -->
+      <div id="leftResizeHandle" class="resize-handle desktop-only" role="separator" aria-orientation="vertical" title="Drag to resize sidebar"></div>
+
+      <!-- Center Main Calendar View -->
+      <main id="mainStage" class="main-stage" aria-live="polite"></main>
+
+      <!-- Right Resize Handle -->
+      <div id="rightResizeHandle" class="resize-handle desktop-only" role="separator" aria-orientation="vertical" title="Drag to resize inspector"></div>
+
+      <!-- Right Event Details & Mini-Map Inspector -->
+      <aside id="rightInspector" class="right-inspector" aria-label="Event details"></aside>
+    </div>
+
+    <!-- Status Toast -->
+    <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <!-- Event / Task Editor Modal -->
+  <div id="eventModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="eventModalTitle">New Event</h2>
+        <button id="closeEventModalBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="eventForm" class="modal-body">
+        <input type="hidden" id="evtId" />
+        <div class="form-row-2">
+          <label class="field">
+            <span>Type</span>
+            <select id="evtType">
+              <option value="EVENT">Event</option>
+              <option value="TASK">Task (Checkable)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Calendar / Platform</span>
+            <select id="evtPlatform"></select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Title</span>
+          <input id="evtTitle" type="text" required placeholder="e.g. Coffee with Alex or Ship iOS Beta" />
+        </label>
+
+        <div class="form-row-3">
+          <label class="field">
+            <span>Date</span>
+            <input id="evtDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>Start</span>
+            <input id="evtStart" type="time" value="09:00" />
+          </label>
+          <label class="field">
+            <span>End</span>
+            <input id="evtEnd" type="time" value="10:00" />
+          </label>
+        </div>
+
+        <label class="checkbox-field">
+          <input id="evtAllDay" type="checkbox" />
+          <span>All-day event</span>
+        </label>
+
+        <label class="field">
+          <span>Location (auto-creates Maps link)</span>
+          <input id="evtLocation" type="text" placeholder="Address, venue, or Google Maps URL" />
+        </label>
+
+        <label class="field">
+          <span>Meeting or Social Event Link (Facebook / Threads / Meet / Teams)</span>
+          <input id="evtUrl" type="url" placeholder="https://..." />
+        </label>
+
+        <label class="field">
+          <span>Tags (comma or space separated)</span>
+          <input id="evtTags" type="text" placeholder="#work, #launch, #fitness" />
+        </label>
+
+        <label class="field">
+          <span>Description &amp; Notes</span>
+          <textarea id="evtDescription" rows="3" placeholder="Details, agenda, or links..."></textarea>
+        </label>
+
+        <div class="modal-foot">
+          <button id="deleteEventBtn" class="btn btn-danger hidden" type="button">Delete</button>
+          <div class="spacer"></div>
+          <button id="cancelEventBtn" class="btn btn-outline" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Unified Settings & Passkeys Modal -->
+  <div id="settingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 id="settingsModalTitle">Golden Calendar Settings</h2>
+          <p class="modal-sub">Appearance · Accounts · Passkeys (Google, 1Password, Apple) · Weather · Feedback</p>
+        </div>
+        <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close settings">✕</button>
+      </div>
+      <div class="settings-jumpbar">
+        <a href="#sec-appearance">1 · Theme</a>
+        <a href="#sec-accounts">2 · Accounts</a>
+        <a href="#sec-passkeys">3 · Passkeys</a>
+        <a href="#sec-weather">4 · Weather</a>
+        <a href="#sec-feedback">5 · Feedback</a>
+        <a href="#sec-purge">6 · Purge</a>
+      </div>
+      <div id="settingsBody" class="modal-body settings-scroll"></div>
+    </div>
+  </div>
+
+  <!-- iOS Safari Install Guide Modal -->
+  <div id="iosInstallModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="iosInstallTitle">Install Golden Calendar on iPhone / iPad</h2>
+        <button id="closeIosInstallBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Install Golden Calendar directly to your Home Screen for full-screen offline access while the native SwiftUI iOS App Store build is in progress:</p>
+        <ol class="step-list">
+          <li>Tap the <strong>Share</strong> icon (square with arrow) in Safari's toolbar.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+          <li>Tap <strong>Add</strong> — Golden Calendar launches full-screen with the new golden sun icon and native Apple Passkey (Face ID / Touch ID) support!</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

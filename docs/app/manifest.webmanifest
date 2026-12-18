@@ -1,0 +1,41 @@
+{
+  "id": "/Golden-Calendar/app/",
+  "name": "Golden Calendar",
+  "short_name": "Golden Cal",
+  "description": "Unified schedule, tasks, Passkeys (Google, 1Password & Apple), social events, iCal (.ics), and live hourly weather — by AeonZeroX.",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#16131D",
+  "background_color": "#16131D",
+  "categories": ["productivity", "utilities", "lifestyle"],
+  "icons": [
+    {
+      "src": "../golden-calendar-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "../golden-calendar-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Event",
+      "short_name": "New Event",
+      "description": "Create a new calendar event or task",
+      "url": "./index.html?action=new-event"
+    },
+    {
+      "name": "Today's Schedule",
+      "short_name": "Today",
+      "description": "Jump straight to today's agenda",
+      "url": "./index.html?action=today"
+    }
+  ]
+}

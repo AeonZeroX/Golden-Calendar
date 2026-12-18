@@ -1,0 +1,12 @@
+{
+  "name": "golden-calendar-pwa",
+  "version": "2.16.0",
+  "private": true,
+  "type": "module",
+  "description": "Golden Calendar Progressive Web App (PWA) for Desktop, Mobile & iOS Safari by AeonZeroX",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "npx --yes serve ../docs/app -l 4173"
+  }
+}

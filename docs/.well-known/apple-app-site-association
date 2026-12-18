@@ -1,0 +1,21 @@
+{
+  "webcredentials": {
+    "apps": [
+      "TEAMID.com.droid.sunrisecalendar.ios"
+    ]
+  },
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "TEAMID.com.droid.sunrisecalendar.ios"
+        ],
+        "components": [
+          {
+            "/": "/Golden-Calendar/*"
+          }
+        ]
+      }
+    ]
+  }
+}

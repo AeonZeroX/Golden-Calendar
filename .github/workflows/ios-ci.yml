@@ -1,0 +1,40 @@
+name: Golden Calendar iOS CI (SwiftUI + WidgetKit)
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-ci.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "ios/**"
+  workflow_dispatch:
+
+jobs:
+  build-and-test-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate GoldenCalendar.xcodeproj
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build & Run GoldenCalendarTests (iOS Simulator)
+        working-directory: ios
+        run: |
+          DEST=$(xcrun simctl list devices available | grep -m 1 -oE 'iPhone [0-9]+( Pro)?' || echo "iPhone 16")
+          echo "Using Simulator: $DEST"
+          xcodebuild test \
+            -project GoldenCalendar.xcodeproj \
+            -scheme GoldenCalendar \
+            -destination "platform=iOS Simulator,name=$DEST" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""

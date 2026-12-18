@@ -2,18 +2,21 @@
   <img src="docs/golden-calendar-icon.svg" alt="Golden Calendar Modern Gradient Sun Icon" width="108" height="108" />
 </p>
 
-# Golden Calendar for Android, Pixel, Foldables, Pixel Watch & Googlebook
+# Golden Calendar for Android, iOS, Web (PWA), Pixel Watch & Googlebook
 
 > Created by **[AeonZeroX](https://github.com/AeonZeroX)**
 
+[![Launch Web PWA](https://img.shields.io/badge/Web%20App%20(PWA)-Launch%20in%20Browser-f59e0b?style=for-the-badge)](https://aeonzerox.github.io/Golden-Calendar/app/)
 [![Splash Page](https://img.shields.io/badge/Splash%20Page-Live%20Preview-ff5a36?style=for-the-badge)](https://aeonzerox.github.io/Golden-Calendar/)
 [![Download APK](https://img.shields.io/badge/Download-Android%20APK-00897b?style=for-the-badge)](https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk)
 [![Wear OS APK](https://img.shields.io/badge/Pixel%20Watch-Wear%20OS%20APK-5b5fc7?style=for-the-badge)](https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk)
 
 ![Golden Calendar App Preview](docs/golden-calendar-preview.jpg)
 
-**Golden Calendar** (`com.droid.sunrisecalendar`) — created by **AeonZeroX** — is a modern, native Android & Wear OS calendar built with **Kotlin** and **Jetpack Compose** for **Android Phones (Pixel 10 Pro tuned)**, **Foldables (including Pixel Fold)**, **Tablets**, **Pixel Watch (Wear OS 3–6)**, and **Googlebook (Adaptive Tier 1)**.
+**Golden Calendar** (`com.droid.sunrisecalendar`) — created by **AeonZeroX** — is a modern multi-platform calendar built for **Android Phones (Pixel 10 Pro tuned)**, **Foldables (Pixel Fold)**, **Tablets**, **Pixel Watch (Wear OS 3–6)**, **Googlebook (Adaptive Tier 1)**, **Web Browsers (Installable Offline-First PWA)**, and **iOS (Native SwiftUI + EventKit + WidgetKit)**.
 
+- **Launch Live Web App (PWA — Chrome, Edge, Safari & iOS Home Screen)**: https://aeonzerox.github.io/Golden-Calendar/app/ (source: [`pwa/`](pwa/))
+- **Native SwiftUI iOS App (iPhone & iPad + WidgetKit + Apple Passkeys)**: [`ios/`](ios/) (CI: [`.github/workflows/ios-ci.yml`](.github/workflows/ios-ci.yml))
 - **Showcase Splash Page (GitHub Pages)**: https://aeonzerox.github.io/Golden-Calendar/ (source: [`docs/index.html`](docs/index.html))
 - **App Icon Vector & 512px PNG**: [`docs/golden-calendar-icon.svg`](docs/golden-calendar-icon.svg) · [`docs/golden-calendar-icon.png`](docs/golden-calendar-icon.png)
 - **Latest Phone / Googlebook APK**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk

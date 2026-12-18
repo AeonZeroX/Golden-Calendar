@@ -1,0 +1,96 @@
+/**
+ * Golden Calendar PWA — Local Persistence Layer (localStorage with safe fallback)
+ */
+
+import { createStarterEvents, toIsoDate } from './models.js';
+
+export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
+
+export function createDefaultState(todayIso = toIsoDate(new Date())) {
+  return {
+    version: '2.16.0',
+    selectedDate: todayIso,
+    viewMode: 'AGENDA',
+    searchQuery: '',
+    events: createStarterEvents(todayIso),
+    enabledPlatforms: {
+      GOOGLE_CALENDAR: true,
+      MICROSOFT: true,
+      APPLE_ICAL: true,
+      FACEBOOK: true,
+      INSTAGRAM: true,
+      THREADS: true,
+      TASKS: true
+    },
+    accounts: {
+      googleEmail: '',
+      microsoftEmail: '',
+      appleEmail: '',
+      facebookHandle: '',
+      instagramHandle: '',
+      threadsHandle: ''
+    },
+    profile: {
+      displayName: 'Golden Calendar User',
+      email: ''
+    },
+    passkeys: [],
+    settings: {
+      themeMode: 'SYSTEM', // LIGHT | DARK | SYSTEM
+      accentId: 'GOLDEN_SUN',
+      scalePercent: 100,
+      useCelsius: false,
+      startWeekOnMonday: false,
+      weatherLocationName: 'San Francisco, CA',
+      weatherLatitude: 37.7749,
+      weatherLongitude: -122.4194,
+      leftPanelPx: 276,
+      rightPanelPx: 330,
+      showRightPanel: true
+    },
+    weather: {
+      locationName: 'San Francisco, CA',
+      currentTempF: 68,
+      morningTempF: 61,
+      afternoonTempF: 72,
+      eveningTempF: 64,
+      condition: 'Clear Sky',
+      emoji: '☀️',
+      summary: '☀️ 68°F · Clear Sky',
+      isLiveSynced: false,
+      fetchedAtMs: 0
+    }
+  };
+}
+
+export function loadPersistedState(storage = globalThis.localStorage, todayIso = toIsoDate(new Date())) {
+  const defaults = createDefaultState(todayIso);
+  try {
+    const raw = storage?.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaults,
+      ...parsed,
+      selectedDate: parsed.selectedDate || todayIso,
+      enabledPlatforms: { ...defaults.enabledPlatforms, ...(parsed.enabledPlatforms || {}) },
+      accounts: { ...defaults.accounts, ...(parsed.accounts || {}) },
+      profile: { ...defaults.profile, ...(parsed.profile || {}) },
+      settings: { ...defaults.settings, ...(parsed.settings || {}) },
+      weather: { ...defaults.weather, ...(parsed.weather || {}) },
+      events: Array.isArray(parsed.events) ? parsed.events : defaults.events,
+      passkeys: Array.isArray(parsed.passkeys) ? parsed.passkeys : []
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function savePersistedState(state, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
