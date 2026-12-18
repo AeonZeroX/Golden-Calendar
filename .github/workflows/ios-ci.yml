@@ -29,12 +29,16 @@ jobs:
       - name: Build & Run GoldenCalendarTests (iOS Simulator)
         working-directory: ios
         run: |
-          DEST=$(xcrun simctl list devices available | grep -m 1 -oE 'iPhone [0-9]+( Pro)?' || echo "iPhone 16")
-          echo "Using Simulator: $DEST"
+          SIM_ID=$(xcrun simctl list devices available | grep -m 1 -oE 'iPhone [0-9]+( Pro)? \([0-9A-F-]+\)' | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -n "$SIM_ID" ]; then
+            DEST_ARG="platform=iOS Simulator,id=$SIM_ID"
+          else
+            DEST_ARG="platform=iOS Simulator,name=iPhone 16 Pro"
+          fi
+          echo "Using Simulator destination: $DEST_ARG"
           xcodebuild test \
             -project GoldenCalendar.xcodeproj \
             -scheme GoldenCalendar \
-            -destination "platform=iOS Simulator,name=$DEST" \
-            CODE_SIGNING_ALLOWED=NO \
+            -destination "$DEST_ARG" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="-"

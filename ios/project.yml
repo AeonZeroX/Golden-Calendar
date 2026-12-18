@@ -27,7 +27,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.droid.sunrisecalendar.ios
-        PRODUCT_NAME: "Golden Calendar"
+        PRODUCT_NAME: GoldenCalendar
         INFOPLIST_KEY_CFBundleDisplayName: "Golden Calendar"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
