@@ -8,7 +8,7 @@ plugins {
 }
 
 base {
-  archivesName.set("SunriseCalendar")
+  archivesName.set("Golden-Calendar")
 }
 
 android {

@@ -1969,8 +1969,8 @@ class SunriseCalendarTest {
     fun shareService_buildsAppInviteScheduleTextAndNormalizesGoogleAndIcalUrls() {
         val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.15.0")
         assertTrue(invite.contains("Golden Calendar"))
-        assertTrue(invite.contains("https://aeonzerox.github.io/SunriseCalendar/"))
-        assertTrue(invite.contains("SunriseCalendar-release.apk"))
+        assertTrue(invite.contains("https://aeonzerox.github.io/Golden-Calendar/"))
+        assertTrue(invite.contains("Golden-Calendar-release.apk"))
 
         assertEquals(
             "https://calendar.google.com/calendar/ical/team%40gmail.com/public/basic.ics",
@@ -1995,7 +1995,7 @@ class SunriseCalendarTest {
             fromDate = anchorDate
         )
         assertTrue(summaryText.contains("Golden Calendar"))
-        assertTrue(summaryText.contains("https://aeonzerox.github.io/SunriseCalendar/"))
+        assertTrue(summaryText.contains("https://aeonzerox.github.io/Golden-Calendar/"))
 
         vm.setShareDialogOpen(true)
         assertTrue(vm.uiState.value.isShareDialogOpen)
@@ -2484,7 +2484,7 @@ class SunriseCalendarTest {
             includeDiagnostics = true,
             diagnostics = diag
         )
-        assertTrue(bugUrl.startsWith("https://github.com/AeonZeroX/SunriseCalendar/issues/new?"))
+        assertTrue(bugUrl.startsWith("https://github.com/AeonZeroX/Golden-Calendar/issues/new?"))
         assertTrue(bugUrl.contains("labels=bug"))
         assertTrue(bugUrl.contains("%5BBug%5D%20Widget%20does%20not%20refresh"))
         assertTrue(bugUrl.contains("Steps%20to%20Reproduce"))

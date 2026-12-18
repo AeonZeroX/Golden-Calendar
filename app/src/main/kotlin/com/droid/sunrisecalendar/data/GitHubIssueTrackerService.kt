@@ -50,7 +50,7 @@ data class FeedbackDiagnostics(
  * users can submit bugs and feature requests directly into GitHub Issues for easy tracking.
  */
 object GitHubIssueTrackerService {
-    const val REPO_SLUG = "AeonZeroX/SunriseCalendar"
+    const val REPO_SLUG = "AeonZeroX/Golden-Calendar"
     const val ISSUES_LIST_URL = "https://github.com/$REPO_SLUG/issues"
     const val NEW_ISSUE_BASE_URL = "https://github.com/$REPO_SLUG/issues/new"
 

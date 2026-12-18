@@ -1738,9 +1738,9 @@ object SunriseCalDavProtocolEngine {
  * Google Calendar & iCal (`.ics` / `webcal://`) feeds cleanly with Android's Share Sheet and FileProvider.
  */
 object SunriseCalendarShareService {
-    const val SPLASH_PAGE_URL = "https://aeonzerox.github.io/SunriseCalendar/"
-    const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
-    const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
+    const val SPLASH_PAGE_URL = "https://aeonzerox.github.io/Golden-Calendar/"
+    const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk"
+    const val RELEASES_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest"
 
     fun buildAppShareMessage(versionLabel: String = "v2.15.0"): String = buildString {
         appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")

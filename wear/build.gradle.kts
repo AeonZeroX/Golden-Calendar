@@ -4,7 +4,7 @@ plugins {
 }
 
 base {
-  archivesName.set("SunriseCalendar-wear")
+  archivesName.set("Golden-Calendar-wear")
 }
 
 android {

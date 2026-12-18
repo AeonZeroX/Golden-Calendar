@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION_TAG="${1:-v2.15.0}"
 DOCS_DIR="/storage/emulated/10/Documents"
-REPO_SLUG="AeonZeroX/SunriseCalendar"
+REPO_SLUG="AeonZeroX/Golden-Calendar"
 
 cd "$REPO_DIR"
 
@@ -39,11 +39,11 @@ git push origin "$VERSION_TAG"
 echo "4/4 Creating/updating GitHub Release $VERSION_TAG with signed APK & Play Store AAB..."
 ASSETS=()
 for f in \
-  "$DOCS_DIR/SunriseCalendar-release.apk" \
-  "$DOCS_DIR/SunriseCalendar-release.aab" \
-  "$DOCS_DIR/SunriseCalendar-wear-release.apk" \
-  "$DOCS_DIR/SunriseCalendar-wear-release.aab" \
-  "$DOCS_DIR/SunriseCalendar-debug.apk"; do
+  "$DOCS_DIR/Golden-Calendar-release.apk" \
+  "$DOCS_DIR/Golden-Calendar-release.aab" \
+  "$DOCS_DIR/Golden-Calendar-wear-release.apk" \
+  "$DOCS_DIR/Golden-Calendar-wear-release.aab" \
+  "$DOCS_DIR/Golden-Calendar-debug.apk"; do
   if [ -f "$f" ]; then
     ASSETS+=("$f")
   fi
@@ -63,6 +63,6 @@ fi
 
 echo ""
 echo "Done! Your Golden Calendar site and downloads are publishing:"
-echo "  Splash Page:    https://aeonzerox.github.io/SunriseCalendar/"
+echo "  Splash Page:    https://aeonzerox.github.io/Golden-Calendar/"
 echo "  Latest Release: https://github.com/$REPO_SLUG/releases/latest"
-echo "  Direct APK:     https://github.com/$REPO_SLUG/releases/latest/download/SunriseCalendar-release.apk"
+echo "  Direct APK:     https://github.com/$REPO_SLUG/releases/latest/download/Golden-Calendar-release.apk"

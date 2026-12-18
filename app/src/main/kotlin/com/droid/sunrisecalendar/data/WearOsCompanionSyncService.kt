@@ -45,7 +45,7 @@ object WearOsCompanionSyncService {
     const val CAPABILITY_PHONE_APP = "sunrise_calendar_phone_app"
 
     const val WEAR_APK_DOWNLOAD_URL =
-        "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk"
+        "https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk"
 
     data class WearActionCommand(
         val actionPath: String,
