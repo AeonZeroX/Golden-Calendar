@@ -22,11 +22,11 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 /**
- * Wearable Data Layer bridge between Sunrise Calendar on Phone/Googlebook (`:app`) and Pixel Watch (`:wear`).
+ * Wearable Data Layer bridge between Golden Calendar on Android Phone/Googlebook (`:app`) and the Wear OS Companion App (`:wear`).
  *
  * Keeps both devices synchronized over Google Play Services Wearable DataClient & MessageClient:
  * - Phone -> Watch: pushes compact JSON snapshot at [PATH_SYNC_SNAPSHOT] containing upcoming 72-hour
- *   events, open tasks, live hourly weather, theme accent, and Pixel Watch complication preferences.
+ *   events, open tasks, live ZIP/location-linked weather, theme accent, and Wear OS complication preferences.
  * - Watch -> Phone: parses wrist RSVP updates, task check-offs, voice/quick-add events, snoozes,
  *   and manual sync pings arriving via [SunrisePhoneWearListenerService].
  */
@@ -71,7 +71,7 @@ object WearOsCompanionSyncService {
 
     /**
      * Serializes the next 72 hours of events, active tasks, live weather, and Wear OS settings
-     * into a compact JSON snapshot consumed by the Pixel Watch app, Tile, and Watch Face Complication.
+     * into a compact JSON snapshot consumed by the Wear OS companion app, Tile, and Watch Face Complication.
      */
     fun serializeSyncSnapshotJson(
         events: List<CalendarEvent>,
@@ -137,7 +137,7 @@ object WearOsCompanionSyncService {
         }""".replace("\n", "").replace("            ", "")
     }
 
-    /** Formats concise Pixel Watch face complication text for SHORT_TEXT and LONG_TEXT slots. */
+    /** Formats concise Wear OS watch face complication text for SHORT_TEXT and LONG_TEXT slots. */
     fun buildWatchFaceComplicationText(
         events: List<CalendarEvent>,
         weather: DailyWeather,
@@ -187,7 +187,7 @@ object WearOsCompanionSyncService {
         }
     }
 
-    /** Parses an incoming JSON command sent from Pixel Watch to Phone over Wearable MessageClient. */
+    /** Parses an incoming JSON command sent from Wear OS companion app to Phone over Wearable MessageClient. */
     fun parseWearActionPayload(actionPath: String, rawJson: String): WearActionCommand {
         val clean = rawJson.trim()
         val obj = runCatching { JSONObject(clean) }.getOrNull()
@@ -225,12 +225,12 @@ object WearOsCompanionSyncService {
                 val status = command.rsvpStatus ?: return "Ignored invalid watch RSVP"
                 if (command.eventId.isBlank()) return "Missing event ID for watch RSVP"
                 repository.updateRsvpStatus(command.eventId, status)
-                "Pixel Watch RSVP updated to ${status.label}"
+                "Wear OS RSVP updated to ${status.label}"
             }
             PATH_ACTION_TOGGLE_TASK -> {
                 if (command.eventId.isBlank()) return "Missing task ID for watch toggle"
                 repository.toggleTaskCompleted(command.eventId)
-                "Pixel Watch updated task completion"
+                "Wear OS updated task completion"
             }
             PATH_ACTION_QUICK_EVENT -> {
                 val title = command.quickTitle.trim().ifBlank { "Quick Watch Reminder" }
@@ -240,26 +240,26 @@ object WearOsCompanionSyncService {
                 val created = CalendarEvent(
                     id = "",
                     title = title.removePrefix("Task:").removePrefix("task:").trim().ifBlank { title },
-                    description = "Added from Pixel Watch (Wear OS)",
+                    description = "Added from Wear OS Companion App",
                     date = today,
                     startTime = roundedStart,
                     endTime = if (endTime.isBefore(roundedStart)) LocalTime.of(23, 59) else endTime,
                     platform = if (isTask) IntegrationPlatform.TASKS else IntegrationPlatform.GOOGLE_CALENDAR,
                     color = if (isTask) EventColor.EMERALD_TEAL else EventColor.SUNRISE_CORAL,
-                    tags = listOf("#wearos", "#pixel-watch")
+                    tags = listOf("#wearos", "#companion")
                 )
                 repository.saveEvent(created)
-                "Added \"${created.title}\" from Pixel Watch"
+                "Added \"${created.title}\" from Wear OS"
             }
             PATH_ACTION_SNOOZE -> {
-                "Snoozed Pixel Watch reminder by ${command.snoozeMinutes} min"
+                "Snoozed Wear OS reminder by ${command.snoozeMinutes} min"
             }
-            else -> "Synced with Pixel Watch"
+            else -> "Synced with Wear OS Companion"
         }
     }
 
     /**
-     * Pushes the current schedule + weather snapshot to any paired Wear OS / Pixel Watch via
+     * Pushes the current schedule + weather snapshot to any paired Wear OS companion watch via
      * Google Play Services Wearable DataClient. Must be called off the main thread.
      */
     fun pushSnapshotToWatch(
@@ -310,18 +310,18 @@ object WearOsCompanionSyncService {
                 isWatchPaired = false,
                 connectedWatchName = "",
                 syncedEventsCount = syncedCount,
-                lastSyncedLabel = "Snapshot queued ($syncedCount items) · will deliver when Pixel Watch connects"
+                lastSyncedLabel = "Snapshot queued ($syncedCount items) · will deliver when Wear OS watch connects"
             )
             else -> WearWatchSyncStatus(
                 isWatchPaired = false,
                 connectedWatchName = "",
                 syncedEventsCount = syncedCount,
-                lastSyncedLabel = "Wear OS bridge ready ($syncedCount items staged) · pair Pixel Watch to sync live"
+                lastSyncedLabel = "Wear OS companion bridge ready ($syncedCount items staged) · pair Wear OS watch to sync live"
             )
         }
     }
 
-    /** Discovers a paired Wear OS watch node name (e.g. "Google Pixel Watch 3") if connected. */
+    /** Discovers a paired Wear OS watch node name if connected. */
     fun discoverConnectedWatchName(context: Context): String = runCatching {
         val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 3, TimeUnit.SECONDS)
         nodes.firstOrNull { it.isNearby }?.displayName

@@ -672,7 +672,7 @@ class CalendarViewModel(
         repository.saveAppCustomization(updated)
         _uiState.value = _uiState.value.copy(
             appCustomization = updated,
-            lastSyncStatus = if (updated.wearSyncEnabled) "Pixel Watch Wear OS sync enabled" else "Pixel Watch Wear OS sync paused"
+            lastSyncStatus = if (updated.wearSyncEnabled) "Wear OS companion sync enabled" else "Wear OS companion sync paused"
         )
         onWidgetChanged()
     }
@@ -707,7 +707,7 @@ class CalendarViewModel(
         repository.saveAppCustomization(updated)
         _uiState.value = _uiState.value.copy(
             appCustomization = updated,
-            lastSyncStatus = "Pixel Watch complication set to ${style.label}"
+            lastSyncStatus = "Wear OS complication set to ${style.label}"
         )
         onWidgetChanged()
     }

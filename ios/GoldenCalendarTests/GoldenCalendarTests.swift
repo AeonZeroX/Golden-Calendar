@@ -124,4 +124,77 @@ final class GoldenCalendarTests: XCTestCase {
         XCTAssertEqual(store.userProfile.bio, "Golden Calendar Creator")
         XCTAssertEqual(store.primaryAccountDisplay.email, "aeon.profile@gmail.com")
     }
+
+    @MainActor
+    func testWatchOSCompanionSnapshotComplicationsAndActions() {
+        let store = CalendarStore()
+        let now = Date()
+        let upcomingStart = now.addingTimeInterval(20 * 60)
+        let upcomingEnd = upcomingStart.addingTimeInterval(30 * 60)
+        let testEvent = GoldenEvent(
+            id: "watch-test-ev-1",
+            title: "watchOS Design Review",
+            startDate: upcomingStart,
+            endDate: upcomingEnd,
+            platform: .appleICloud,
+            location: "Apple Park"
+        )
+        let testTask = GoldenEvent(
+            id: "watch-test-task-1",
+            title: "Sync Apple Watch Complication",
+            startDate: upcomingStart.addingTimeInterval(3600),
+            endDate: upcomingEnd.addingTimeInterval(3600),
+            platform: .tasks,
+            isTask: true
+        )
+        store.events = [testEvent, testTask]
+
+        // 1. Serialize & round-trip WatchCalendarSnapshot
+        let snapshot = store.buildWatchSnapshot(now: now)
+        XCTAssertEqual(snapshot.events.count, 2)
+        let encoded = snapshot.toJSONString()
+        XCTAssertNotNil(encoded)
+        let decoded = WatchCalendarSnapshot.fromJSONString(encoded ?? "")
+        XCTAssertEqual(decoded?.events.count, 2)
+
+        // 2. Countdown & all 3 Watch Face Complication styles
+        let next = snapshot.nextUpcomingEvent(now: now)
+        XCTAssertEqual(next?.id, "watch-test-ev-1")
+        XCTAssertEqual(snapshot.formatCountdownLabel(for: next!, now: now), "In 20 min")
+        for style in WatchComplicationStyle.allCases {
+            var copy = snapshot
+            copy.complicationStyle = style
+            let (shortText, longText) = copy.buildComplicationText(now: now)
+            XCTAssertFalse(shortText.isEmpty)
+            XCTAssertFalse(longText.isEmpty)
+        }
+
+        // 3. Apply watchOS companion actions (RSVP, Task Toggle, Quick Add, Snooze)
+        let rsvpAction = WatchCompanionAction(type: .rsvp, eventId: "watch-test-ev-1", rsvpStatus: "MAYBE")
+        let rsvpDict = rsvpAction.toMessageDictionary()
+        XCTAssertEqual(WatchCompanionAction.fromMessageDictionary(rsvpDict), rsvpAction)
+        let rsvpMsg = store.applyWatchAction(rsvpAction, now: now)
+        XCTAssertTrue(rsvpMsg.contains("Maybe"))
+        XCTAssertEqual(store.events.first(where: { $0.id == "watch-test-ev-1" })?.rsvpStatus, .maybe)
+
+        let taskMsg = store.applyWatchAction(WatchCompanionAction(type: .toggleTask, eventId: "watch-test-task-1"), now: now)
+        XCTAssertTrue(taskMsg.contains("task"))
+        XCTAssertTrue(store.events.first(where: { $0.id == "watch-test-task-1" })?.isCompleted == true)
+        let progress = store.buildWatchSnapshot(now: now).dailyProgressFraction(now: now)
+        XCTAssertEqual(progress.completed, 1)
+        XCTAssertEqual(progress.total, 2)
+
+        let quickMsg = store.applyWatchAction(
+            WatchCompanionAction(type: .quickEvent, quickTitle: "Walk the dog", durationMinutes: 30),
+            now: now
+        )
+        XCTAssertTrue(quickMsg.contains("Walk the dog"))
+        XCTAssertTrue(store.events.contains(where: { $0.title == "Walk the dog" && $0.tags.contains("#watchos") }))
+
+        let snoozeMsg = store.applyWatchAction(
+            WatchCompanionAction(type: .snooze, eventId: "watch-test-ev-1", snoozeMinutes: 10),
+            now: now
+        )
+        XCTAssertTrue(snoozeMsg.contains("10 min"))
+    }
 }

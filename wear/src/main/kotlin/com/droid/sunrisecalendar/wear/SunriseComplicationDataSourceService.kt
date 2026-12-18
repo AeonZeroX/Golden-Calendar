@@ -12,7 +12,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 
 /**
- * Pixel Watch Face Complication Provider for Sunrise Calendar.
+ * Wear OS Watch Face Complication Provider for Golden Calendar.
  * Supports:
  * - SHORT_TEXT: next event time/countdown or live weather
  * - LONG_TEXT: next event time + title + hourly weather

@@ -9,9 +9,9 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.WearableListenerService
 
 /**
- * Receives real-time schedule & weather snapshots pushed from Sunrise Calendar on the phone
- * over Wearable DataClient, persists them offline on the watch, and immediately refreshes
- * the Pixel Watch Tile and Watch Face Complication.
+ * Receives real-time schedule & weather snapshots pushed from Golden Calendar on the paired Android phone
+ * over Wearable DataClient, persists them offline on the Wear OS watch, and immediately refreshes
+ * the Wear OS Tile and Watch Face Complication.
  */
 class SunriseWearListenerService : WearableListenerService() {
 

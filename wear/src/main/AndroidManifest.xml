@@ -14,9 +14,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SunriseWear">
 
+        <!-- Companion app paired with the main Android Golden Calendar app (com.droid.sunrisecalendar) -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
-            android:value="true" />
+            android:value="false" />
 
         <activity
             android:name=".SunriseWearActivity"
@@ -29,7 +30,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Pixel Watch / Wear OS Glanceable Agenda & Weather Tile -->
+        <!-- Wear OS Companion Glanceable Agenda & Weather Tile -->
         <service
             android:name=".SunriseWearTileService"
             android:description="@string/wear_tile_description"
@@ -45,7 +46,7 @@
                 android:resource="@drawable/ic_sunrise_watch" />
         </service>
 
-        <!-- Pixel Watch Face Complication (SHORT_TEXT, LONG_TEXT & RANGED_VALUE) -->
+        <!-- Wear OS Watch Face Complication (SHORT_TEXT, LONG_TEXT & RANGED_VALUE) -->
         <service
             android:name=".SunriseComplicationDataSourceService"
             android:exported="true"
@@ -63,7 +64,7 @@
                 android:value="900" />
         </service>
 
-        <!-- Wearable Data Layer Listener for real-time Phone -> Pixel Watch schedule & weather sync -->
+        <!-- Wearable Data Layer Listener for real-time Android Phone -> Wear OS Companion schedule & weather sync -->
         <service
             android:name=".SunriseWearListenerService"
             android:exported="true">

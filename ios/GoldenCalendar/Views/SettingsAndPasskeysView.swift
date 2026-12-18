@@ -323,8 +323,63 @@ struct SettingsAndPasskeysView: View {
                 }
             }
 
-            // Section 4: Feedback & GitHub Issues
-            Section("4 · Feedback & GitHub Issue Tracker") {
+            // Section 4: watchOS Companion App (Apple Watch)
+            Section("4 · watchOS Companion App (Apple Watch)") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(
+                        store.watchBridge.isPaired ? "Apple Watch Paired" : "watchOS Companion Bridge Ready",
+                        systemImage: store.watchBridge.isPaired ? "applewatch.radiowaves.left.and.right" : "applewatch"
+                    )
+                    .font(.subheadline.weight(.bold))
+                    Text(store.watchBridge.lastSyncedLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button {
+                    store.syncToAppleWatchNow()
+                } label: {
+                    Label("Sync Schedule & Weather to Apple Watch", systemImage: "arrow.triangle.2.circlepath")
+                        .frame(maxWidth: .infinity)
+                        .fontWeight(.bold)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+
+                Picker("Watch Face Complication", selection: $store.watchComplicationStyle) {
+                    ForEach(WatchComplicationStyle.allCases) { style in
+                        Text(style.label).tag(style)
+                    }
+                }
+                .onChange(of: store.watchComplicationStyle) { _, _ in
+                    store.persist()
+                    store.syncToAppleWatchNow()
+                }
+
+                Toggle("Auto-Sync to Apple Watch", isOn: $store.watchSyncEnabled)
+                    .onChange(of: store.watchSyncEnabled) { _, _ in
+                        store.persist()
+                        store.syncToAppleWatchNow()
+                    }
+                Toggle("Live Weather on Watch Complication", isOn: $store.watchShowWeatherOnComplication)
+                    .onChange(of: store.watchShowWeatherOnComplication) { _, _ in
+                        store.persist()
+                        store.syncToAppleWatchNow()
+                    }
+                Toggle("Wrist Haptic Reminders & +10m Snooze", isOn: $store.watchHapticReminders)
+                    .onChange(of: store.watchHapticReminders) { _, _ in
+                        store.persist()
+                        store.syncToAppleWatchNow()
+                    }
+                Toggle("Quick Wrist RSVP, Tasks & Dictation Add", isOn: $store.watchQuickActionsEnabled)
+                    .onChange(of: store.watchQuickActionsEnabled) { _, _ in
+                        store.persist()
+                        store.syncToAppleWatchNow()
+                    }
+            }
+
+            // Section 5: Feedback & GitHub Issues
+            Section("5 · Feedback & GitHub Issue Tracker") {
                 Link(destination: URL(string: "https://github.com/AeonZeroX/Golden-Calendar/issues/new?labels=bug&title=%5BBug%5D%20%5BiOS%5D%20")!) {
                     Label("Report a Bug on GitHub", systemImage: "ladybug.fill")
                 }
@@ -336,8 +391,8 @@ struct SettingsAndPasskeysView: View {
                 }
             }
 
-            // Section 5: Verified Account Purge
-            Section("5 · Verified Account Purge") {
+            // Section 6: Verified Account Purge
+            Section("6 · Verified Account Purge") {
                 Text("Type PURGE below to disconnect all saved emails, social handles, and passkeys.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

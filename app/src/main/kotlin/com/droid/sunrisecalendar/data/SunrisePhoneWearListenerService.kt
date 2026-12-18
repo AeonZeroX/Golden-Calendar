@@ -6,7 +6,7 @@ import com.google.android.gms.wearable.WearableListenerService
 import java.time.LocalDate
 
 /**
- * Receives real-time messages sent from the Pixel Watch (`:wear`) app over Google Play Services
+ * Receives real-time messages sent from the Wear OS companion (`:wear`) app over Google Play Services
  * Wearable MessageClient (wrist RSVPs, task check-offs, quick-add events, snoozes, and sync pings).
  */
 class SunrisePhoneWearListenerService : WearableListenerService() {

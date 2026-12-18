@@ -2109,7 +2109,7 @@ class SunriseCalendarTest {
         val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
         val vm = CalendarViewModel(repo, initialDate = anchorDate)
 
-        // 1. Serialize snapshot for Pixel Watch (events + live weather + Wear OS settings)
+        // 1. Serialize snapshot for Wear OS Companion (events + live weather + Wear OS settings)
         val state = vm.uiState.value
         val snapshotJson = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.serializeSyncSnapshotJson(
             events = repo.rawEvents.value,
@@ -2121,7 +2121,7 @@ class SunriseCalendarTest {
         assertTrue(snapshotJson.contains("\"complicationStyle\":\"WEATHER_AND_NEXT\""))
         assertTrue(snapshotJson.contains("\"events\":["))
 
-        // 2. Complication text across all 3 Pixel Watch face styles
+        // 2. Complication text across all 3 Wear OS watch face styles
         com.droid.sunrisecalendar.model.WearComplicationStyle.entries.forEach { style ->
             vm.setWearComplicationStyle(style)
             val (shortText, longText) = com.droid.sunrisecalendar.data.WearOsCompanionSyncService.buildWatchFaceComplicationText(

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION_TAG="${1:-v2.18.0}"
+VERSION_TAG="${1:-v2.19.0}"
 DOCS_DIR="/storage/emulated/10/Documents"
 REPO_SLUG="AeonZeroX/Golden-Calendar"
 
@@ -57,7 +57,7 @@ else
   gh release create "$VERSION_TAG" "${ASSETS[@]}" \
     --repo "$REPO_SLUG" \
     --title "Golden Calendar $VERSION_TAG" \
-    --notes "Signed Android Release APK, Play Store App Bundle (.aab), Wear OS Pixel Watch APK/AAB, and Debug APK for Golden Calendar $VERSION_TAG." \
+    --notes "Signed Android Release APK, Play Store App Bundle (.aab), Wear OS Companion APK/AAB, and Debug APK for Golden Calendar $VERSION_TAG." \
     --latest
 fi
 

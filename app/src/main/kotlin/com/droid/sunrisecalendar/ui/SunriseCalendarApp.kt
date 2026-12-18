@@ -449,7 +449,7 @@ fun SunriseCalendarApp(
                 )
             }
 
-            // Pixel Watch & Wear OS Companion Hub Modal
+            // Wear OS Companion App Hub Modal
             if (state.isWearOsDialogOpen) {
                 WearOsCompanionDialog(
                     appCustomization = state.appCustomization,
@@ -4033,7 +4033,7 @@ private fun SunriseNavigationDrawerSheet(
                     .height(48.dp)
             )
             NavigationDrawerItem(
-                label = { Text("Pixel Watch · Wear OS", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF00897B)) },
+                label = { Text("Wear OS Companion", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF00897B)) },
                 icon = { Icon(Icons.Default.Watch, contentDescription = null, tint = Color(0xFF00897B)) },
                 selected = false,
                 onClick = onOpenWearOs,

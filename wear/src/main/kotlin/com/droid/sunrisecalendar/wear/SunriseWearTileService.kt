@@ -20,7 +20,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
- * Pixel Watch / Wear OS Glanceable Agenda & Weather Tile.
+ * Wear OS Companion Glanceable Agenda & Weather Tile.
  * Swipe from the watch face to see your live weather, next 2 upcoming events, and a + Quick Add chip.
  */
 class SunriseWearTileService : TileService() {
@@ -153,6 +153,6 @@ class SunriseWearTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "v2.18.0"
+        private const val RESOURCES_VERSION = "v2.19.0"
     }
 }

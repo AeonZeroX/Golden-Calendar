@@ -52,7 +52,7 @@ class WearCalendarStoreTest {
               "events": [
                 {
                   "id": "ev-1",
-                  "title": "Pixel Watch Design Review",
+                  "title": "Wear OS Design Review",
                   "date": "2026-12-17",
                   "startTime": "10:00",
                   "endTime": "10:45",
@@ -68,7 +68,7 @@ class WearCalendarStoreTest {
                 },
                 {
                   "id": "task-1",
-                  "title": "Charge Pixel Watch",
+                  "title": "Charge Wear OS Watch",
                   "date": "2026-12-17",
                   "startTime": "18:00",
                   "endTime": "18:30",

@@ -81,9 +81,9 @@ private enum class WearPreviewSurface(val label: String) {
 }
 
 /**
- * Interactive Pixel Watch & Wear OS Companion Hub inside Sunrise Calendar.
+ * Interactive Wear OS Companion Hub inside Golden Calendar for Android.
  * Lets users preview their live Watch App, Wear OS Tile, and Watch Face Complication,
- * trigger instant Wearable Data Layer sync, and customize Pixel Watch features.
+ * trigger instant Wearable Data Layer sync, and customize Wear OS companion features.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -173,14 +173,14 @@ fun WearOsCompanionDialog(
                             }
                             Column {
                                 Text(
-                                    text = "WEAR OS · PIXEL WATCH",
+                                    text = "WEAR OS COMPANION APP",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White.copy(alpha = 0.85f),
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Golden Calendar for Pixel Watch",
+                                    text = "Golden Calendar for Wear OS",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
@@ -204,7 +204,7 @@ fun WearOsCompanionDialog(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Live Round Pixel Watch Preview + Surface Selector
+                    // Live Round Wear OS Watch Preview + Surface Selector
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -223,7 +223,7 @@ fun WearOsCompanionDialog(
                             }
                         }
 
-                        // Round Pixel Watch Bezel Mockup
+                        // Round Wear OS Bezel Mockup
                         Box(
                             modifier = Modifier
                                 .size(216.dp)
@@ -231,7 +231,7 @@ fun WearOsCompanionDialog(
                                 .background(Color(0xFF0A0C10))
                                 .border(5.dp, Color(0xFF2D3440), CircleShape)
                                 .padding(14.dp)
-                                .testTag("pixel_watch_live_preview"),
+                                .testTag("wear_os_live_preview"),
                             contentAlignment = Alignment.Center
                         ) {
                             when (previewSurface) {
@@ -487,7 +487,7 @@ fun WearOsCompanionDialog(
                                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (wearSyncStatus.syncInProgress) "Syncing to Pixel Watch…" else "Sync Schedule & Weather to Pixel Watch",
+                                    text = if (wearSyncStatus.syncInProgress) "Syncing to Wear OS…" else "Sync Schedule & Weather to Wear OS",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -497,7 +497,7 @@ fun WearOsCompanionDialog(
 
                     // Watch Face Complication Style Selector
                     Text(
-                        text = "PIXEL WATCH FACE COMPLICATION",
+                        text = "WEAR OS WATCH FACE COMPLICATION",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = SunriseTextSecondary,
@@ -519,9 +519,9 @@ fun WearOsCompanionDialog(
 
                     HorizontalDivider(color = SunriseDivider)
 
-                    // Wear OS Feature Toggles
+                    // Wear OS Companion Feature Toggles
                     WearToggleRow(
-                        title = "Auto-Sync to Pixel Watch",
+                        title = "Auto-Sync to Wear OS Watch",
                         subtitle = "Push agenda, social events & tasks automatically via Wearable Data Layer",
                         checked = appCustomization.wearSyncEnabled,
                         tag = "wear_sync_enabled_switch",
@@ -529,14 +529,14 @@ fun WearOsCompanionDialog(
                     )
                     WearToggleRow(
                         title = "Live Weather on Watch Tile & Complication",
-                        subtitle = "Shows hourly Open-Meteo / OpenWeather conditions right on your wrist",
+                        subtitle = "Shows ZIP/location-linked weather conditions right on your Wear OS wrist",
                         checked = appCustomization.wearShowWeatherOnTile,
                         tag = "wear_show_weather_switch",
                         onCheckedChange = { onToggleWearShowWeather() }
                     )
                     WearToggleRow(
                         title = "Wrist Haptic Reminders & 10-Min Snooze",
-                        subtitle = "Gentle Pixel Watch vibration alerts with one-tap snooze before meetings",
+                        subtitle = "Gentle Wear OS vibration alerts with one-tap snooze before meetings",
                         checked = appCustomization.wearHapticReminders,
                         tag = "wear_haptic_reminders_switch",
                         onCheckedChange = { onToggleWearHapticReminders() }
@@ -551,7 +551,7 @@ fun WearOsCompanionDialog(
 
                     HorizontalDivider(color = SunriseDivider)
 
-                    // Install Wear OS Watch App Card
+                    // Install Wear OS Companion App Card
                     Surface(
                         color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(12.dp),
@@ -564,13 +564,13 @@ fun WearOsCompanionDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Install Golden Calendar on Your Pixel Watch",
+                                text = "Install Golden Calendar Companion on Wear OS",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary
                             )
                             Text(
-                                text = "Both Phone & Wear OS apps share the same package ID and signature so Wearable Data Layer syncs automatically once installed on your Pixel Watch.",
+                                text = "The Wear OS companion app pairs directly with this Android app using the same package ID and signing key so Wearable Data Layer syncs automatically.",
                                 fontSize = 11.sp,
                                 color = SunriseTextSecondary,
                                 lineHeight = 15.sp
@@ -592,7 +592,7 @@ fun WearOsCompanionDialog(
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp), tint = SunriseCoral)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Get Signed Pixel Watch APK (Wear OS)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SunriseCoral)
+                                Text("Get Signed Wear OS Companion APK", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SunriseCoral)
                             }
                         }
                     }

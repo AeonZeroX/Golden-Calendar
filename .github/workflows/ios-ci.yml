@@ -1,4 +1,4 @@
-name: Golden Calendar iOS CI (SwiftUI + WidgetKit)
+name: Golden Calendar iOS & watchOS CI (SwiftUI + WidgetKit)
 
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
-      - name: Build & Run GoldenCalendarTests (iOS Simulator)
+      - name: Build & Run GoldenCalendarTests (iOS + Embedded watchOS Companion)
         working-directory: ios
         run: |
           SIM_ID=$(xcrun simctl list devices available | grep -m 1 -oE 'iPhone [0-9]+( Pro)? \([0-9A-F-]+\)' | grep -oE '[0-9A-F-]{36}' || true)
@@ -35,10 +35,27 @@ jobs:
           else
             DEST_ARG="platform=iOS Simulator,name=iPhone 16 Pro"
           fi
-          echo "Using Simulator destination: $DEST_ARG"
+          echo "Using iOS Simulator destination: $DEST_ARG"
           xcodebuild test \
             -project GoldenCalendar.xcodeproj \
             -scheme GoldenCalendar \
             -destination "$DEST_ARG" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="-"
+
+      - name: Build watchOS Companion App & Watch Face Complications (watchOS Simulator)
+        working-directory: ios
+        run: |
+          WATCH_ID=$(xcrun simctl list devices available | grep -m 1 -oE 'Apple Watch[^\(]+\([0-9A-F-]+\)' | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -n "$WATCH_ID" ]; then
+            WATCH_DEST="platform=watchOS Simulator,id=$WATCH_ID"
+          else
+            WATCH_DEST="generic/platform=watchOS Simulator"
+          fi
+          echo "Using watchOS Simulator destination: $WATCH_DEST"
+          xcodebuild build \
+            -project GoldenCalendar.xcodeproj \
+            -scheme GoldenCalendarWatch \
+            -destination "$WATCH_DEST" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="-"

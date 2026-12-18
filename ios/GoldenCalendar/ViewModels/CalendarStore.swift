@@ -22,6 +22,11 @@ final class CalendarStore: ObservableObject {
     @Published var uiScaleFactor: Double = 1.0
     @Published var layoutOverride: AppleLayoutOverride = .autoDetect
     @Published var foldableThirdPanelDock: AppleFoldableThirdPanelDock = .bottomDock
+    @Published var watchSyncEnabled: Bool = true
+    @Published var watchShowWeatherOnComplication: Bool = true
+    @Published var watchHapticReminders: Bool = true
+    @Published var watchQuickActionsEnabled: Bool = true
+    @Published var watchComplicationStyle: WatchComplicationStyle = .weatherAndNext
 
     @Published var userProfile: UserProfileData = UserProfileData()
     @Published var googleEmail: String = ""
@@ -34,6 +39,7 @@ final class CalendarStore: ObservableObject {
     @Published var passkeys: [StoredPasskey] = []
     @Published var statusBanner: String = "Ready · Sync Apple iCloud, Google, Outlook & Social Events"
 
+    let watchBridge = WatchCompanionBridge()
     private let eventKit = EventKitSyncService()
     private let passkeyService = ApplePasskeyService()
     private let defaults = UserDefaults.standard
@@ -43,6 +49,11 @@ final class CalendarStore: ObservableObject {
         loadPersisted()
         if events.isEmpty {
             events = Self.starterEvents()
+        }
+        watchBridge.onReceiveAction = { [weak self] action in
+            guard let self else { return }
+            let summary = self.applyWatchAction(action)
+            self.statusBanner = summary
         }
         publishWidgetSnapshot()
     }
@@ -158,7 +169,114 @@ final class CalendarStore: ObservableObject {
         guard let idx = events.firstIndex(where: { $0.id == event.id }) else { return }
         events[idx].rsvpStatus = status
         persist()
+        publishWidgetSnapshot()
         statusBanner = "RSVP updated to \(status.label)"
+    }
+
+    func buildWatchSnapshot(now: Date = Date()) -> WatchCalendarSnapshot {
+        let cal = Calendar.current
+        let startToday = cal.startOfDay(for: now)
+        let windowEnd = cal.date(byAdding: .day, value: 4, to: startToday) ?? now.addingTimeInterval(3 * 86400)
+        let upcoming = filteredEvents
+            .filter { $0.endDate >= startToday && $0.startDate <= windowEnd }
+            .prefix(24)
+            .map { ev in
+                WatchCalendarEvent(
+                    id: ev.id,
+                    title: ev.title,
+                    startDate: ev.startDate,
+                    endDate: ev.endDate,
+                    isAllDay: ev.isAllDay,
+                    location: ev.location,
+                    platform: ev.platform.rawValue,
+                    platformLabel: ev.platform.shortLabel,
+                    rsvpStatus: ev.rsvpStatus.rawValue,
+                    isTask: ev.isTask,
+                    isCompleted: ev.isCompleted,
+                    meetingURL: ev.meetingURL
+                )
+            }
+
+        let tempStr = weather.formattedTemp(weather.afternoonTempF, useCelsius: useCelsius)
+        let watchWeather = WatchWeatherSnapshot(
+            location: weather.locationName,
+            tempDisplay: tempStr,
+            symbolName: weather.symbolName,
+            condition: weather.condition,
+            summary: "\(tempStr) · \(weather.condition)"
+        )
+        return WatchCalendarSnapshot(
+            version: 1,
+            updatedAt: now,
+            useCelsius: useCelsius,
+            showWeatherOnComplication: watchShowWeatherOnComplication,
+            hapticReminders: watchHapticReminders,
+            quickActionsEnabled: watchQuickActionsEnabled,
+            complicationStyle: watchComplicationStyle,
+            weather: watchWeather,
+            events: Array(upcoming)
+        )
+    }
+
+    func syncToAppleWatchNow() {
+        guard watchSyncEnabled else {
+            watchBridge.lastSyncedLabel = "watchOS companion sync paused in settings"
+            return
+        }
+        let snapshot = buildWatchSnapshot()
+        watchBridge.pushSnapshot(snapshot)
+        statusBanner = watchBridge.lastSyncedLabel
+    }
+
+    @discardableResult
+    func applyWatchAction(_ action: WatchCompanionAction, now: Date = Date()) -> String {
+        let summary: String
+        switch action.type {
+        case .rsvp:
+            if let status = RsvpStatus(rawValue: action.rsvpStatus.uppercased()),
+               let idx = events.firstIndex(where: { $0.id == action.eventId }) {
+                events[idx].rsvpStatus = status
+                persist()
+                summary = "watchOS RSVP updated to \(status.label)"
+            } else {
+                summary = "Ignored invalid watch RSVP"
+            }
+        case .toggleTask:
+            if let idx = events.firstIndex(where: { $0.id == action.eventId }) {
+                events[idx].isCompleted.toggle()
+                persist()
+                summary = "watchOS updated task completion"
+            } else {
+                summary = "Missing task for watch toggle"
+            }
+        case .quickEvent:
+            let rawTitle = action.quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = rawTitle.isEmpty ? "Quick Watch Reminder" : rawTitle
+            let isTask = title.lowercased().hasPrefix("task:")
+            let cleanTitle = isTask
+                ? String(title.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+                : title
+            let start = now.addingTimeInterval(5 * 60)
+            let mins = max(15, min(240, action.durationMinutes))
+            let created = GoldenEvent(
+                title: cleanTitle.isEmpty ? title : cleanTitle,
+                startDate: start,
+                endDate: start.addingTimeInterval(TimeInterval(mins * 60)),
+                platform: isTask ? .tasks : .appleICloud,
+                isTask: isTask,
+                notes: "Added from watchOS Companion App",
+                tags: ["#watchos", "#companion"]
+            )
+            events.append(created)
+            persist()
+            summary = "Added \"\(created.title)\" from watchOS"
+        case .snooze:
+            summary = "Snoozed watchOS reminder by \(max(5, min(60, action.snoozeMinutes))) min"
+        case .requestSync:
+            summary = "Synced with watchOS Companion"
+        }
+        publishWidgetSnapshot()
+        return summary
     }
 
     func syncAppleEventKitCalendars() async {
@@ -275,6 +393,11 @@ final class CalendarStore: ObservableObject {
         defaults.set(uiScaleFactor, forKey: "gc_ui_scale")
         defaults.set(layoutOverride.rawValue, forKey: "gc_layout_override")
         defaults.set(foldableThirdPanelDock.rawValue, forKey: "gc_foldable_dock")
+        defaults.set(watchSyncEnabled, forKey: "gc_watch_sync_enabled")
+        defaults.set(watchShowWeatherOnComplication, forKey: "gc_watch_show_weather")
+        defaults.set(watchHapticReminders, forKey: "gc_watch_haptic_reminders")
+        defaults.set(watchQuickActionsEnabled, forKey: "gc_watch_quick_actions")
+        defaults.set(watchComplicationStyle.rawValue, forKey: "gc_watch_complication_style")
         if let pkData = try? JSONEncoder().encode(passkeys) {
             defaults.set(pkData, forKey: "gc_passkeys_v1")
         }
@@ -319,6 +442,22 @@ final class CalendarStore: ObservableObject {
            let dk = AppleFoldableThirdPanelDock(rawValue: rawDock) {
             foldableThirdPanelDock = dk
         }
+        if defaults.object(forKey: "gc_watch_sync_enabled") != nil {
+            watchSyncEnabled = defaults.bool(forKey: "gc_watch_sync_enabled")
+        }
+        if defaults.object(forKey: "gc_watch_show_weather") != nil {
+            watchShowWeatherOnComplication = defaults.bool(forKey: "gc_watch_show_weather")
+        }
+        if defaults.object(forKey: "gc_watch_haptic_reminders") != nil {
+            watchHapticReminders = defaults.bool(forKey: "gc_watch_haptic_reminders")
+        }
+        if defaults.object(forKey: "gc_watch_quick_actions") != nil {
+            watchQuickActionsEnabled = defaults.bool(forKey: "gc_watch_quick_actions")
+        }
+        if let rawStyle = defaults.string(forKey: "gc_watch_complication_style"),
+           let style = WatchComplicationStyle(rawValue: rawStyle) {
+            watchComplicationStyle = style
+        }
         let savedScale = defaults.double(forKey: "gc_ui_scale")
         uiScaleFactor = savedScale > 0 ? savedScale : 1.0
         if let pkData = defaults.data(forKey: "gc_passkeys_v1"),
@@ -328,15 +467,19 @@ final class CalendarStore: ObservableObject {
     }
 
     func publishWidgetSnapshot() {
-        guard let shared = UserDefaults(suiteName: WidgetSnapshotPayload.appGroupId) else { return }
-        let payload = WidgetSnapshotPayload(
-            generatedAt: Date(),
-            weather: weather,
-            events: Array(filteredEvents.prefix(6))
-        )
-        if let data = try? JSONEncoder().encode(payload) {
-            shared.set(data, forKey: WidgetSnapshotPayload.storageKey)
-            WidgetCenter.shared.reloadAllTimelines()
+        if let shared = UserDefaults(suiteName: WidgetSnapshotPayload.appGroupId) {
+            let payload = WidgetSnapshotPayload(
+                generatedAt: Date(),
+                weather: weather,
+                events: Array(filteredEvents.prefix(6))
+            )
+            if let data = try? JSONEncoder().encode(payload) {
+                shared.set(data, forKey: WidgetSnapshotPayload.storageKey)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
+        if watchSyncEnabled {
+            watchBridge.pushSnapshot(buildWatchSnapshot())
         }
     }
 
@@ -353,7 +496,7 @@ final class CalendarStore: ObservableObject {
                 endDate: today930.addingTimeInterval(2700),
                 platform: .googleCalendar,
                 location: "San Francisco, CA",
-                notes: "Unified across Golden Calendar iPhone, Apple Foldable, iPad, Android, Pixel Watch & Web PWA.",
+                notes: "Unified across Golden Calendar iPhone, Apple Foldable, iPad, watchOS, Android, Wear OS & Web PWA.",
                 meetingURL: "https://calendar.google.com/",
                 tags: ["#work", "#focus"]
             ),

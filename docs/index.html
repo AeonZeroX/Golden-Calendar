@@ -9,9 +9,9 @@
   <link rel="apple-touch-icon" href="golden-calendar-icon.png" />
   <meta name="theme-color" content="#16131D" />
   <meta name="author" content="AeonZeroX" />
-  <meta name="description" content="Golden Calendar brings Android Credential Manager Passkeys (Google, 1Password &amp; Apple iCloud Keychain) with first-time setup guides, primary Gmail display in the sidebar, modern golden gradient sun branding, clickable social links, WCAG-legible Dark Mode, Pixel Fold 3rd-panel docking, and Pixel Watch Wear OS support." />
-  <meta property="og:title" content="Golden Calendar for Android, Foldables, Pixel Watch &amp; Googlebook" />
-  <meta property="og:description" content="One sunlit calendar with Google, 1Password &amp; Apple Passkeys, Google Calendar, Outlook 365, Facebook Events, Instagram &amp; Threads — plus live hourly weather, mini maps, Pixel Watch Wear OS, and resizable widgets." />
+  <meta name="description" content="Golden Calendar brings Android &amp; Apple Passkeys (Google, 1Password &amp; Apple iCloud Keychain), ZIP-linked 7-day calendar weather, Wear OS Companion App for Android, watchOS Companion App for iOS, WCAG-legible Dark Mode, Pixel Fold &amp; Apple Foldable UI, and an installable Web PWA." />
+  <meta property="og:title" content="Golden Calendar for Android, Wear OS, iOS, watchOS, Web PWA &amp; Googlebook" />
+  <meta property="og:description" content="One sunlit calendar with Google, 1Password &amp; Apple Passkeys, Google Calendar, Outlook 365, Facebook Events, Instagram &amp; Threads — plus ZIP-linked 7-day weather, mini maps, Wear OS &amp; watchOS companion apps, and resizable widgets." />
   <meta property="og:image" content="https://aeonzerox.github.io/Golden-Calendar/golden-calendar-icon.png" />
   <meta property="og:type" content="website" />
   <style>
@@ -808,7 +808,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#whats-new">What's New</a>
-        <a href="#wear-os">Pixel Watch</a>
+        <a href="#wear-os">Wear OS &amp; watchOS</a>
         <a href="#features">Features</a>
         <a href="#download">Download</a>
         <a href="https://github.com/AeonZeroX/Golden-Calendar" target="_blank" rel="noopener">GitHub</a>
@@ -827,10 +827,10 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="pill-badge">✨ Golden Calendar · Android, Pixel, Foldables, Pixel Watch &amp; Googlebook</div>
+          <div class="pill-badge">✨ Golden Calendar · Android, Wear OS, iOS, watchOS, Web PWA &amp; Googlebook</div>
           <h1>Every calendar &amp; social event, <span class="gradient-text">in one golden view.</span></h1>
           <p class="hero-sub">
-            <strong>Golden Calendar</strong> is a modern native Jetpack Compose calendar — unifying Google Calendar, Microsoft 365 Outlook, clickable Facebook/Instagram/Threads event links, home-screen widget quick-add, WCAG-legible Dark Mode &amp; mode-aware hashtags, a continuous display scale slider, Wear OS Pixel Watch support, Pixel Fold 3rd-panel docking, Google Maps mini-maps, and hourly live weather.
+            <strong>Golden Calendar</strong> is a modern multi-platform calendar — unifying Google Calendar, Microsoft 365 Outlook, Apple iCloud, clickable Facebook/Instagram/Threads event links, home-screen widget quick-add, WCAG-legible Dark Mode &amp; mode-aware hashtags, a continuous display scale slider, dedicated <strong>Wear OS</strong> &amp; <strong>watchOS</strong> companion apps, Foldable 3rd-panel docking, Google Maps mini-maps, and ZIP-linked 7-day weather.
           </p>
           <div class="cta-row">
             <a class="btn-primary" id="heroWebPwaBtn" href="./app/">
@@ -840,16 +840,16 @@
               ⬇ Android APK
             </a>
             <a class="btn-secondary" id="heroWearApkBtn" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk">
-              ⌚ Pixel Watch APK
+              ⌚ Wear OS Companion APK
             </a>
-            <span class="btn-secondary" id="heroIosComingSoonBadge" aria-disabled="true" style="opacity: 0.78; cursor: not-allowed; border-style: dashed;" title="iOS testing &amp; verification in progress — coming soon!">
-               iOS App · Coming Soon
+            <span class="btn-secondary" id="heroIosComingSoonBadge" aria-disabled="true" style="opacity: 0.78; cursor: not-allowed; border-style: dashed;" title="iOS &amp; watchOS testing &amp; verification in progress — coming soon!">
+               iOS &amp; watchOS · Coming Soon
             </span>
           </div>
           <div class="meta-strip">
             <span>🌐 Installable Web PWA (Chrome, Edge &amp; Safari)</span>
-            <span>✅ Android 8.0–16 · Wear OS 3–6</span>
-            <span> Native iOS (iPhone, Foldable &amp; iPad) — Coming Soon</span>
+            <span>✅ Android 8.0–16 · Wear OS Companion (Wear OS 3–6)</span>
+            <span> Native iOS &amp; watchOS Companion — Coming Soon</span>
           </div>
         </div>
 
@@ -925,7 +925,8 @@
             <span class="social-chip chip-fb">Facebook Events API &amp; Browser SSO</span>
             <span class="social-chip chip-ig">Instagram SSO</span>
             <span class="social-chip chip-th">Threads SSO</span>
-            <span class="social-chip" style="background: rgba(0, 137, 123, 0.14); color: #00897b; border-color: rgba(0, 137, 123, 0.35);">⌚ Wear OS · Pixel Watch</span>
+            <span class="social-chip" style="background: rgba(0, 137, 123, 0.14); color: #00897b; border-color: rgba(0, 137, 123, 0.35);">⌚ Wear OS Companion</span>
+            <span class="social-chip" style="background: rgba(245, 158, 11, 0.14); color: #d97706; border-color: rgba(245, 158, 11, 0.35);"> watchOS Companion (Coming Soon)</span>
             <span class="social-chip" style="background: var(--surface-alt); color: var(--text); border-color: var(--border);">RFC 5545 .ics + PostgreSQL Sync</span>
           </div>
         </div>
@@ -939,14 +940,27 @@
           <div class="section-kicker">Latest Updates &amp; Feature Fixes</div>
           <h2>What's new in Golden Calendar.</h2>
           <p class="section-sub">
-            Highlights from our newest releases — from the official Golden Calendar rebrand and clickable social links to standalone Pixel Watch Wear OS support and Pixel Fold 3rd-panel docking.
+            Highlights from our newest releases — from paired Wear OS &amp; watchOS companion apps and ZIP-linked 7-day calendar weather to Passkeys, Profile customization, and Foldable 3rd-panel docking.
           </p>
         </div>
 
         <div class="changelog-grid">
           <article class="release-card featured">
             <div class="release-head">
-              <span class="ver-tag">✨ v2.18.0 · Latest</span>
+              <span class="ver-tag">✨ v2.19.0 · Latest</span>
+              <span class="release-kind">watchOS Companion · Wear OS Companion Rebrand</span>
+            </div>
+            <h3>New watchOS Companion App for iOS &amp; Unified Wear OS Companion Naming</h3>
+            <ul class="release-list">
+              <li><strong>New Native watchOS Companion App (Embedded in iOS · Coming Soon):</strong> Brings full parity with Wear OS to Apple Watch — OLED Digital Crown agenda, Up Next countdown, ZIP-linked weather, 1-tap Wrist RSVP (Going/Maybe/Decline), Task Check-Off, +10m Snooze, Apple Maps navigation, Dictation/Scribble + 1-tap Quick-Add presets, WatchConnectivity (<code>WCSession</code>) two-way sync, and WidgetKit Watch Face Complications (Rectangular, Circular progress ring, Corner &amp; Inline).</li>
+              <li><strong>Consistent Platform Naming — Wear OS &amp; watchOS:</strong> Renamed all Pixel Watch references to <strong>Wear OS</strong> across the Android phone app, Wear OS companion app, Tile, Complications, splash page, and GitHub releases to align cleanly with platform conventions (<strong>Wear OS</strong> for Android · <strong>watchOS</strong> for iOS).</li>
+              <li><strong>True Companion App Architecture on Both Platforms:</strong> Configured Wear OS (<code>com.google.android.wearable.standalone=false</code> + Wearable Data Layer) and watchOS (<code>WKCompanionAppBundleIdentifier</code> + <code>WKRunsIndependentlyOfCompanionApp=NO</code> + WatchConnectivity) as dedicated companion apps paired to their main Android and iOS apps.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.18.0</span>
               <span class="release-kind">ZIP-Linked Day-to-Day Calendar Weather &amp; iOS Coming Soon</span>
             </div>
             <h3>Day-to-Day Calendar Weather Linked to Your ZIP Code / Location &amp; iOS Preview Status</h3>
@@ -981,7 +995,7 @@
               <li><strong>Production Android Passkey Plumbing (Google · 1Password · Apple):</strong> Built on Android Jetpack Credential Manager (W3C WebAuthn / FIDO2) with Digital Asset Links (<code>.well-known/assetlinks.json</code>), supporting <strong>Google Password Manager</strong>, <strong>1Password Android 14+ Credential Provider</strong>, and <strong>Apple iCloud Keychain</strong> via cross-device FIDO2 Hybrid QR + Bluetooth.</li>
               <li><strong>First-Time Passkey Setup Guide:</strong> Step-by-step instructions tailored to Google, 1Password, and Apple Passkeys right inside Onboarding and Settings (Section 5), plus a 1-tap shortcut to Android's system <em>Passwords &amp; Passkeys</em> settings.</li>
               <li><strong>Primary Email (Google / Gmail) in Sidebar Menu:</strong> Displays your active primary email — prioritizing connected Google/Gmail accounts with a crisp provider pill — directly beneath the top <strong>Golden Calendar</strong> header in both the Navigation Drawer and the Dual-Pane Sidebar.</li>
-              <li><strong>New Modern Golden Gradient Sun Icon:</strong> Refreshed app icon across Android Phone/Foldable/Googlebook (Adaptive + Material You Monochrome), Pixel Watch Wear OS, this web page favicon &amp; header, and GitHub.</li>
+              <li><strong>New Modern Golden Gradient Sun Icon:</strong> Refreshed app icon across Android Phone/Foldable/Googlebook (Adaptive + Material You Monochrome), Wear OS, watchOS, this web page favicon &amp; header, and GitHub.</li>
             </ul>
           </article>
 
@@ -995,7 +1009,7 @@
               <li><strong>Collapsed Non-Social SSO Logins:</strong> Keeps social logins (Facebook, Instagram &amp; Threads) front and center while tucking older non-social SSO logins (Google &amp; Microsoft 365) and non-social passkeys into clean collapsible menus in Settings and Onboarding.</li>
               <li><strong>Bug Reports &amp; Feature Requests in Settings:</strong> New <em>10 · Feedback</em> section lets users submit pre-filled Bug Reports or Feature Requests directly to the GitHub Issue Tracker with optional privacy-safe device/app diagnostics and one-tap report copying.</li>
               <li><strong>Today Button Full-View Sync:</strong> Tapping the <code>TODAY</code> button now synchronizes and smoothly scrolls the Mini Calendar plus Agenda, Day, Week, and Month views right to today's date — even when you've scrolled away.</li>
-              <li><strong>End-to-End Golden Calendar Rebrand (by AeonZeroX):</strong> Updated every remaining app info label across Phone, Pixel Watch Wear OS (watch header, Tile, Complications, companion preview), widgets, 2FA authenticator issuer, PDF/ICS exports, and CI releases, plus a new showcase preview image on the main README.</li>
+              <li><strong>End-to-End Golden Calendar Rebrand (by AeonZeroX):</strong> Updated every remaining app info label across Phone, Wear OS (watch header, Tile, Complications, companion preview), widgets, 2FA authenticator issuer, PDF/ICS exports, and CI releases, plus a new showcase preview image on the main README.</li>
             </ul>
           </article>
 
@@ -1006,8 +1020,8 @@
             </div>
             <h3>Welcome to Golden Calendar</h3>
             <ul class="release-list">
-              <li><strong>Golden Calendar Identity Everywhere:</strong> Renamed across the Android Phone, Foldable, Googlebook, and Pixel Watch Wear OS apps — including launcher labels, onboarding, unified settings, widgets, notifications, Wear Tile, Watch Face Complications, ICS export, and sharing messages.</li>
-              <li><strong>Seamless In-Place Upgrades:</strong> Preserves the existing Android package ID &amp; signing key so current installs and Pixel Watch Wearable Data Layer sync upgrade cleanly with zero data loss.</li>
+              <li><strong>Golden Calendar Identity Everywhere:</strong> Renamed across the Android Phone, Foldable, Googlebook, and Wear OS companion apps — including launcher labels, onboarding, unified settings, widgets, notifications, Wear Tile, Watch Face Complications, ICS export, and sharing messages.</li>
+              <li><strong>Seamless In-Place Upgrades:</strong> Preserves the existing Android package ID &amp; signing key so current installs and Wear OS Wearable Data Layer sync upgrade cleanly with zero data loss.</li>
               <li><strong>Refreshed Main &amp; Splash Pages:</strong> Cleaned up the GitHub starting page and showcase site for Golden Calendar with streamlined download links.</li>
             </ul>
           </article>
@@ -1042,13 +1056,13 @@
           <article class="release-card">
             <div class="release-head">
               <span class="ver-tag">v2.11.0</span>
-              <span class="release-kind">Wear OS · Pixel Watch</span>
+              <span class="release-kind">Wear OS Companion</span>
             </div>
-            <h3>Full Pixel Watch &amp; Wear OS Companion</h3>
+            <h3>Full Wear OS Companion App</h3>
             <ul class="release-list">
-              <li><strong>Standalone &amp; Paired Watch App:</strong> Round OLED UI with curved clock, rotating crown scroll, Up Next countdown &amp; offline watch caching.</li>
+              <li><strong>Paired Wear OS Watch App:</strong> Round OLED UI with curved clock, rotating crown scroll, Up Next countdown &amp; offline watch caching.</li>
               <li><strong>Wear OS Tile &amp; Watch Face Complication:</strong> Swipe for live weather + next 2 events, or add <code>SHORT_TEXT</code>, <code>LONG_TEXT</code> &amp; daily progress ring complications.</li>
-              <li><strong>Wrist Actions &amp; Companion Hub:</strong> 1-tap RSVP, task check-off, +10m snooze, voice dictation, Google Maps nav &amp; live round Pixel Watch preview inside the phone app.</li>
+              <li><strong>Wrist Actions &amp; Companion Hub:</strong> 1-tap RSVP, task check-off, +10m snooze, voice dictation, Google Maps nav &amp; live round Wear OS preview inside the Android phone app.</li>
             </ul>
           </article>
 
@@ -1081,18 +1095,18 @@
       </div>
     </section>
 
-    <!-- Interactive Wear OS / Pixel Watch Showcase -->
+    <!-- Interactive Wear OS & watchOS Companion Showcase -->
     <section id="wear-os">
       <div class="container">
         <div class="wear-panel">
           <div class="watch-stage">
-            <div class="watch-tabs" role="tablist" aria-label="Pixel Watch preview mode">
+            <div class="watch-tabs" role="tablist" aria-label="Wearable companion preview mode">
               <button class="watch-tab active" type="button" data-watch-tab="app">Watch App</button>
-              <button class="watch-tab" type="button" data-watch-tab="tile">Wear Tile</button>
+              <button class="watch-tab" type="button" data-watch-tab="tile">Tile / Stack</button>
               <button class="watch-tab" type="button" data-watch-tab="comp">Watch Face</button>
             </div>
 
-            <div class="pixel-watch-bezel" aria-label="Interactive Pixel Watch Wear OS preview">
+            <div class="pixel-watch-bezel" aria-label="Interactive Wear OS and watchOS companion preview">
               <span class="watch-crown" aria-hidden="true"></span>
 
               <div class="watch-screen active" id="watch-screen-app">
@@ -1136,16 +1150,16 @@
           </div>
 
           <div>
-            <div class="section-kicker">Built for Pixel Watch &amp; Wear OS 3–6</div>
+            <div class="section-kicker">Wear OS Companion (Android) &amp; watchOS Companion (iOS · Coming Soon)</div>
             <h2>Your entire schedule, right on your wrist.</h2>
             <p class="section-sub">
-              Golden Calendar for Wear OS shares the exact same package ID and release signature as the phone app so Google Play Services Wearable Data Layer syncs events, tasks, RSVPs, and hourly weather automatically.
+              Golden Calendar ships true companion wearable apps on both platforms: <strong>Wear OS</strong> pairs with Android via Google Play Services Wearable Data Layer, and <strong>watchOS</strong> pairs with iOS via Apple WatchConnectivity (<code>WCSession</code>) — syncing events, tasks, RSVPs, and ZIP-linked weather automatically.
             </p>
             <ul class="wear-bullets">
-              <li><strong>Glanceable Tile &amp; Complication</strong>Swipe from your watch face for upcoming events + live weather, or add a live countdown &amp; daily progress ring complication.</li>
-              <li><strong>1-Tap Wrist Actions</strong>RSVP Going/Maybe/Decline, check off Google Tasks &amp; Outlook To Do, snooze reminders +10m, or launch Google Maps navigation.</li>
-              <li><strong>Voice &amp; Quick-Add Presets</strong>Dictate an event by voice or tap <em>+15m Focus</em>, <em>+30m Meeting</em>, or <em>+ Quick Task</em> straight from your wrist.</li>
-              <li><strong>Works Offline Too</strong>Your 72-hour schedule stays cached on-device and reconciles bidirectionally when your Pixel Watch reconnects.</li>
+              <li><strong>Glanceable Tiles, Smart Stack &amp; Watch Face Complications</strong>Swipe on Wear OS for the Golden Tile or glance at watchOS WidgetKit complications (Rectangular, Circular daily progress ring, Corner &amp; Inline).</li>
+              <li><strong>1-Tap Wrist Actions</strong>RSVP Going/Maybe/Decline, check off Google Tasks &amp; Outlook To Do, snooze reminders +10m, or launch Google Maps / Apple Maps navigation.</li>
+              <li><strong>Voice, Scribble &amp; Quick-Add Presets</strong>Dictate an event by voice/scribble or tap <em>+15m Focus</em>, <em>+30m Meeting</em>, or <em>+ Quick Task</em> straight from your wrist.</li>
+              <li><strong>Companion-Paired with Offline Cache</strong>Your 72-hour schedule stays cached on your watch and reconciles bidirectionally whenever your Wear OS or watchOS watch connects to your phone.</li>
             </ul>
           </div>
         </div>
@@ -1166,8 +1180,8 @@
         <div class="features-grid">
           <article class="feature-card">
             <div class="feature-icon">⌚</div>
-            <h3>Wear OS Companion for Pixel Watch</h3>
-            <p>Full standalone &amp; paired Wear OS app with OLED round UI, rotating crown scroll, glanceable Agenda &amp; Weather Tile, Watch Face Complication (next event, countdown &amp; daily progress ring), 1-tap wrist RSVP, task check-off, +10m snooze, Google Maps wrist navigation, and voice quick-add.</p>
+            <h3>Wear OS &amp; watchOS Companion Apps</h3>
+            <p>Dedicated paired companion apps for Android (Wear OS 3–6 via Wearable Data Layer) and iOS (watchOS 10+ via WatchConnectivity · Coming Soon) with OLED Digital Crown/rotary agenda, glanceable Tiles &amp; WidgetKit Complications (next event, countdown &amp; daily progress ring), 1-tap wrist RSVP, task check-off, +10m snooze, Maps navigation, and voice quick-add.</p>
           </article>
 
           <article class="feature-card">
@@ -1233,14 +1247,14 @@
         <div class="download-panel">
           <div>
             <div class="section-kicker">Get Golden Calendar</div>
-            <h2>Download v2.18.0 for Android, Pixel Watch &amp; Web PWA</h2>
+            <h2>Download v2.19.0 for Android, Wear OS &amp; Web PWA</h2>
             <p class="section-sub" style="margin-bottom: 18px;">
-              Install the signed release APKs right now on Android phones, Pixel devices, foldables, tablets, Googlebook, and Pixel Watch (Wear OS) — or grab the signed Play Store App Bundles (<code>.aab</code>) from GitHub Releases.
+              Install the signed release APKs right now on Android phones, foldables, tablets, Googlebook, and Wear OS smartwatches — or grab the signed Play Store App Bundles (<code>.aab</code>) from GitHub Releases. Native iOS + watchOS Companion apps are coming soon once final testing wraps up.
             </p>
             <ol class="download-steps">
               <li>
                 <span class="step-num">1</span>
-                <span>Tap <strong>Download Phone APK</strong> for Android phones/foldables/Googlebook, and <strong>Download Pixel Watch APK</strong> for Wear OS watches (both share the same package ID &amp; signature for automatic Wearable Data Layer sync).</span>
+                <span>Tap <strong>Download Phone APK</strong> for Android phones/foldables/Googlebook, and <strong>Download Wear OS Companion APK</strong> for Wear OS watches (both share the same package ID &amp; signature for automatic Wearable Data Layer companion sync).</span>
               </li>
               <li>
                 <span class="step-num">2</span>
@@ -1248,7 +1262,7 @@
               </li>
               <li>
                 <span class="step-num">3</span>
-                <span>Launch Golden Calendar, connect Google / Microsoft 365 / Facebook / Instagram / Threads (in-app or via browser), add the Home Screen Widget, and add the Golden Calendar Tile &amp; Complication on your Pixel Watch.</span>
+                <span>Launch Golden Calendar, connect Google / Microsoft 365 / Facebook / Instagram / Threads (in-app or via browser), add the Home Screen Widget, and add the Golden Calendar Tile &amp; Complication on your Wear OS watch.</span>
               </li>
             </ol>
           </div>
@@ -1256,11 +1270,11 @@
           <div class="download-box-card">
             <div class="release-meta">
               <strong>Latest Release</strong>
-              <span>v2.18.0 (Phone Build 30 · Wear Build 3001 · Web PWA · iOS Coming Soon)</span>
+              <span>v2.19.0 (Phone Build 31 · Wear OS Build 3101 · Web PWA · iOS &amp; watchOS Coming Soon)</span>
             </div>
             <div class="release-meta">
               <strong>Compatibility</strong>
-              <span>Android 8.0–16 · Wear OS 3–6</span>
+              <span>Android 8.0–16 · Wear OS 3–6 Companion · Web PWA</span>
             </div>
             <div class="release-meta" style="border-bottom: none; padding-bottom: 4px;">
               <strong>Package ID</strong>
@@ -1273,16 +1287,16 @@
               ⬇ Download Phone / Googlebook APK (2.4 MB)
             </a>
             <a class="btn-secondary" id="cardWearApkBtn" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk" style="width: 100%;">
-              ⌚ Download Pixel Watch Wear OS APK (3.1 MB)
+              ⌚ Download Wear OS Companion APK (3.1 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.aab" style="width: 100%;">
-              🏪 Play Store Bundle — Phone (.aab · 5.6 MB)
+              🏪 Play Store Bundle — Phone (.aab · 5.7 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.aab" style="width: 100%;">
               🏪 Play Store Bundle — Wear OS (.aab · 3.6 MB)
             </a>
             <div class="btn-secondary" aria-disabled="true" style="width: 100%; opacity: 0.78; cursor: not-allowed; border-style: dashed; text-align: center;">
-               iOS App (iPhone · Foldable · iPad) — Coming Soon (Testing &amp; Verifying)
+               iOS &amp; watchOS Companion (iPhone · Foldable · iPad · Apple Watch) — Coming Soon
             </div>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/Golden-Calendar" target="_blank" rel="noopener" style="width: 100%;">
               💻 View Source &amp; Releases on GitHub
@@ -1295,7 +1309,7 @@
 
   <footer>
     <div class="container footer-row">
-      <div><strong>Golden Calendar</strong> · Created by <a href="https://github.com/AeonZeroX" target="_blank" rel="noopener" style="text-decoration: underline;">AeonZeroX</a> · Built with Kotlin, Jetpack Compose, SwiftUI, Web PWA &amp; Wear OS · v2.18.0</div>
+      <div><strong>Golden Calendar</strong> · Created by <a href="https://github.com/AeonZeroX" target="_blank" rel="noopener" style="text-decoration: underline;">AeonZeroX</a> · Built with Kotlin, Jetpack Compose, SwiftUI, Web PWA, Wear OS &amp; watchOS · v2.19.0</div>
       <div class="footer-links">
         <a href="https://github.com/AeonZeroX/Golden-Calendar" target="_blank" rel="noopener">GitHub Repo</a>
         <a href="https://github.com/AeonZeroX/Golden-Calendar/releases" target="_blank" rel="noopener">Releases</a>
@@ -1324,7 +1338,7 @@
         applyTheme(next);
       });
 
-      // Interactive Pixel Watch preview mode switcher
+      // Interactive Wear OS & watchOS preview mode switcher
       var watchTabs = document.querySelectorAll("[data-watch-tab]");
       watchTabs.forEach(function (btn) {
         btn.addEventListener("click", function () {
@@ -1342,8 +1356,8 @@
       if (shareBtn) {
         shareBtn.addEventListener("click", function () {
           var shareData = {
-            title: "Golden Calendar for Android & Pixel Watch",
-            text: "Check out Golden Calendar — unified Google Calendar, Microsoft 365 Outlook, clickable Facebook/Threads/Instagram event links, widget quick-add, crisp Dark Mode, scale slider, Pixel Fold 3rd-panel docking & Pixel Watch Wear OS!",
+            title: "Golden Calendar for Android, Wear OS, iOS, watchOS & Web PWA",
+            text: "Check out Golden Calendar — unified Google Calendar, Microsoft 365 Outlook, clickable Facebook/Threads/Instagram event links, ZIP-linked 7-day weather, Passkeys, Wear OS & watchOS companion apps!",
             url: window.location.href
           };
           if (navigator.share) {

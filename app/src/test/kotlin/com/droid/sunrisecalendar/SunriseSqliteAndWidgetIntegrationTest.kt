@@ -391,11 +391,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("drawer_print_schedule_button").assertExists()
         composeTestRule.onNodeWithTag("drawer_wear_os_button").assertExists()
 
-        // Verify Pixel Watch / Wear OS Companion Hub opens cleanly and renders live round preview + controls
+        // Verify Wear OS Companion Hub opens cleanly and renders live round preview + controls
         viewModel.setWearOsDialogOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("wear_os_companion_dialog").assertExists()
-        composeTestRule.onNodeWithTag("pixel_watch_live_preview").assertExists()
+        composeTestRule.onNodeWithTag("wear_os_live_preview").assertExists()
         composeTestRule.onNodeWithTag("wear_preview_tab_WEAR_TILE").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("wear_preview_tab_COMPLICATION").performClick()

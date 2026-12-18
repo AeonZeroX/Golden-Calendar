@@ -50,12 +50,14 @@ data class WearCalendarSnapshot(
 )
 
 /**
- * Local offline-capable store & Wearable MessageClient sender for Sunrise Calendar on Pixel Watch.
+ * Companion local store & Wearable MessageClient bridge for Golden Calendar on Wear OS.
+ * Syncs with the main Android Golden Calendar companion app (`sunrise_calendar_phone_app`).
  */
 object WearCalendarStore {
     const val PREFS_NAME = "sunrise_wear_snapshot_prefs"
     const val KEY_SNAPSHOT_JSON = "wear_snapshot_json"
 
+    const val CAPABILITY_PHONE_APP = "sunrise_calendar_phone_app"
     const val PATH_SYNC_SNAPSHOT = "/sunrise/wear/sync"
     const val PATH_ACTION_RSVP = "/sunrise/wear/action/rsvp"
     const val PATH_ACTION_TOGGLE_TASK = "/sunrise/wear/action/toggle_task"
@@ -307,7 +309,21 @@ object WearCalendarStore {
         return updated
     }
 
-    /** Sends an action message from Pixel Watch to paired Phone over Wearable MessageClient (off main thread). */
+    /** Discovers the paired Android phone running Golden Calendar companion app, if reachable. */
+    fun discoverPairedPhoneName(context: Context): String = runCatching {
+        val capInfo = Tasks.await(
+            Wearable.getCapabilityClient(context)
+                .getCapability(CAPABILITY_PHONE_APP, com.google.android.gms.wearable.CapabilityClient.FILTER_REACHABLE),
+            3,
+            TimeUnit.SECONDS
+        )
+        val capNode = capInfo.nodes.firstOrNull { it.isNearby } ?: capInfo.nodes.firstOrNull()
+        if (capNode != null) return capNode.displayName
+        val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 3, TimeUnit.SECONDS)
+        nodes.firstOrNull { it.isNearby }?.displayName ?: nodes.firstOrNull()?.displayName ?: ""
+    }.getOrDefault("")
+
+    /** Sends an action message from Wear OS companion app to paired Android Phone over Wearable MessageClient (off main thread). */
     fun sendActionToPhone(context: Context, path: String, payloadJson: String = "{}"): Boolean = runCatching {
         val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 3, TimeUnit.SECONDS)
         if (nodes.isEmpty()) return false

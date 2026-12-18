@@ -72,13 +72,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Sunrise Calendar standalone & companion Wear OS app for Google Pixel Watch.
+ * Golden Calendar Wear OS companion app paired with the main Android Golden Calendar app.
  *
  * Features built specifically for Wear OS users:
- * - True-black OLED round UI with curved TimeText & Pixel Watch crown scroll (`ScalingLazyColumn`)
- * - Glanceable "Up Next" countdown card + live hourly weather
+ * - True-black OLED round UI with curved TimeText & rotary crown scroll (`ScalingLazyColumn`)
+ * - Glanceable "Up Next" countdown card + live ZIP/location-linked weather synced from Android phone
  * - 1-tap Wrist RSVP (Going / Maybe / Decline), +10m Snooze & Google Maps wrist navigation
- * - 1-tap Task Check-off (`ToggleChip`) synced back to phone
+ * - 1-tap Task Check-off (`ToggleChip`) synced back to paired Android phone
  * - Voice Dictation (`RecognizerIntent`) & 1-tap quick-add presets (+15m Focus, +30m Meeting, Quick Task)
  */
 class SunriseWearActivity : ComponentActivity() {
@@ -104,6 +104,7 @@ private fun SunriseWearRoot(startInQuickAdd: Boolean) {
     val scope = rememberCoroutineScope()
 
     var snapshot by remember { mutableStateOf(WearCalendarStore.loadSnapshot(context)) }
+    var pairedPhoneName by remember { mutableStateOf("") }
     var selectedEventId by remember { mutableStateOf<String?>(null) }
     var showQuickAdd by remember { mutableStateOf(startInQuickAdd) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -129,9 +130,11 @@ private fun SunriseWearRoot(startInQuickAdd: Boolean) {
     }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
+        val discovered = withContext(Dispatchers.IO) {
             WearCalendarStore.sendActionToPhone(context, WearCalendarStore.PATH_ACTION_REQUEST_SYNC, "{}")
+            WearCalendarStore.discoverPairedPhoneName(context)
         }
+        pairedPhoneName = discovered
         snapshot = WearCalendarStore.loadSnapshot(context)
     }
 
@@ -211,6 +214,7 @@ private fun SunriseWearRoot(startInQuickAdd: Boolean) {
         else -> {
             WearAgendaHomeScreen(
                 snapshot = snapshot,
+                pairedPhoneName = pairedPhoneName,
                 accent = accent,
                 statusBanner = statusBanner,
                 onSelectEvent = { ev -> selectedEventId = ev.id },
@@ -246,6 +250,7 @@ private fun SunriseWearRoot(startInQuickAdd: Boolean) {
 @Composable
 private fun WearAgendaHomeScreen(
     snapshot: WearCalendarSnapshot,
+    pairedPhoneName: String,
     accent: Color,
     statusBanner: String?,
     onSelectEvent: (WearCalendarEvent) -> Unit,
@@ -278,6 +283,13 @@ private fun WearAgendaHomeScreen(
                             fontWeight = FontWeight.ExtraBold,
                             color = accent,
                             letterSpacing = 1.1.sp
+                        )
+                        Text(
+                            text = if (pairedPhoneName.isNotBlank()) "Wear OS · $pairedPhoneName" else "Wear OS Companion",
+                            fontSize = 9.sp,
+                            color = Color(0xFF94A3B8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (snapshot.showWeatherOnTile) {
                             Text(

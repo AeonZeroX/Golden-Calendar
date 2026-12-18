@@ -519,7 +519,7 @@ enum class AppThemeMode(val label: String) {
 }
 
 enum class WearComplicationStyle(val label: String, val description: String) {
-    NEXT_EVENT("Next Event Only", "Shows the next event time and title on your Pixel Watch face"),
+    NEXT_EVENT("Next Event Only", "Shows the next event time and title on your Wear OS watch face"),
     COUNTDOWN_RING("Countdown & Daily Ring", "Displays minutes until your next event plus daily completion arc"),
     WEATHER_AND_NEXT("Next Event + Live Weather", "Combines your upcoming event with hourly live temperature")
 }
@@ -556,7 +556,7 @@ data class WearWatchSyncStatus(
     val isWatchPaired: Boolean = false,
     val connectedWatchName: String = "",
     val syncedEventsCount: Int = 0,
-    val lastSyncedLabel: String = "Ready to pair with Pixel Watch (Wear OS)",
+    val lastSyncedLabel: String = "Ready to pair with Wear OS Companion App",
     val syncInProgress: Boolean = false
 )
 
