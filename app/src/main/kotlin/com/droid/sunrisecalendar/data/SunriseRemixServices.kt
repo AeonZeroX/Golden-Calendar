@@ -438,7 +438,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "SunriseCalendar/2.8.1 (Android Weather)")
+            setRequestProperty("User-Agent", "GoldenCalendar/2.14.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -893,13 +893,13 @@ object ICalParserAndExporter {
 
     fun exportToIcsContent(
         events: List<CalendarEvent>,
-        calendarName: String = "Sunrise Remix Calendar",
+        calendarName: String = "Golden Calendar",
         timeZoneId: String = "America/Los_Angeles"
     ): String {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Sunrise Remix//Calendar v1.8.0//EN")
+        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.14.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
@@ -1019,14 +1019,14 @@ object ICalParserAndExporter {
         return """
             BEGIN:VCALENDAR
             VERSION:2.0
-            PRODID:-//Sunrise Remix//iCal Physical Import//EN
-            X-WR-CALNAME:Sunrise Remix Imported iCal
+            PRODID:-//Golden Calendar//iCal Physical Import//EN
+            X-WR-CALNAME:Golden Calendar Imported iCal
             BEGIN:VEVENT
             UID:ical-keynote-summit-$d1@sunriseremix.app
             DTSTART:${d1}T100000
             DTEND:${d1}T111500
             SUMMARY:iCal Imported: Global Design & Calendar Standards Summit
-            DESCRIPTION:Imported physically via RFC 5545 .ics calendar file into Sunrise Remix.
+            DESCRIPTION:Imported physically via RFC 5545 .ics calendar file into Golden Calendar.
             LOCATION:Moscone West · Hall 3
             URL:https://sunriseremix.app/ical/summit
             RRULE:FREQ=WEEKLY
@@ -1171,7 +1171,7 @@ object ICalParserAndExporter {
 
 object SunriseEventNotificationEngine {
     const val CHANNEL_ID = "sunrise_remix_starting_events"
-    private const val CHANNEL_NAME = "Sunrise Remix Starting Event Alerts"
+    private const val CHANNEL_NAME = "Golden Calendar Starting Event Alerts"
 
     /**
      * Returns alerts for timed events whose reminder window has opened (start - reminderMinutes .. start + 1 min).
@@ -1225,7 +1225,7 @@ object SunriseEventNotificationEngine {
             else -> "Scheduled at ${CalendarDateUtils.formatTime(event.startTime)}"
         }
         val tagSuffix = if (event.tags.isNotEmpty()) " [${event.tags.joinToString(" ")}]" else ""
-        val toastText = "⏰ Sunrise Remix: \"${event.title}\" (${event.platform.badgeLabel}) · $timingPhrase ($timeLabel)$tagSuffix"
+        val toastText = "⏰ Golden Calendar: \"${event.title}\" (${event.platform.badgeLabel}) · $timingPhrase ($timeLabel)$tagSuffix"
         return StartingEventNotificationAlert(
             eventId = event.id,
             eventTitle = event.title,
@@ -1263,7 +1263,7 @@ object SunriseEventNotificationEngine {
                             CHANNEL_NAME,
                             NotificationManager.IMPORTANCE_HIGH
                         ).apply {
-                            description = "Toast and status bar notifications when Sunrise Remix calendar events are starting"
+                            description = "Toast and status bar notifications when Golden Calendar events are starting"
                         }
                         nm.createNotificationChannel(channel)
                     }
@@ -1742,8 +1742,8 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.13.0"): String = buildString {
-        appendLine("Check out Sunrise Calendar ($versionLabel) for Android, Pixel, Foldables & Googlebook!")
+    fun buildAppShareMessage(versionLabel: String = "v2.14.0"): String = buildString {
+        appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()
         appendLine("Showcase & Info: $SPLASH_PAGE_URL")
@@ -1761,7 +1761,7 @@ object SunriseCalendarShareService {
             .take(limit)
         val dateFmt = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
         return buildString {
-            appendLine("My Upcoming Schedule (shared from Sunrise Calendar):")
+            appendLine("My Upcoming Schedule (shared from Golden Calendar):")
             if (upcoming.isEmpty()) {
                 appendLine("• No upcoming events scheduled right now.")
             } else {
@@ -1772,7 +1772,7 @@ object SunriseCalendarShareService {
                 }
             }
             appendLine()
-            append("Get Sunrise Calendar: $SPLASH_PAGE_URL")
+            append("Get Golden Calendar: $SPLASH_PAGE_URL")
         }
     }
 

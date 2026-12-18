@@ -1239,7 +1239,7 @@ fun ConnectedIntegrationsDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Sunrise Connected Apps",
+                            text = "Golden Calendar Connected Apps",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             color = SunriseTextPrimary
@@ -1256,7 +1256,7 @@ fun ConnectedIntegrationsDialog(
                 }
 
                 Text(
-                    text = "Toggle social & calendar integrations to blend Google Calendar events, Facebook Events, Threads live spaces, birthdays, and tasks into one unified Sunrise stream.",
+                    text = "Toggle social & calendar integrations to blend Google Calendar events, Facebook Events, Threads live spaces, birthdays, and tasks into one unified Golden Calendar stream.",
                     fontSize = 12.sp,
                     color = SunriseTextSecondary
                 )

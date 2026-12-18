@@ -179,7 +179,7 @@ object WearCalendarStore {
                 tempDisplay = "☀️",
                 icon = "☀️",
                 condition = "Ready",
-                summary = "Sync with Sunrise on phone"
+                summary = "Sync with Golden Calendar on phone"
             ),
             events = emptyList()
         )

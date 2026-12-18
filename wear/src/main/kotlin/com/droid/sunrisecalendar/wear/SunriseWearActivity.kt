@@ -354,7 +354,7 @@ private fun WearAgendaHomeScreen(
             } else {
                 item {
                     Text(
-                        text = "All clear today ☀️\nOpen Sunrise on phone or tap + Quick Add.",
+                        text = "All clear today ☀️\nOpen Golden Calendar on phone or tap + Quick Add.",
                         fontSize = 11.sp,
                         color = Color(0xFFCBD5E1),
                         textAlign = TextAlign.Center,

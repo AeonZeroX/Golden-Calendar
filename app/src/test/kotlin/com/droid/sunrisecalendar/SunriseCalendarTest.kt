@@ -1967,7 +1967,8 @@ class SunriseCalendarTest {
 
     @Test
     fun shareService_buildsAppInviteScheduleTextAndNormalizesGoogleAndIcalUrls() {
-        val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.9.0")
+        val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.14.0")
+        assertTrue(invite.contains("Golden Calendar"))
         assertTrue(invite.contains("https://aeonzerox.github.io/SunriseCalendar/"))
         assertTrue(invite.contains("SunriseCalendar-release.apk"))
 
@@ -1993,7 +1994,7 @@ class SunriseCalendarTest {
             events = vm.uiState.value.visibleEvents,
             fromDate = anchorDate
         )
-        assertTrue(summaryText.contains("Sunrise Calendar"))
+        assertTrue(summaryText.contains("Golden Calendar"))
         assertTrue(summaryText.contains("https://aeonzerox.github.io/SunriseCalendar/"))
 
         vm.setShareDialogOpen(true)

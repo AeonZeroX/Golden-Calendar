@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
         deviceId: Int
     ) {
         val navGroup = KeyboardShortcutGroup(
-            "Sunrise Remix · Desktop & Calendar Shortcuts",
+            "Golden Calendar · Desktop & Calendar Shortcuts",
             listOf(
                 KeyboardShortcutInfo("New Event", KeyEvent.KEYCODE_N, KeyEvent.META_CTRL_ON),
                 KeyboardShortcutInfo("Jump to Today", KeyEvent.KEYCODE_T, KeyEvent.META_CTRL_ON),
@@ -298,7 +298,7 @@ class MainActivity : ComponentActivity() {
                     activeViewModel?.importIcsContent(content, dataUri.lastPathSegment ?: "calendar.ics")
                     SunriseEventNotificationEngine.triggerAndroidCustomToast(
                         applicationContext,
-                        "Imported .ics calendar file into Sunrise Remix"
+                        "Imported .ics calendar file into Golden Calendar"
                     )
                 }
             }
@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity() {
         val state = activeViewModel?.uiState?.value ?: return
         runCatching {
             val printManager = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-            val jobName = "Sunrise Remix Schedule - ${state.selectedDate}"
+            val jobName = "Golden Calendar Schedule - ${state.selectedDate}"
             val eventsToPrint = state.visibleEvents.take(40)
             val adapter = object : PrintDocumentAdapter() {
                 override fun onLayout(
@@ -389,7 +389,7 @@ class MainActivity : ComponentActivity() {
                             color = AndroidColor.BLACK
                             textSize = 11f
                         }
-                        canvas.drawText("Sunrise Remix · Schedule (${state.selectedDate})", 40f, 52f, titlePaint)
+                        canvas.drawText("Golden Calendar · Schedule (${state.selectedDate})", 40f, 52f, titlePaint)
                         canvas.drawText("Weather: ${state.selectedDateWeather.locationName} · ${state.selectedDateWeather.summary}", 40f, 72f, subPaint)
                         var y = 104f
                         if (eventsToPrint.isEmpty()) {
@@ -786,7 +786,7 @@ class MainActivity : ComponentActivity() {
             val msg = if (imported > 0) {
                 "Threads SSO active ($handle) · synced $imported Threads events"
             } else {
-                "Threads SSO active ($handle) · ready across Sunrise Calendar"
+                "Threads SSO active ($handle) · ready across Golden Calendar"
             }
             viewModel.refreshFromRepository(msg)
             viewModel.showSocialLoginConfirmation(

@@ -242,7 +242,7 @@ fun SunriseSplashScreen(
             )
 
             Text(
-                text = "Sunrise Remix",
+                text = "Golden Calendar",
                 fontSize = 34.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
@@ -322,7 +322,7 @@ fun SunriseSplashScreen(
                     .testTag("splash_enter_button")
             ) {
                 Text(
-                    text = "Enter Sunrise Remix",
+                    text = "Enter Golden Calendar",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -509,7 +509,7 @@ fun SunriseOnboardingScreen(
                         }
                         Column {
                             Text(
-                                text = "SUNRISE REMIX · QUICK SETUP",
+                                text = "GOLDEN CALENDAR · QUICK SETUP",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White.copy(alpha = 0.9f),
@@ -1096,7 +1096,7 @@ private fun OnboardingPermissionsAndRemindersPage(
                                 text = if (hasCalendarPermission) {
                                     "Allowed ✓ · ${if (deviceCalendarsCount > 0) "$deviceCalendarsCount phone calendar(s) synced" else "Ready to read & write events"}"
                                 } else {
-                                    "Allow Sunrise Remix to display and save events to the calendars on your device."
+                                    "Allow Golden Calendar to display and save events to the calendars on your device."
                                 },
                                 fontSize = 12.sp,
                                 color = if (hasCalendarPermission) Color(0xFF00897B) else SunriseTextSecondary

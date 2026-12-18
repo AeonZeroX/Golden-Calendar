@@ -320,7 +320,7 @@ fun SocialLoginConfirmationDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Done · Back to Sunrise Calendar",
+                            text = "Done · Back to Golden Calendar",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )

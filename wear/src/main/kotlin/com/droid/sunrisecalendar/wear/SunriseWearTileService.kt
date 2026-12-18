@@ -96,9 +96,9 @@ class SunriseWearTileService : TileService() {
             .build()
 
         val primaryLabelText = if (snapshot.showWeatherOnTile) {
-            "Sunrise · ${snapshot.weather.icon} ${snapshot.weather.tempDisplay}"
+            "Golden · ${snapshot.weather.icon} ${snapshot.weather.tempDisplay}"
         } else {
-            "Sunrise Calendar"
+            "Golden Calendar"
         }
 
         val upcoming = snapshot.events.filter { !it.isCompleted && it.rsvp != "DECLINED" }.take(2)
@@ -153,6 +153,6 @@ class SunriseWearTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "v2.11.0"
+        private const val RESOURCES_VERSION = "v2.14.0"
     }
 }

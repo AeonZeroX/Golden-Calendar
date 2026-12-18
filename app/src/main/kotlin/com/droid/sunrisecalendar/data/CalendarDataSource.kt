@@ -316,7 +316,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "gcal-dinner-rsvp",
             title = "Team Celebration Dinner at Nopa",
-            description = "Reservation for 6 under Calendar Organizer. Celebrating the v1.0 Sunrise Calendar milestone.",
+            description = "Reservation for 6 under Calendar Organizer. Celebrating the Golden Calendar milestone.",
             date = anchorDate.plusDays(2),
             startTime = LocalTime.of(19, 0),
             endTime = LocalTime.of(21, 0),
@@ -524,7 +524,7 @@ object SunriseSeedData {
                 CalendarEvent(
                     id = "google-sync-drive-backup",
                     title = "Google Drive Sync: Shared Calendar Deck & Cloud Backup",
-                    description = "Synced from Google Drive ($cleanEmail) · Attached OKR spreadsheet and automated Sunrise Calendar cloud state snapshot.",
+                    description = "Synced from Google Drive ($cleanEmail) · Attached OKR spreadsheet and automated Golden Calendar cloud state snapshot.",
                     date = anchorDate,
                     startTime = LocalTime.of(15, 15),
                     endTime = LocalTime.of(16, 0),

@@ -94,7 +94,7 @@ fun ShareAppAndCalendarDialog(
                     val tempFile = File(context.cacheDir, "imported_shared_${System.currentTimeMillis()}.ics")
                     tempFile.writeText(content)
                     onImportIcsFile(tempFile)
-                    feedbackBanner = "Imported shared .ics calendar into Sunrise!"
+                    feedbackBanner = "Imported shared .ics calendar into Golden Calendar!"
                 }
             }
         }
@@ -208,7 +208,7 @@ fun ShareAppAndCalendarDialog(
                                     Icon(Icons.Default.Share, contentDescription = null, tint = accentPrimary)
                                     Column {
                                         Text(
-                                            text = "1. Share Sunrise Calendar App",
+                                            text = "1. Share Golden Calendar App",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -256,11 +256,11 @@ fun ShareAppAndCalendarDialog(
                                             val message = SunriseCalendarShareService.buildAppShareMessage()
                                             val launched = SunriseCalendarShareService.launchShareTextIntent(
                                                 context = context,
-                                                subject = "Try Sunrise Calendar for Android",
+                                                subject = "Try Golden Calendar for Android",
                                                 text = message
                                             )
                                             feedbackBanner = if (launched) {
-                                                "Opened Android Share Sheet with Sunrise Calendar download link!"
+                                                "Opened Android Share Sheet with Golden Calendar download link!"
                                             } else {
                                                 "Share invite ready: ${SunriseCalendarShareService.SPLASH_PAGE_URL}"
                                             }
@@ -283,12 +283,12 @@ fun ShareAppAndCalendarDialog(
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                 cm?.setPrimaryClip(
                                                     ClipData.newPlainText(
-                                                        "Sunrise Calendar Link",
+                                                        "Golden Calendar Link",
                                                         SunriseCalendarShareService.buildAppShareMessage()
                                                     )
                                                 )
                                             }
-                                            feedbackBanner = "Copied Sunrise Calendar splash page & download link!"
+                                            feedbackBanner = "Copied Golden Calendar splash page & download link!"
                                             onReportStatus(feedbackBanner)
                                             SunriseEventNotificationEngine.triggerAndroidCustomToast(context, feedbackBanner)
                                         },
@@ -380,8 +380,8 @@ fun ShareAppAndCalendarDialog(
                                             val launched = SunriseCalendarShareService.launchShareIcsFileIntent(
                                                 context = context,
                                                 icsFile = icsFile,
-                                                subject = "Shared Calendar from Sunrise Calendar (.ics)",
-                                                caption = "Open this .ics file in Google Calendar, Apple Calendar, Outlook, or Sunrise Calendar.\n\nGet Sunrise: ${SunriseCalendarShareService.SPLASH_PAGE_URL}"
+                                                subject = "Shared Calendar from Golden Calendar (.ics)",
+                                                caption = "Open this .ics file in Google Calendar, Apple Calendar, Outlook, or Golden Calendar.\n\nGet Golden Calendar: ${SunriseCalendarShareService.SPLASH_PAGE_URL}"
                                             )
                                             feedbackBanner = if (launched) {
                                                 "Sharing ${events.size} events as sunrise_calendar_share.ics!"
@@ -406,7 +406,7 @@ fun ShareAppAndCalendarDialog(
                                             val text = SunriseCalendarShareService.buildUpcomingScheduleShareText(events, today)
                                             SunriseCalendarShareService.launchShareTextIntent(
                                                 context = context,
-                                                subject = "My Upcoming Schedule (Sunrise Calendar)",
+                                                subject = "My Upcoming Schedule (Golden Calendar)",
                                                 text = text
                                             )
                                             feedbackBanner = "Opened Share Sheet with your upcoming schedule text!"
@@ -476,7 +476,7 @@ fun ShareAppAndCalendarDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = "3. Paste the link below and tap 'Add & Sync Shared Calendar' — Sunrise keeps it updated automatically alongside your own schedule.",
+                                            text = "3. Paste the link below and tap 'Add & Sync Shared Calendar' — Golden Calendar keeps it updated automatically alongside your own schedule.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

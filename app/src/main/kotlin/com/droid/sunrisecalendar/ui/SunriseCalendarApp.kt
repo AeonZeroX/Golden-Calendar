@@ -1284,7 +1284,7 @@ private fun SunriseAdaptiveWorkspace(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
-                                contentDescription = "Share Sunrise Calendar and calendars",
+                                contentDescription = "Share Golden Calendar and calendars",
                                 tint = activeAccent,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -2137,7 +2137,7 @@ private fun SunriseDualPaneLeftSidebar(
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = "SUNRISE WEATHER FORECAST",
+                    text = "LIVE WEATHER FORECAST",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = SunriseCoral,
@@ -2285,7 +2285,7 @@ private fun SunriseDualPaneLeftSidebar(
         ) {
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("New Sunrise Event")
+            Text("New Event")
         }
     }
 }
@@ -3566,7 +3566,7 @@ private fun SunriseNavigationDrawerSheet(
                 }
                 Column {
                     Text(
-                        text = "Sunrise Remix",
+                        text = "Golden Calendar",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = SunriseTextPrimary

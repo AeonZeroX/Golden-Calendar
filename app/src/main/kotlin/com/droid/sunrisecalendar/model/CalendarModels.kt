@@ -477,7 +477,7 @@ data class AppCustomizationConfig(
 enum class OnboardingStep(val stepNumber: Int, val title: String, val subtitle: String) {
     ACCOUNT_LOGIN(
         stepNumber = 1,
-        title = "Welcome to Sunrise Remix",
+        title = "Welcome to Golden Calendar",
         subtitle = "Add Google, Microsoft 365, Facebook Events, or calendars already on this phone."
     ),
     SOCIAL_INTEGRATIONS(
@@ -812,7 +812,7 @@ enum class IntegrationPlatform(
     FACEBOOK(
         displayName = "Facebook Events",
         subtitle = "Community gatherings, concerts & friend RSVPs",
-        onboardingPrompt = "Sign in with Facebook Events API so Sunrise Remix can link events you are Going to or Interested in.",
+        onboardingPrompt = "Sign in with Facebook Events API so Golden Calendar can link events you are Going to or Interested in.",
         loginButtonLabel = "Sign in with Facebook",
         inputLabel = "Facebook Profile or Email",
         badgeLabel = "Facebook",

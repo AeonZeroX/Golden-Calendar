@@ -1569,7 +1569,7 @@ class CalendarViewModel(
         val count = repository.importFacebookEventsJson(json)
         if (count > 0) {
             _uiState.value = _uiState.value.copy(
-                lastSyncStatus = "Linked $count Facebook / Meta events into Sunrise Calendar"
+                lastSyncStatus = "Linked $count Facebook / Meta events into Golden Calendar"
             )
             recomputeState()
             onWidgetChanged()
@@ -1708,7 +1708,7 @@ class CalendarViewModel(
             lastSyncStatus = if (imported > 0) {
                 "Signed in with Threads SSO ($handle) · synced $imported Threads events"
             } else {
-                "Signed in with Threads SSO ($handle) · accessible across Sunrise Calendar"
+                "Signed in with Threads SSO ($handle) · accessible across Golden Calendar"
             }
         )
         recomputeState()

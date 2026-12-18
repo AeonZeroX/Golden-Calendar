@@ -564,7 +564,7 @@ fun WearOsCompanionDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Install Sunrise on Your Pixel Watch",
+                                text = "Install Golden Calendar on Your Pixel Watch",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = SunriseTextPrimary

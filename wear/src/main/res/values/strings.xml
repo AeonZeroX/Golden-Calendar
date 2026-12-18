@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wear_app_name">Sunrise Calendar</string>
-    <string name="wear_tile_label">Sunrise Agenda &amp; Weather</string>
+    <string name="wear_app_name">Golden Calendar</string>
+    <string name="wear_tile_label">Golden Calendar &amp; Weather</string>
     <string name="wear_tile_description">Glanceable next events, live weather &amp; quick add on Pixel Watch</string>
-    <string name="wear_complication_label">Sunrise Next Event</string>
+    <string name="wear_complication_label">Golden Calendar Next Event</string>
 </resources>

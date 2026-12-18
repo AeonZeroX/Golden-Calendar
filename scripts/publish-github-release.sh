@@ -2,13 +2,13 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION_TAG="${1:-v2.13.0}"
+VERSION_TAG="${1:-v2.14.0}"
 DOCS_DIR="/storage/emulated/10/Documents"
 REPO_SLUG="AeonZeroX/SunriseCalendar"
 
 cd "$REPO_DIR"
 
-echo "=== Sunrise Calendar GitHub Launch Helper ($VERSION_TAG) ==="
+echo "=== Golden Calendar GitHub Launch Helper ($VERSION_TAG) ==="
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "Error: GitHub CLI (gh) is not installed."
@@ -32,7 +32,7 @@ gh api --method POST "repos/$REPO_SLUG/pages" -f build_type=workflow >/dev/null 
 
 echo "3/4 Tagging $VERSION_TAG and pushing tag..."
 if ! git rev-parse "$VERSION_TAG" >/dev/null 2>&1; then
-  git tag -a "$VERSION_TAG" -m "Sunrise Calendar $VERSION_TAG"
+  git tag -a "$VERSION_TAG" -m "Golden Calendar $VERSION_TAG"
 fi
 git push origin "$VERSION_TAG"
 
@@ -56,13 +56,13 @@ if gh release view "$VERSION_TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
 else
   gh release create "$VERSION_TAG" "${ASSETS[@]}" \
     --repo "$REPO_SLUG" \
-    --title "Sunrise Calendar $VERSION_TAG" \
-    --notes "Signed Android Release APK, Play Store App Bundle (.aab), and Debug APK for Sunrise Calendar $VERSION_TAG." \
+    --title "Golden Calendar $VERSION_TAG" \
+    --notes "Signed Android Release APK, Play Store App Bundle (.aab), Wear OS Pixel Watch APK/AAB, and Debug APK for Golden Calendar $VERSION_TAG." \
     --latest
 fi
 
 echo ""
-echo "Done! Your Sunrise Calendar site and downloads are publishing:"
+echo "Done! Your Golden Calendar site and downloads are publishing:"
 echo "  Splash Page:    https://aeonzerox.github.io/SunriseCalendar/"
 echo "  Latest Release: https://github.com/$REPO_SLUG/releases/latest"
 echo "  Direct APK:     https://github.com/$REPO_SLUG/releases/latest/download/SunriseCalendar-release.apk"

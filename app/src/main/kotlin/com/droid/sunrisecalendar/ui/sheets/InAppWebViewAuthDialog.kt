@@ -341,7 +341,7 @@ fun InAppWebViewAuthDialog(
                         }
 
                         Text(
-                            text = "Sign in to Threads below, then tap 'Complete Threads SSO' to link your @handle and Threads events across Sunrise Calendar.",
+                            text = "Sign in to Threads below, then tap 'Complete Threads SSO' to link your @handle and Threads events across Golden Calendar.",
                             fontSize = 11.sp,
                             color = SunriseTextSecondary
                         )

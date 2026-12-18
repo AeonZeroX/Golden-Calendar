@@ -24,14 +24,14 @@ class SunriseComplicationDataSourceService : SuspendingComplicationDataSourceSer
         return when (type) {
             ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(
                 text = PlainComplicationText.Builder("10:00").build(),
-                contentDescription = PlainComplicationText.Builder("Sunrise Calendar Next Event").build()
+                contentDescription = PlainComplicationText.Builder("Golden Calendar Next Event").build()
             )
                 .setTitle(PlainComplicationText.Builder("☀️ 71°F").build())
                 .build()
 
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
                 text = PlainComplicationText.Builder("10:00 AM · Design Sync").build(),
-                contentDescription = PlainComplicationText.Builder("Sunrise Calendar Next Event").build()
+                contentDescription = PlainComplicationText.Builder("Golden Calendar Next Event").build()
             )
                 .setTitle(PlainComplicationText.Builder("☀️ 71°F").build())
                 .build()
@@ -43,7 +43,7 @@ class SunriseComplicationDataSourceService : SuspendingComplicationDataSourceSer
                 contentDescription = PlainComplicationText.Builder("Daily Schedule Progress").build()
             )
                 .setText(PlainComplicationText.Builder("3/6").build())
-                .setTitle(PlainComplicationText.Builder("Sunrise").build())
+                .setTitle(PlainComplicationText.Builder("Golden").build())
                 .build()
 
             else -> null
@@ -79,7 +79,7 @@ class SunriseComplicationDataSourceService : SuspendingComplicationDataSourceSer
         val titleLabel = if (snapshot.showWeatherOnTile) {
             "${snapshot.weather.icon} ${snapshot.weather.tempDisplay}"
         } else {
-            "Sunrise"
+            "Golden"
         }
 
         return when (request.complicationType) {

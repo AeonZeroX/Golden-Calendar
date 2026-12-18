@@ -282,12 +282,12 @@ fun SunriseSettingsMenuDialog(
             """
             BEGIN:VCALENDAR
             VERSION:2.0
-            PRODID:-//Sunrise Remix//EN
+            PRODID:-//Golden Calendar//EN
             BEGIN:VEVENT
             UID:custom-ical-event@sunriseremix.app
             SUMMARY:Imported Physical iCal (.ics) Strategy Review
-            LOCATION:Sunrise Remix Studio
-            DESCRIPTION:Imported via Sunrise Remix RFC 5545 .ics calendar support
+            LOCATION:Golden Calendar Studio
+            DESCRIPTION:Imported via Golden Calendar RFC 5545 .ics calendar support
             END:VEVENT
             END:VCALENDAR
             """.trimIndent()
@@ -355,7 +355,7 @@ fun SunriseSettingsMenuDialog(
                             }
                             Column {
                                 Text(
-                                    text = "SUNRISE REMIX · UNIFIED SETTINGS & THEMING",
+                                    text = "GOLDEN CALENDAR · UNIFIED SETTINGS & THEMING",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White.copy(alpha = 0.9f),
@@ -1448,7 +1448,7 @@ fun SunriseSettingsMenuDialog(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Passkeys for Sunrise Remix & All SSO Providers (${passkeyCredentials.size} registered)",
+                                            text = "Passkeys for Golden Calendar & All SSO Providers (${passkeyCredentials.size} registered)",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = SunriseTextPrimary
@@ -2283,7 +2283,7 @@ fun SunriseSettingsMenuDialog(
                                     sectionNumber = 8,
                                     categoryLabel = "ICAL (.ICS) FEEDS",
                                     title = "iCal Support & .ics Calendar Imports",
-                                    subtitle = "Import physical .ics calendar files into Sunrise Remix or export your calendar to an RFC 5545 .ics file",
+                                    subtitle = "Import physical .ics calendar files into Golden Calendar or export your calendar to an RFC 5545 .ics file",
                                     icon = Icons.Default.FileUpload,
                                     accentColor = icalIndigo
                                 )
