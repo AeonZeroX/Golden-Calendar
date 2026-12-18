@@ -611,7 +611,8 @@ fun EventEditorDialog(
         IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
         IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
         IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
-        IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
+        IntegrationPlatform.BIRTHDAYS -> EventColor.ROSE_BERRY
+        IntegrationPlatform.HOLIDAYS -> EventColor.HOLIDAY_GREEN
         IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
     }
     var entryType by remember { mutableStateOf(editingEvent?.entryType ?: initialEntryType) }
@@ -755,7 +756,8 @@ fun EventEditorDialog(
                                         IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
                                         IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
                                         IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
-                                        IntegrationPlatform.BIRTHDAYS -> EventColor.SUNRISE_CORAL
+                                        IntegrationPlatform.BIRTHDAYS -> EventColor.ROSE_BERRY
+                                        IntegrationPlatform.HOLIDAYS -> EventColor.HOLIDAY_GREEN
                                         IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
                                     }
                                     if (platform == IntegrationPlatform.THREADS && socialHandle.isBlank() && connectedThreadsHandle.isNotBlank()) {

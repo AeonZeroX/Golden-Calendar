@@ -411,6 +411,9 @@ class CalendarRepository(
             IntegrationPlatform.BIRTHDAYS -> {
                 refreshState()
             }
+            IntegrationPlatform.HOLIDAYS -> {
+                syncNationalHolidays(accountHandle.trim().ifBlank { loadAppCustomization().holidayCountryCode })
+            }
         }
     }
 
@@ -1468,20 +1471,102 @@ class CalendarRepository(
     fun syncDeviceOutlookAndSystemContacts(context: android.content.Context): Int {
         val contacts = AndroidSystemCalendarSyncBridge.queryDeviceOutlookAndSystemContacts(context)
         if (contacts.isEmpty()) return 0
-        val birthdays = LiveCloudCalendarFetcher.convertOutlookContactsToBirthdayEvents(contacts, anchorDate)
-        if (birthdays.isNotEmpty()) {
-            mergeIncomingCloudEvents(birthdays)
-        }
+        // Contact birthdays are now imported by ContactBirthdayImportService (all contacts, not only those with emails)
+        val birthdays = if (loadAppCustomization().contactsBirthdaysLinked) {
+            importContactBirthdaysFromDevice(context)
+        } else 0
         val currentMs = dataSource.loadMicrosoftSyncSummary()
         val merged = (contacts + currentMs.syncedContacts)
             .distinctBy { "${it.displayName.lowercase()}_${it.email.lowercase()}" }
         dataSource.saveMicrosoftSyncSummary(
             currentMs.copy(
                 syncedContacts = merged,
-                lastSyncedTimestamp = "Synced ${merged.size} Outlook & device contacts (${birthdays.size} birthdays)"
+                lastSyncedTimestamp = "Synced ${merged.size} Outlook & device contacts ($birthdays birthdays)"
             )
         )
         return contacts.size
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // v2.21.0: Google / Apple Contacts birthdays & National Holidays
+    // ---------------------------------------------------------------------------------------------
+
+    /** Merges imported contact birthdays as yearly pink Birthday events and removes legacy duplicates. */
+    fun importContactBirthdays(birthdays: List<ContactBirthday>, sourceLabel: String = "Google & Apple Contacts"): Int {
+        val events = ContactBirthdayImportService.toBirthdayEvents(birthdays, anchorDate)
+        // Remove legacy device-contact birthday events created by older versions (avoid duplicates)
+        dataSource.loadEvents()
+            .filter { it.id.startsWith("msft-bday-device-contact-") }
+            .forEach { dataSource.deleteEvent(it.id) }
+        if (events.isNotEmpty()) {
+            dataSource.upsertEventsBatch(events)
+        }
+        val total = dataSource.loadEvents().count { it.id.startsWith(ContactBirthdayImportService.ID_PREFIX) }
+        dataSource.updatePlatformLogin(IntegrationPlatform.BIRTHDAYS, "$sourceLabel · $total birthdays", isEnabled = true)
+        refreshState()
+        return events.size
+    }
+
+    /** Reads every birthday from the Android Contacts app (Google, iCloud via CardDAV, Outlook, Samsung, phone). */
+    fun importContactBirthdaysFromDevice(context: android.content.Context): Int {
+        val birthdays = ContactBirthdayImportService.queryDeviceContactBirthdays(context)
+        val sources = birthdays.map { it.source.label }.distinct()
+        val label = when {
+            sources.isEmpty() -> "Contacts app"
+            sources.size <= 2 -> sources.joinToString(" & ")
+            else -> "${sources.size} contact accounts"
+        }
+        return importContactBirthdays(birthdays, label)
+    }
+
+    /** Imports birthdays from an Apple Contacts (iCloud) or Google Contacts `.vcf` export. */
+    fun importContactBirthdaysFromVcf(vcfContent: String): Int {
+        val birthdays = ContactBirthdayImportService.parseVcf(vcfContent, ContactBirthdaySource.APPLE)
+        return importContactBirthdays(birthdays, "Apple Contacts (.vcf)")
+    }
+
+    /** Removes all imported contact birthdays. */
+    fun removeContactBirthdays(): Int {
+        val ids = dataSource.loadEvents().filter { it.id.startsWith(ContactBirthdayImportService.ID_PREFIX) }.map { it.id }
+        ids.forEach { dataSource.deleteEvent(it) }
+        dataSource.updatePlatformLogin(IntegrationPlatform.BIRTHDAYS, IntegrationPlatform.BIRTHDAYS.defaultAccount, isEnabled = true)
+        refreshState()
+        return ids.size
+    }
+
+    /**
+     * Regenerates National Holiday events for [countryCode] (last year → two years ahead).
+     * When [enabled] is false, all generated holiday events are removed.
+     */
+    fun syncNationalHolidays(countryCode: String, enabled: Boolean = true): Int {
+        val existing = dataSource.loadEvents().filter { it.id.startsWith(NationalHolidayService.ID_PREFIX) }
+        val fresh = if (enabled) {
+            NationalHolidayService.buildHolidayEvents(countryCode, NationalHolidayService.defaultYears(anchorDate))
+        } else emptyList()
+        val freshIds = fresh.map { it.id }.toSet()
+        existing.filter { it.id !in freshIds }.forEach { dataSource.deleteEvent(it.id) }
+        val existingIds = existing.map { it.id }.toSet()
+        val toInsert = fresh.filter { it.id !in existingIds }
+        if (toInsert.isNotEmpty()) dataSource.upsertEventsBatch(toInsert)
+        val country = HolidayCountry.fromCode(countryCode)
+        dataSource.updatePlatformLogin(
+            IntegrationPlatform.HOLIDAYS,
+            if (enabled) "${country.flag} ${country.displayName}" else "Holidays hidden",
+            isEnabled = enabled
+        )
+        refreshState()
+        return fresh.size
+    }
+
+    /** Adds holiday events once (e.g. first launch / upgrade) if they are enabled but missing. */
+    fun ensureNationalHolidays(): Int {
+        val cfg = loadAppCustomization()
+        if (!cfg.showNationalHolidays) return 0
+        val country = HolidayCountry.fromCode(cfg.holidayCountryCode)
+        val hasCurrentYear = _rawEvents.value.any {
+            it.id.startsWith("${NationalHolidayService.ID_PREFIX}${country.code.lowercase(java.util.Locale.US)}-${anchorDate.year + 1}")
+        }
+        return if (hasCurrentYear) 0 else syncNationalHolidays(country.code, enabled = true)
     }
 
     /**

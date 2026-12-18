@@ -326,6 +326,11 @@ object ExternalEventLinkLauncher {
                 actionLabel = "Open Contacts",
                 destinationName = "Contacts"
             )
+            IntegrationPlatform.HOLIDAYS -> ResolvedEventLink(
+                url = "https://www.timeanddate.com/holidays/",
+                actionLabel = "View Holidays",
+                destinationName = "National Holidays"
+            )
         }
     }
 

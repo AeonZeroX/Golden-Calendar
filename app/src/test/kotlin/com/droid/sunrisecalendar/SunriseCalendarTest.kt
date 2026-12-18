@@ -2785,4 +2785,121 @@ class SunriseCalendarTest {
         vm.setDefaultCalendarAppStatus(true)
         assertTrue(vm.uiState.value.isDefaultCalendarApp)
     }
+
+    @Test
+    fun contactBirthdaysAndNationalHolidays_importColorCodeAndToggle() {
+        val bdaySvc = com.droid.sunrisecalendar.data.ContactBirthdayImportService
+        val holidaySvc = com.droid.sunrisecalendar.data.NationalHolidayService
+
+        // 1. Birthday formats from Google, Apple vCard, Samsung & Exchange
+        assertEquals(Triple(4, 12, 1990), bdaySvc.parseBirthday("1990-04-12"))
+        assertEquals(Triple(4, 12, null), bdaySvc.parseBirthday("--04-12"))
+        assertEquals(Triple(4, 12, null), bdaySvc.parseBirthday("--0412"))
+        assertEquals(Triple(4, 12, 1990), bdaySvc.parseBirthday("19900412"))
+        assertEquals(Triple(4, 12, 1990), bdaySvc.parseBirthday("04/12/1990"))
+        assertEquals(Triple(4, 12, 1990), bdaySvc.parseBirthday("12.04.1990"))
+        assertEquals(Triple(4, 12, null), bdaySvc.parseBirthday("1604-04-12")) // Apple "no year" sentinel
+        assertNull(bdaySvc.parseBirthday("not a date"))
+        assertEquals(
+            com.droid.sunrisecalendar.data.ContactBirthdaySource.GOOGLE,
+            com.droid.sunrisecalendar.data.ContactBirthdaySource.fromAccountType("com.google")
+        )
+        assertEquals(
+            com.droid.sunrisecalendar.data.ContactBirthdaySource.APPLE,
+            com.droid.sunrisecalendar.data.ContactBirthdaySource.fromAccountType("bitfire.at.davdroid")
+        )
+
+        // 2. Apple Contacts .vcf export (folded lines, FN + N fallback, BDAY with & without year)
+        val vcf = """
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:Ava Johnson
+            N:Johnson;Ava;;;
+            BDAY:1992-07-04
+            END:VCARD
+            BEGIN:VCARD
+            VERSION:4.0
+            N:Lee;Marcus;;;
+            BDAY:--1225
+            END:VCARD
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:No Birthday Person
+            END:VCARD
+        """.trimIndent()
+        val parsedVcf = bdaySvc.parseVcf(vcf)
+        assertEquals(2, parsedVcf.size)
+        assertEquals("Ava Johnson", parsedVcf[0].displayName)
+        assertEquals(1992, parsedVcf[0].birthYear)
+        assertEquals("Marcus Lee", parsedVcf[1].displayName)
+        assertEquals(12, parsedVcf[1].month)
+        assertEquals(25, parsedVcf[1].day)
+
+        // 3. Birthday events are yearly, all-day, pink & on the BIRTHDAYS calendar
+        val events = bdaySvc.toBirthdayEvents(parsedVcf, anchorDate)
+        assertEquals(2, events.size)
+        events.forEach { ev ->
+            assertEquals(IntegrationPlatform.BIRTHDAYS, ev.platform)
+            assertEquals(com.droid.sunrisecalendar.model.EventColor.ROSE_BERRY, ev.color)
+            assertEquals(com.droid.sunrisecalendar.model.RecurrenceRule.YEARLY, ev.recurrence)
+            assertTrue(ev.isAllDay)
+            assertTrue(ev.id.startsWith(bdaySvc.ID_PREFIX))
+        }
+        assertTrue(events[0].title.contains("Ava Johnson"))
+        assertEquals(0xFFE91E63, IntegrationPlatform.BIRTHDAYS.brandColorHex)
+        assertEquals(0xFF2E7D32, IntegrationPlatform.HOLIDAYS.brandColorHex)
+
+        // 4. National holiday rules (US + Easter-based)
+        assertEquals(LocalDate.of(2026, 4, 5), holidaySvc.easterSunday(2026))
+        assertEquals(LocalDate.of(2027, 3, 28), holidaySvc.easterSunday(2027))
+        val us2026 = holidaySvc.holidaysFor(com.droid.sunrisecalendar.data.HolidayCountry.US, 2026)
+        assertEquals(LocalDate.of(2026, 11, 26), us2026.first { it.name == "Thanksgiving Day" }.date)
+        assertEquals(LocalDate.of(2026, 5, 25), us2026.first { it.name == "Memorial Day" }.date)
+        assertEquals(LocalDate.of(2026, 1, 19), us2026.first { it.name.startsWith("Martin Luther King") }.date)
+        val gb2026 = holidaySvc.holidaysFor(com.droid.sunrisecalendar.data.HolidayCountry.GB, 2026)
+        assertEquals(LocalDate.of(2026, 4, 6), gb2026.first { it.name == "Easter Monday" }.date)
+        val ca2026 = holidaySvc.holidaysFor(com.droid.sunrisecalendar.data.HolidayCountry.CA, 2026)
+        assertEquals(LocalDate.of(2026, 5, 18), ca2026.first { it.name == "Victoria Day" }.date)
+        val holidayEvents = holidaySvc.buildHolidayEvents("US", 2026..2026)
+        assertEquals(us2026.size, holidayEvents.size)
+        assertTrue(holidayEvents.all { it.platform == IntegrationPlatform.HOLIDAYS && it.isAllDay && it.reminderMinutes < 0 })
+        assertTrue(holidayEvents.all { it.color == com.droid.sunrisecalendar.model.EventColor.HOLIDAY_GREEN })
+
+        // 5. Repository + ViewModel: onboarding prompt, import, holidays toggle & country switch
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertFalse(vm.uiState.value.appCustomization.contactsBirthdayPromptAnswered)
+        vm.declineContactsBirthdayPrompt()
+        assertTrue(vm.uiState.value.appCustomization.contactsBirthdayPromptAnswered)
+        assertFalse(vm.uiState.value.appCustomization.contactsBirthdaysLinked)
+
+        val imported = vm.importContactBirthdays(
+            listOf(
+                com.droid.sunrisecalendar.data.ContactBirthday("g1", "Grace Hopper", 12, 9, 1906, com.droid.sunrisecalendar.data.ContactBirthdaySource.GOOGLE),
+                com.droid.sunrisecalendar.data.ContactBirthday("a1", "Steve Woz", 8, 11, null, com.droid.sunrisecalendar.data.ContactBirthdaySource.APPLE)
+            ),
+            "Google & Apple Contacts"
+        )
+        assertEquals(2, imported)
+        assertTrue(vm.uiState.value.appCustomization.contactsBirthdaysLinked)
+        assertEquals(2, repo.rawEvents.value.count { it.id.startsWith(bdaySvc.ID_PREFIX) })
+        assertEquals(1, vm.importBirthdaysFromVcf(vcf.substringBefore("BEGIN:VCARD\nVERSION:4.0")))
+        val birthdaysAccount = repo.platformAccounts.value.first { it.platform == IntegrationPlatform.BIRTHDAYS }
+        assertTrue(birthdaysAccount.syncedEventCount >= 3)
+
+        val usCount = repo.syncNationalHolidays("US", enabled = true)
+        assertTrue(usCount > 30)
+        assertTrue(repo.rawEvents.value.any { it.platform == IntegrationPlatform.HOLIDAYS && it.title.contains("Thanksgiving") })
+        vm.setHolidayCountry("GB")
+        assertEquals("GB", vm.uiState.value.appCustomization.holidayCountryCode)
+        assertTrue(repo.rawEvents.value.none { it.id.startsWith("holiday-us-") })
+        assertTrue(repo.rawEvents.value.any { it.id.startsWith("holiday-gb-") && it.title.contains("Boxing Day") })
+        vm.toggleShowNationalHolidays()
+        assertFalse(vm.uiState.value.appCustomization.showNationalHolidays)
+        assertTrue(repo.rawEvents.value.none { it.platform == IntegrationPlatform.HOLIDAYS })
+
+        vm.unlinkContactsBirthdays()
+        assertFalse(vm.uiState.value.appCustomization.contactsBirthdaysLinked)
+        assertEquals(0, repo.rawEvents.value.count { it.id.startsWith(bdaySvc.ID_PREFIX) })
+    }
 }

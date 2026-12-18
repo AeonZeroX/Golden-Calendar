@@ -64,6 +64,8 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -377,6 +379,12 @@ fun SunriseOnboardingScreen(
     syncedOutlookContactsCount: Int = 0,
     onToggleDeviceCalendar: (Long) -> Unit = {},
     onSelectDefaultReminderMinutes: (Int) -> Unit = {},
+    onLinkContactsBirthdays: () -> Unit = {},
+    onDeclineContactsBirthdays: () -> Unit = {},
+    birthdayEventsCount: Int = 0,
+    holidayEventsCount: Int = 0,
+    onToggleShowNationalHolidays: () -> Unit = {},
+    onSelectHolidayCountry: (String) -> Unit = {},
     onReplaySplashIntro: () -> Unit,
     onFinishOnboarding: () -> Unit
 ) {
@@ -433,6 +441,37 @@ fun SunriseOnboardingScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPermission = granted
+    }
+
+    // "Link your Contacts app?" → READ_CONTACTS → import every Google / Apple contact birthday
+    val birthdayContactsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasContactsPermission = granted
+        if (granted) onLinkContactsBirthdays() else onDeclineContactsBirthdays()
+    }
+    val requestLinkContactsBirthdays: () -> Unit = {
+        if (hasContactsPermission) {
+            onLinkContactsBirthdays()
+        } else {
+            runCatching { birthdayContactsLauncher.launch(Manifest.permission.READ_CONTACTS) }
+        }
+    }
+    var contactsPromptDismissed by remember { mutableStateOf(false) }
+    if (currentStep == OnboardingStep.SOCIAL_INTEGRATIONS &&
+        !appCustomization.contactsBirthdayPromptAnswered &&
+        !contactsPromptDismissed
+    ) {
+        com.droid.sunrisecalendar.ui.sheets.ContactsBirthdayLinkPromptDialog(
+            onLinkContacts = {
+                contactsPromptDismissed = true
+                requestLinkContactsBirthdays()
+            },
+            onNotNow = {
+                contactsPromptDismissed = true
+                onDeclineContactsBirthdays()
+            }
+        )
     }
 
     val requestOrSyncDeviceCalendars: () -> Unit = {
@@ -618,7 +657,10 @@ fun SunriseOnboardingScreen(
                     onRequestCalendarPermission = requestOrSyncDeviceCalendars,
                     onRequestContactsPermission = requestOrSyncDeviceContacts,
                     onRequestNotificationPermission = requestNotifications,
-                    onSelectDefaultReminderMinutes = onSelectDefaultReminderMinutes
+                    onSelectDefaultReminderMinutes = onSelectDefaultReminderMinutes,
+                    contactsBirthdaysLinked = appCustomization.contactsBirthdaysLinked,
+                    birthdayEventsCount = birthdayEventsCount,
+                    onLinkContactsBirthdays = requestLinkContactsBirthdays
                 )
                 OnboardingStep.SETUP_CUSTOMIZATION -> OnboardingChooseCalendarsPage(
                     accounts = accounts,
@@ -627,7 +669,12 @@ fun SunriseOnboardingScreen(
                     onTogglePlatform = onTogglePlatform,
                     onToggleDeviceCalendar = onToggleDeviceCalendar,
                     onRequestDeviceCalendars = requestOrSyncDeviceCalendars,
-                    onToggleStartWeekOnMonday = onToggleStartWeekOnMonday
+                    onToggleStartWeekOnMonday = onToggleStartWeekOnMonday,
+                    showHolidays = appCustomization.showNationalHolidays,
+                    holidayCountryCode = appCustomization.holidayCountryCode,
+                    holidayEventsCount = holidayEventsCount,
+                    onToggleShowNationalHolidays = onToggleShowNationalHolidays,
+                    onSelectHolidayCountry = onSelectHolidayCountry
                 )
             }
         }
@@ -1272,7 +1319,10 @@ private fun OnboardingPermissionsAndRemindersPage(
     onRequestCalendarPermission: () -> Unit,
     onRequestContactsPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onSelectDefaultReminderMinutes: (Int) -> Unit
+    onSelectDefaultReminderMinutes: (Int) -> Unit,
+    contactsBirthdaysLinked: Boolean = false,
+    birthdayEventsCount: Int = 0,
+    onLinkContactsBirthdays: () -> Unit = {}
 ) {
     val reminderChoices = listOf(
         0 to "At start",
@@ -1289,6 +1339,64 @@ private fun OnboardingPermissionsAndRemindersPage(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Card 0: Link Contacts App → import Google & Apple contact birthdays (pink)
+        item {
+            val pink = com.droid.sunrisecalendar.ui.sheets.BirthdayPink
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("onboarding_contacts_birthdays_card"),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cake,
+                            contentDescription = null,
+                            tint = pink,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Link Your Contacts App?",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextPrimary
+                            )
+                            Text(
+                                text = if (contactsBirthdaysLinked) {
+                                    "Linked ✓ · $birthdayEventsCount birthdays added to your calendar in pink"
+                                } else {
+                                    "Import every birthday from your Google or Apple (iCloud) contacts as yearly calendar events."
+                                },
+                                fontSize = 12.sp,
+                                color = if (contactsBirthdaysLinked) Color(0xFF00897B) else SunriseTextSecondary
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onLinkContactsBirthdays,
+                        colors = ButtonDefaults.buttonColors(containerColor = pink),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_link_contacts_birthdays_button")
+                    ) {
+                        Text(
+                            text = if (contactsBirthdaysLinked) "Re-sync Contact Birthdays" else "Yes, Import Birthdays",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
         // Card 1: Calendar Access
         item {
             Card(
@@ -1492,7 +1600,12 @@ private fun OnboardingChooseCalendarsPage(
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onToggleDeviceCalendar: (Long) -> Unit,
     onRequestDeviceCalendars: () -> Unit,
-    onToggleStartWeekOnMonday: () -> Unit
+    onToggleStartWeekOnMonday: () -> Unit,
+    showHolidays: Boolean = true,
+    holidayCountryCode: String = "US",
+    holidayEventsCount: Int = 0,
+    onToggleShowNationalHolidays: () -> Unit = {},
+    onSelectHolidayCountry: (String) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -1501,6 +1614,47 @@ private fun OnboardingChooseCalendarsPage(
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Card 0: National Holidays (green)
+        item {
+            val green = com.droid.sunrisecalendar.ui.sheets.HolidayGreen
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("onboarding_national_holidays_card"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Flag, contentDescription = null, tint = green, modifier = Modifier.size(24.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("National Holidays", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = SunriseTextPrimary)
+                            Text(
+                                text = if (showHolidays) "$holidayEventsCount holidays added in green · pick your country" else "Add public & national holidays to your calendar",
+                                fontSize = 12.sp,
+                                color = SunriseTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = showHolidays,
+                            onCheckedChange = { onToggleShowNationalHolidays() },
+                            modifier = Modifier.testTag("onboarding_show_holidays_switch")
+                        )
+                    }
+                    com.droid.sunrisecalendar.ui.sheets.HolidayCountryChips(
+                        selectedCode = holidayCountryCode,
+                        enabled = showHolidays,
+                        onSelectCountry = onSelectHolidayCountry
+                    )
+                }
+            }
+        }
         // Card 1: On-Device Calendars (grouped like Google Calendar / Outlook)
         if (deviceCalendars.isNotEmpty()) {
             item {

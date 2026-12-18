@@ -1790,6 +1790,99 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(inAppWebViewSession = null)
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // v2.21.0: Contacts Birthdays (Google & Apple) + National Holidays
+    // ---------------------------------------------------------------------------------------------
+
+    private fun updateAppConfig(transform: (AppCustomizationConfig) -> AppCustomizationConfig): AppCustomizationConfig {
+        val updated = transform(_uiState.value.appCustomization)
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(appCustomization = updated)
+        return updated
+    }
+
+    /** User declined the onboarding "Link your Contacts app?" prompt. */
+    fun declineContactsBirthdayPrompt() {
+        updateAppConfig { it.copy(contactsBirthdayPromptAnswered = true, contactsBirthdaysLinked = false) }
+        _uiState.value = _uiState.value.copy(lastSyncStatus = "Contacts not linked · you can link birthdays anytime in Settings")
+    }
+
+    private fun onBirthdaysImported(count: Int, sourceLabel: String) {
+        updateAppConfig { it.copy(contactsBirthdayPromptAnswered = true, contactsBirthdaysLinked = true) }
+        _uiState.value = _uiState.value.copy(
+            lastSyncStatus = if (count > 0) {
+                "🎂 Imported $count birthdays from $sourceLabel"
+            } else {
+                "Contacts linked · no birthdays found in $sourceLabel yet"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    /** User accepted the prompt & granted READ_CONTACTS: import every birthday from the Contacts app. */
+    fun linkContactsBirthdaysFromDevice(context: android.content.Context): Int {
+        val count = repository.importContactBirthdaysFromDevice(context)
+        onBirthdaysImported(count, "your Contacts app")
+        return count
+    }
+
+    /** Imports birthdays from Google/Apple contact rows (used by tests & non-device sources). */
+    fun importContactBirthdays(birthdays: List<com.droid.sunrisecalendar.data.ContactBirthday>, sourceLabel: String): Int {
+        val count = repository.importContactBirthdays(birthdays, sourceLabel)
+        onBirthdaysImported(count, sourceLabel)
+        return count
+    }
+
+    /** Imports birthdays from an Apple Contacts / iCloud `.vcf` export. */
+    fun importBirthdaysFromVcf(vcfContent: String): Int {
+        val count = repository.importContactBirthdaysFromVcf(vcfContent)
+        onBirthdaysImported(count, "Apple Contacts (.vcf)")
+        return count
+    }
+
+    fun unlinkContactsBirthdays() {
+        val removed = repository.removeContactBirthdays()
+        updateAppConfig { it.copy(contactsBirthdaysLinked = false) }
+        _uiState.value = _uiState.value.copy(lastSyncStatus = "Removed $removed contact birthdays")
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleShowNationalHolidays() {
+        val updated = updateAppConfig { it.copy(showNationalHolidays = !it.showNationalHolidays) }
+        val count = repository.syncNationalHolidays(updated.holidayCountryCode, updated.showNationalHolidays)
+        val country = com.droid.sunrisecalendar.data.HolidayCountry.fromCode(updated.holidayCountryCode)
+        _uiState.value = _uiState.value.copy(
+            lastSyncStatus = if (updated.showNationalHolidays) {
+                "Showing $count ${country.displayName} national holidays"
+            } else {
+                "National holidays hidden"
+            }
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun setHolidayCountry(countryCode: String) {
+        val country = com.droid.sunrisecalendar.data.HolidayCountry.fromCode(countryCode)
+        val updated = updateAppConfig { it.copy(holidayCountryCode = country.code, showNationalHolidays = true) }
+        val count = repository.syncNationalHolidays(updated.holidayCountryCode, enabled = true)
+        _uiState.value = _uiState.value.copy(
+            lastSyncStatus = "${country.flag} Showing $count ${country.displayName} national holidays"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    /** Called from MainActivity at launch: makes sure holiday events exist for the chosen country. */
+    fun ensureNationalHolidays() {
+        if (repository.ensureNationalHolidays() > 0) {
+            recomputeState()
+            onWidgetChanged()
+        }
+    }
+
     fun syncDeviceOutlookContactsFromContext(context: android.content.Context): Int {
         val count = repository.syncDeviceOutlookAndSystemContacts(context)
         _uiState.value = _uiState.value.copy(

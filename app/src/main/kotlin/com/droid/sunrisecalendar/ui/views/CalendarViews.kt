@@ -267,7 +267,11 @@ fun SunriseEventCard(
         ) {
             if (event.isAllDay) {
                 Text(
-                    text = if (event.platform == IntegrationPlatform.BIRTHDAYS) "🎂 ALL DAY" else "ALL DAY",
+                    text = when (event.platform) {
+                        IntegrationPlatform.BIRTHDAYS -> "🎂 ALL DAY"
+                        IntegrationPlatform.HOLIDAYS -> "🎉 HOLIDAY"
+                        else -> "ALL DAY"
+                    },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = accentColor

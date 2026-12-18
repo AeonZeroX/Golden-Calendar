@@ -300,6 +300,21 @@ fun SunriseCalendarApp(
                     onSelectDefaultReminderMinutes = { mins ->
                         viewModel.setDefaultReminderMinutes(mins)
                     },
+                    onLinkContactsBirthdays = {
+                        viewModel.linkContactsBirthdaysFromDevice(context)
+                        onRefreshSystemWidget()
+                    },
+                    onDeclineContactsBirthdays = { viewModel.declineContactsBirthdayPrompt() },
+                    birthdayEventsCount = state.platformAccounts.firstOrNull { it.platform == IntegrationPlatform.BIRTHDAYS }?.syncedEventCount ?: 0,
+                    holidayEventsCount = state.platformAccounts.firstOrNull { it.platform == IntegrationPlatform.HOLIDAYS }?.syncedEventCount ?: 0,
+                    onToggleShowNationalHolidays = {
+                        viewModel.toggleShowNationalHolidays()
+                        onRefreshSystemWidget()
+                    },
+                    onSelectHolidayCountry = { code ->
+                        viewModel.setHolidayCountry(code)
+                        onRefreshSystemWidget()
+                    },
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onFinishOnboarding = { viewModel.completeOnboarding() }
                 )
@@ -664,6 +679,28 @@ fun SunriseCalendarApp(
                     isDefaultCalendarApp = state.isDefaultCalendarApp,
                     onToggleKeepCalendarLinksInApp = {
                         viewModel.toggleKeepCalendarLinksInApp()
+                    },
+                    onLinkContactsBirthdays = {
+                        viewModel.linkContactsBirthdaysFromDevice(context)
+                        onRefreshSystemWidget()
+                    },
+                    onImportBirthdaysVcf = { vcf ->
+                        viewModel.importBirthdaysFromVcf(vcf)
+                        onRefreshSystemWidget()
+                    },
+                    onUnlinkContactsBirthdays = {
+                        viewModel.unlinkContactsBirthdays()
+                        onRefreshSystemWidget()
+                    },
+                    birthdayEventsCount = state.platformAccounts.firstOrNull { it.platform == IntegrationPlatform.BIRTHDAYS }?.syncedEventCount ?: 0,
+                    holidayEventsCount = state.platformAccounts.firstOrNull { it.platform == IntegrationPlatform.HOLIDAYS }?.syncedEventCount ?: 0,
+                    onToggleShowNationalHolidays = {
+                        viewModel.toggleShowNationalHolidays()
+                        onRefreshSystemWidget()
+                    },
+                    onSelectHolidayCountry = { code ->
+                        viewModel.setHolidayCountry(code)
+                        onRefreshSystemWidget()
                     },
                     onSetTimeZoneSync = { zoneId ->
                         viewModel.setTimeZoneSync(zoneId)
@@ -2326,6 +2363,12 @@ private fun SunriseDualPaneLeftSidebar(
                 }
             }
         }
+
+        // Colour-coded Birthdays (pink) & National Holidays (green) calendars — always visible
+        com.droid.sunrisecalendar.ui.sheets.SidebarBirthdaysAndHolidaysLegend(
+            accounts = accounts,
+            onTogglePlatform = onTogglePlatform
+        )
 
         // Collapsible Connected Social Accounts Sidebar Card (collapses when not in use)
         var isSidebarSocialsExpanded by remember { mutableStateOf(false) }

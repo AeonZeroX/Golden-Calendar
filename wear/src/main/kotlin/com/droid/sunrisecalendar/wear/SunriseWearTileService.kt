@@ -153,6 +153,6 @@ class SunriseWearTileService : TileService() {
     }
 
     companion object {
-        private const val RESOURCES_VERSION = "v2.20.0"
+        private const val RESOURCES_VERSION = "v2.21.0"
     }
 }

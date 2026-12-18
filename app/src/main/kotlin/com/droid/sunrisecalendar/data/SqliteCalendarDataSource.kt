@@ -580,6 +580,11 @@ class SqliteCalendarDataSource(
         val weatherLon = prefs.getString(KEY_APP_WEATHER_LON, "-122.4194")?.toDoubleOrNull() ?: -122.4194
         val syncDayToDayWeather = prefs.getBoolean(KEY_APP_SYNC_DAY_TO_DAY_WEATHER, true)
         val keepCalendarLinksInApp = prefs.getBoolean(KEY_APP_KEEP_CALENDAR_LINKS_IN_APP, true)
+        val contactsBirthdaysLinked = prefs.getBoolean(KEY_APP_CONTACTS_BIRTHDAYS_LINKED, false)
+        val contactsBirthdayPromptAnswered = prefs.getBoolean(KEY_APP_CONTACTS_PROMPT_ANSWERED, false)
+        val showNationalHolidays = prefs.getBoolean(KEY_APP_SHOW_NATIONAL_HOLIDAYS, true)
+        val holidayCountryCode = prefs.getString(KEY_APP_HOLIDAY_COUNTRY, null)
+            ?: NationalHolidayService.defaultCountryCode()
         val openWeatherKey = prefs.getString(KEY_APP_OPENWEATHER_KEY, "") ?: ""
         val defaultReminder = prefs.getInt(KEY_APP_DEFAULT_REMINDER_MINS, 15)
         val defaultDuration = prefs.getInt(KEY_APP_DEFAULT_DURATION_MINS, 60)
@@ -620,6 +625,10 @@ class SqliteCalendarDataSource(
             weatherLongitude = weatherLon,
             syncDayToDayCalendarWeather = syncDayToDayWeather,
             keepCalendarLinksInApp = keepCalendarLinksInApp,
+            contactsBirthdaysLinked = contactsBirthdaysLinked,
+            contactsBirthdayPromptAnswered = contactsBirthdayPromptAnswered,
+            showNationalHolidays = showNationalHolidays,
+            holidayCountryCode = holidayCountryCode,
             openWeatherApiKey = openWeatherKey,
             defaultReminderMinutes = defaultReminder,
             defaultEventDurationMinutes = defaultDuration,
@@ -665,6 +674,10 @@ class SqliteCalendarDataSource(
             .putString(KEY_APP_WEATHER_LON, config.weatherLongitude.toString())
             .putBoolean(KEY_APP_SYNC_DAY_TO_DAY_WEATHER, config.syncDayToDayCalendarWeather)
             .putBoolean(KEY_APP_KEEP_CALENDAR_LINKS_IN_APP, config.keepCalendarLinksInApp)
+            .putBoolean(KEY_APP_CONTACTS_BIRTHDAYS_LINKED, config.contactsBirthdaysLinked)
+            .putBoolean(KEY_APP_CONTACTS_PROMPT_ANSWERED, config.contactsBirthdayPromptAnswered)
+            .putBoolean(KEY_APP_SHOW_NATIONAL_HOLIDAYS, config.showNationalHolidays)
+            .putString(KEY_APP_HOLIDAY_COUNTRY, config.holidayCountryCode)
             .putString(KEY_APP_OPENWEATHER_KEY, config.openWeatherApiKey)
             .putInt(KEY_APP_DEFAULT_REMINDER_MINS, config.defaultReminderMinutes)
             .putInt(KEY_APP_DEFAULT_DURATION_MINS, config.defaultEventDurationMinutes)
@@ -1490,6 +1503,21 @@ class SqliteCalendarDataSource(
                 )
             }
         }
+        // Upgrade path: add rows for platforms introduced in newer versions (e.g. National Holidays)
+        if (result.isNotEmpty()) {
+            val known = result.map { it.platform }.toSet()
+            IntegrationPlatform.entries.filter { it !in known }.forEach { missing ->
+                val account = PlatformAccount(
+                    platform = missing,
+                    accountHandle = missing.defaultAccount,
+                    isEnabled = true,
+                    syncedEventCount = 0,
+                    lastSyncedLabel = "Ready"
+                )
+                runCatching { writableDatabase.insert(TABLE_PLATFORMS, null, account.toContentValues()) }
+                result.add(account)
+            }
+        }
         return result
     }
 
@@ -1780,6 +1808,10 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_WEATHER_LON = "app_weather_lon"
         private const val KEY_APP_SYNC_DAY_TO_DAY_WEATHER = "app_sync_day_to_day_weather"
         private const val KEY_APP_KEEP_CALENDAR_LINKS_IN_APP = "app_keep_calendar_links_in_app"
+        private const val KEY_APP_CONTACTS_BIRTHDAYS_LINKED = "app_contacts_birthdays_linked"
+        private const val KEY_APP_CONTACTS_PROMPT_ANSWERED = "app_contacts_birthday_prompt_answered"
+        private const val KEY_APP_SHOW_NATIONAL_HOLIDAYS = "app_show_national_holidays"
+        private const val KEY_APP_HOLIDAY_COUNTRY = "app_holiday_country_code"
         private const val KEY_APP_OPENWEATHER_KEY = "app_openweather_key"
         private const val KEY_APP_DEFAULT_REMINDER_MINS = "app_default_reminder_mins"
         private const val KEY_APP_DEFAULT_DURATION_MINS = "app_default_duration_mins"

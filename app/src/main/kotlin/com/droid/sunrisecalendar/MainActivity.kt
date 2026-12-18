@@ -131,6 +131,9 @@ class MainActivity : ComponentActivity() {
                     calendarViewModel.setDefaultCalendarAppStatus(
                         DefaultCalendarIntentService.isDefaultCalendarApp(this@MainActivity)
                     )
+                    // National Holidays: seed/refresh green holiday events for the chosen country on launch
+                    withContext(Dispatchers.IO) { repository.ensureNationalHolidays() }
+                    calendarViewModel.refreshFromRepository(null)
                 }
 
                 SunriseCalendarApp(

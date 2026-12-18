@@ -575,6 +575,10 @@ data class AppCustomizationConfig(
     val weatherLongitude: Double = -122.4194,
     val syncDayToDayCalendarWeather: Boolean = true,
     val keepCalendarLinksInApp: Boolean = true,
+    val contactsBirthdaysLinked: Boolean = false,
+    val contactsBirthdayPromptAnswered: Boolean = false,
+    val showNationalHolidays: Boolean = true,
+    val holidayCountryCode: String = "US",
     val openWeatherApiKey: String = "",
     val defaultReminderMinutes: Int = 15,
     val defaultEventDurationMinutes: Int = 60,
@@ -982,14 +986,25 @@ enum class IntegrationPlatform(
     ),
     BIRTHDAYS(
         displayName = "Birthdays & Celebrations",
-        subtitle = "Birthday reminders from device & cloud contacts",
-        onboardingPrompt = "Enable Birthday Cards to show birthdays from your connected device and cloud contacts.",
-        loginButtonLabel = "Connect Birthday Feed",
+        subtitle = "Birthdays imported from Google & Apple (iCloud) contacts",
+        onboardingPrompt = "Link your Contacts app to import every birthday saved in Google or Apple (iCloud) contacts.",
+        loginButtonLabel = "Link Contacts Birthdays",
         inputLabel = "Contacts Group Name",
         badgeLabel = "Birthday",
-        brandColorHex = 0xFFFF5A36,
-        defaultAccount = "Contacts & Calendar",
+        brandColorHex = 0xFFE91E63,
+        defaultAccount = "Contacts not linked",
         realLoginPageUrl = "https://contacts.google.com/"
+    ),
+    HOLIDAYS(
+        displayName = "National Holidays",
+        subtitle = "Public & national holidays for your country",
+        onboardingPrompt = "Show national & public holidays for your country right on your calendar.",
+        loginButtonLabel = "Choose Holiday Country",
+        inputLabel = "Country",
+        badgeLabel = "Holiday",
+        brandColorHex = 0xFF2E7D32,
+        defaultAccount = "United States",
+        realLoginPageUrl = "https://www.timeanddate.com/holidays/"
     ),
     TASKS(
         displayName = "Tasks & To Do",
@@ -1013,7 +1028,8 @@ enum class EventColor(val label: String, val hex: Long) {
     EMERALD_TEAL("Emerald Teal", 0xFF00BFA5),
     AMBER_GOLD("Amber Gold", 0xFFFFB300),
     ROSE_BERRY("Rose Berry", 0xFFE91E63),
-    ICAL_INDIGO("iCal Indigo", 0xFF3F51B5)
+    ICAL_INDIGO("iCal Indigo", 0xFF3F51B5),
+    HOLIDAY_GREEN("Holiday Green", 0xFF2E7D32)
 }
 
 enum class RecurrenceRule(val label: String) {

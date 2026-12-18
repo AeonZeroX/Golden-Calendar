@@ -239,6 +239,13 @@ fun SunriseSettingsMenuDialog(
     onToggleSyncDayToDayCalendarWeather: () -> Unit = {},
     isDefaultCalendarApp: Boolean = false,
     onToggleKeepCalendarLinksInApp: () -> Unit = {},
+    onLinkContactsBirthdays: () -> Unit = {},
+    onImportBirthdaysVcf: (String) -> Unit = {},
+    onUnlinkContactsBirthdays: () -> Unit = {},
+    birthdayEventsCount: Int = 0,
+    holidayEventsCount: Int = 0,
+    onToggleShowNationalHolidays: () -> Unit = {},
+    onSelectHolidayCountry: (String) -> Unit = {},
     onSetTimeZoneSync: (String) -> Unit = {},
     onToggleAutoSyncTimeZone: () -> Unit = {},
     onImportBuiltInSampleIcs: () -> Unit = {},
@@ -371,6 +378,23 @@ fun SunriseSettingsMenuDialog(
                     tempPhysicalFile.writeText(content)
                     onImportPhysicalIcsFile(tempPhysicalFile)
                 }
+            }
+        }
+    }
+
+    val birthdayContactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) onLinkContactsBirthdays()
+    }
+
+    val vcfDocumentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (content.contains("BEGIN:VCARD", ignoreCase = true)) onImportBirthdaysVcf(content)
             }
         }
     }
@@ -3297,6 +3321,28 @@ fun SunriseSettingsMenuDialog(
                                     subtitle = "Import physical .ics calendar files into Golden Calendar or export your calendar to an RFC 5545 .ics file",
                                     icon = Icons.Default.FileUpload,
                                     accentColor = icalIndigo
+                                )
+
+                                // Contacts Birthdays (Google & Apple) + National Holidays
+                                ContactsBirthdaysAndHolidaysSettingsCard(
+                                    contactsLinked = appCustomization.contactsBirthdaysLinked,
+                                    birthdayEventsCount = birthdayEventsCount,
+                                    showHolidays = appCustomization.showNationalHolidays,
+                                    holidayCountryCode = appCustomization.holidayCountryCode,
+                                    holidayEventsCount = holidayEventsCount,
+                                    onLinkContacts = {
+                                        if (com.droid.sunrisecalendar.data.ContactBirthdayImportService.hasContactsPermission(context)) {
+                                            onLinkContactsBirthdays()
+                                        } else {
+                                            runCatching { birthdayContactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS) }
+                                        }
+                                    },
+                                    onImportVcf = {
+                                        runCatching { vcfDocumentPicker.launch(arrayOf("text/vcard", "text/x-vcard", "text/directory", "*/*")) }
+                                    },
+                                    onUnlinkContacts = onUnlinkContactsBirthdays,
+                                    onToggleHolidays = onToggleShowNationalHolidays,
+                                    onSelectCountry = onSelectHolidayCountry
                                 )
 
                                 Surface(
