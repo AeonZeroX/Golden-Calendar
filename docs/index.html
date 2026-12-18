@@ -3,11 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Golden Calendar — Unified Schedule, Social Events &amp; Live Weather for Android</title>
+  <title>Golden Calendar — Unified Schedule, Passkeys, Social Events &amp; Live Weather for Android</title>
+  <link rel="icon" type="image/svg+xml" href="golden-calendar-icon.svg" />
+  <link rel="icon" type="image/png" sizes="512x512" href="golden-calendar-icon.png" />
+  <link rel="apple-touch-icon" href="golden-calendar-icon.png" />
+  <meta name="theme-color" content="#16131D" />
   <meta name="author" content="AeonZeroX" />
-  <meta name="description" content="Golden Calendar brings clickable Facebook/Threads/Instagram/Calendar links, home-screen widget '+' quick-add, WCAG-legible Dark Mode &amp; mode-aware hashtags, continuous display scale slider, verified account purge, Settings section headers with quick-jump bar, Pixel Fold 3rd-panel docking, and Pixel Watch Wear OS support." />
+  <meta name="description" content="Golden Calendar brings Android Credential Manager Passkeys (Google, 1Password &amp; Apple iCloud Keychain) with first-time setup guides, primary Gmail display in the sidebar, modern golden gradient sun branding, clickable social links, WCAG-legible Dark Mode, Pixel Fold 3rd-panel docking, and Pixel Watch Wear OS support." />
   <meta property="og:title" content="Golden Calendar for Android, Foldables, Pixel Watch &amp; Googlebook" />
-  <meta property="og:description" content="One sunlit calendar for Google, Outlook 365, Facebook Events, Instagram &amp; Threads — with live hourly weather, mini maps, Pixel Watch Wear OS, and resizable widgets." />
+  <meta property="og:description" content="One sunlit calendar with Google, 1Password &amp; Apple Passkeys, Google Calendar, Outlook 365, Facebook Events, Instagram &amp; Threads — plus live hourly weather, mini maps, Pixel Watch Wear OS, and resizable widgets." />
+  <meta property="og:image" content="https://aeonzerox.github.io/Golden-Calendar/golden-calendar-icon.png" />
   <meta property="og:type" content="website" />
   <style>
     :root {
@@ -83,16 +88,11 @@
     }
 
     .brand-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 12px;
-      background: var(--gradient);
-      display: grid;
-      place-items: center;
-      color: #fff;
-      font-weight: 900;
-      font-size: 1rem;
-      box-shadow: 0 6px 16px rgba(255, 90, 54, 0.35);
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      display: block;
+      box-shadow: 0 6px 18px rgba(255, 179, 0, 0.36);
     }
 
     .nav-links {
@@ -803,7 +803,7 @@
   <header>
     <div class="container nav-bar">
       <a href="#" class="brand">
-        <span class="brand-icon">☀</span>
+        <img class="brand-icon" src="golden-calendar-icon.svg" alt="Golden Calendar Icon" width="38" height="38" />
         <span>Golden Calendar</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
@@ -942,7 +942,21 @@
         <div class="changelog-grid">
           <article class="release-card featured">
             <div class="release-head">
-              <span class="ver-tag">✨ v2.15.0 · Latest</span>
+              <span class="ver-tag">✨ v2.16.0 · Latest</span>
+              <span class="release-kind">Passkeys, Primary Sidebar Email &amp; New Sun Icon</span>
+            </div>
+            <h3>Google, 1Password &amp; Apple Passkeys (with First-Time Setup Guide), Primary Gmail in Sidebar &amp; Modern Gradient Sun Icon</h3>
+            <ul class="release-list">
+              <li><strong>Production Android Passkey Plumbing (Google · 1Password · Apple):</strong> Built on Android Jetpack Credential Manager (W3C WebAuthn / FIDO2) with Digital Asset Links (<code>.well-known/assetlinks.json</code>), supporting <strong>Google Password Manager</strong>, <strong>1Password Android 14+ Credential Provider</strong>, and <strong>Apple iCloud Keychain</strong> via cross-device FIDO2 Hybrid QR + Bluetooth.</li>
+              <li><strong>First-Time Passkey Setup Guide:</strong> Step-by-step instructions tailored to Google, 1Password, and Apple Passkeys right inside Onboarding and Settings (Section 5), plus a 1-tap shortcut to Android's system <em>Passwords &amp; Passkeys</em> settings.</li>
+              <li><strong>Primary Email (Google / Gmail) in Sidebar Menu:</strong> Displays your active primary email — prioritizing connected Google/Gmail accounts with a crisp provider pill — directly beneath the top <strong>Golden Calendar</strong> header in both the Navigation Drawer and the Dual-Pane Sidebar.</li>
+              <li><strong>New Modern Golden Gradient Sun Icon:</strong> Refreshed app icon across Android Phone/Foldable/Googlebook (Adaptive + Material You Monochrome), Pixel Watch Wear OS, this web page favicon &amp; header, and GitHub.</li>
+            </ul>
+          </article>
+
+          <article class="release-card">
+            <div class="release-head">
+              <span class="ver-tag">v2.15.0</span>
               <span class="release-kind">SSO Cleanup, GitHub Feedback &amp; Full Rebrand</span>
             </div>
             <h3>Streamlined Social Logins, In-App GitHub Issue Tracker, Today Navigation Sync &amp; Complete Golden Calendar Identity</h3>
@@ -1188,7 +1202,7 @@
         <div class="download-panel">
           <div>
             <div class="section-kicker">Get Golden Calendar</div>
-            <h2>Download v2.15.0 for Android &amp; Pixel Watch</h2>
+            <h2>Download v2.16.0 for Android &amp; Pixel Watch</h2>
             <p class="section-sub" style="margin-bottom: 18px;">
               Install the signed release APKs right now on Android phones, Pixel devices, foldables, tablets, Googlebook, and Pixel Watch (Wear OS) — or grab the signed Play Store App Bundles (<code>.aab</code>) from GitHub Releases.
             </p>
@@ -1211,7 +1225,7 @@
           <div class="download-box-card">
             <div class="release-meta">
               <strong>Latest Release</strong>
-              <span>v2.15.0 (Phone Build 27 · Wear Build 2701)</span>
+              <span>v2.16.0 (Phone Build 28 · Wear Build 2801)</span>
             </div>
             <div class="release-meta">
               <strong>Compatibility</strong>
@@ -1222,13 +1236,13 @@
               <span><code>com.droid.sunrisecalendar</code></span>
             </div>
             <a class="btn-primary" id="cardApkBtn" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk" style="width: 100%;">
-              ⬇ Download Phone / Googlebook APK (2.0 MB)
+              ⬇ Download Phone / Googlebook APK (2.4 MB)
             </a>
             <a class="btn-secondary" id="cardWearApkBtn" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk" style="width: 100%;">
               ⌚ Download Pixel Watch Wear OS APK (3.1 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.aab" style="width: 100%;">
-              🏪 Play Store Bundle — Phone (.aab · 5.0 MB)
+              🏪 Play Store Bundle — Phone (.aab · 5.6 MB)
             </a>
             <a class="btn-secondary" href="https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.aab" style="width: 100%;">
               🏪 Play Store Bundle — Wear OS (.aab · 3.6 MB)
@@ -1244,7 +1258,7 @@
 
   <footer>
     <div class="container footer-row">
-      <div><strong>Golden Calendar</strong> · Created by <a href="https://github.com/AeonZeroX" target="_blank" rel="noopener" style="text-decoration: underline;">AeonZeroX</a> · Built with Kotlin, Jetpack Compose &amp; Wear OS · v2.15.0</div>
+      <div><strong>Golden Calendar</strong> · Created by <a href="https://github.com/AeonZeroX" target="_blank" rel="noopener" style="text-decoration: underline;">AeonZeroX</a> · Built with Kotlin, Jetpack Compose &amp; Wear OS · v2.16.0</div>
       <div class="footer-links">
         <a href="https://github.com/AeonZeroX/Golden-Calendar" target="_blank" rel="noopener">GitHub Repo</a>
         <a href="https://github.com/AeonZeroX/Golden-Calendar/releases" target="_blank" rel="noopener">Releases</a>

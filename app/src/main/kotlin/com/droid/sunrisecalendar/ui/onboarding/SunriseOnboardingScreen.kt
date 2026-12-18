@@ -107,6 +107,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge
+import com.droid.sunrisecalendar.data.PasskeyCredentialManagerService
+import com.droid.sunrisecalendar.data.PasskeyProviderSystem
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SocialSsoPlumbingService
 import com.droid.sunrisecalendar.data.SunriseAuthSecurityService
@@ -354,6 +356,8 @@ fun SunriseOnboardingScreen(
     onPushLoginToBrowser: (SsoProvider, String) -> Unit = { _, _ -> },
     onLinkAllMetaSocials: (String, SsoProvider) -> Unit = { _, _ -> },
     onSignInWithPasskey: (SsoProvider) -> Unit = {},
+    onCreateSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
+    onSignInSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
     onGenerateTwoFactorQr: () -> Unit = {},
     onVerifyTwoFactorCode: (String) -> Unit = {},
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
@@ -600,6 +604,8 @@ fun SunriseOnboardingScreen(
                     onOpenSsoPrompt = onOpenSsoPrompt,
                     onPushLoginToBrowser = onPushLoginToBrowser,
                     onLinkAllMetaSocials = onLinkAllMetaSocials,
+                    onCreateSystemPasskey = onCreateSystemPasskey,
+                    onSignInSystemPasskey = onSignInSystemPasskey,
                     onContinueNext = onNextStep
                 )
                 OnboardingStep.SOCIAL_INTEGRATIONS -> OnboardingPermissionsAndRemindersPage(
@@ -699,6 +705,8 @@ private fun OnboardingWelcomeAndAccountsPage(
     onOpenSsoPrompt: (SsoProvider) -> Unit,
     onPushLoginToBrowser: (SsoProvider, String) -> Unit = { _, _ -> },
     onLinkAllMetaSocials: (String, SsoProvider) -> Unit = { _, _ -> },
+    onCreateSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
+    onSignInSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
     onContinueNext: () -> Unit
 ) {
     LazyColumn(
@@ -1085,6 +1093,153 @@ private fun OnboardingWelcomeAndAccountsPage(
                             modifier = Modifier.align(Alignment.End)
                         ) {
                             Text("Continue to Permissions →", fontWeight = FontWeight.Bold, color = SunriseCoral)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val onboardingContext = LocalContext.current
+            var selectedOnboardingPasskey by remember { mutableStateOf(PasskeyProviderSystem.GOOGLE_PASSKEY) }
+            var showOnboardingPasskeySteps by remember { mutableStateOf(true) }
+            val providerAccent = Color(selectedOnboardingPasskey.brandColorHex)
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("onboarding_passkey_setup_card"),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFF00897B).copy(alpha = 0.14f),
+                            shape = CircleShape,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00897B),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Passwordless Passkeys (First-Time Guide)",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Works with Google Passkeys, 1Password, and Apple iCloud Keychain",
+                                fontSize = 11.sp,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PasskeyProviderSystem.entries.forEach { system ->
+                            FilterChip(
+                                selected = selectedOnboardingPasskey == system,
+                                onClick = { selectedOnboardingPasskey = system },
+                                label = { Text(system.displayName, fontSize = 11.sp) },
+                                modifier = Modifier.testTag("onboarding_passkey_provider_${system.name}")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onCreateSystemPasskey(selectedOnboardingPasskey) },
+                            colors = ButtonDefaults.buttonColors(containerColor = providerAccent),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("onboarding_create_passkey_button")
+                        ) {
+                            Icon(Icons.Default.Fingerprint, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Create ${selectedOnboardingPasskey.shortBadge} Passkey", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                        OutlinedButton(
+                            onClick = { onSignInSystemPasskey(selectedOnboardingPasskey) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("onboarding_signin_passkey_button")
+                        ) {
+                            Text("Sign In (${selectedOnboardingPasskey.shortBadge})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showOnboardingPasskeySteps = !showOnboardingPasskeySteps }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "First-time steps for ${selectedOnboardingPasskey.displayName}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                                )
+                                Icon(
+                                    imageVector = if (showOnboardingPasskeySteps) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (showOnboardingPasskeySteps) {
+                                selectedOnboardingPasskey.firstTimeSteps.forEachIndexed { idx, step ->
+                                    Text(
+                                        text = "${idx + 1}. $step",
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { PasskeyCredentialManagerService.openSystemPasskeySettings(onboardingContext) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Open Android Passwords & Passkeys Settings →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SunriseCoral)
+                                }
+                            }
                         }
                     }
                 }

@@ -72,6 +72,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -137,6 +138,7 @@ import com.droid.sunrisecalendar.data.ExternalEventLinkLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
 import com.droid.sunrisecalendar.model.CalendarDateUtils
+import com.droid.sunrisecalendar.data.PasskeyProviderSystem
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CalendarViewMode
 import com.droid.sunrisecalendar.model.CreationEntryType
@@ -144,6 +146,7 @@ import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.DeviceCalendarInfo
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.PlatformAccount
+import com.droid.sunrisecalendar.model.PrimaryAccountDisplay
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.ThirdPanelPlacement
@@ -200,7 +203,9 @@ fun SunriseCalendarApp(
     onStartMicrosoftDeviceCodeFlow: (String) -> Unit = {},
     onSubscribeLiveIcsUrl: (String) -> Unit = {},
     onSyncPostgresNow: () -> Unit = {},
-    onSyncToWearWatch: () -> Unit = {}
+    onSyncToWearWatch: () -> Unit = {},
+    onCreateSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
+    onSignInSystemPasskey: (PasskeyProviderSystem) -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
@@ -254,6 +259,8 @@ fun SunriseCalendarApp(
                         viewModel.signInWithPasskey(provider)
                         onRefreshSystemWidget()
                     },
+                    onCreateSystemPasskey = onCreateSystemPasskey,
+                    onSignInSystemPasskey = onSignInSystemPasskey,
                     onGenerateTwoFactorQr = {
                         viewModel.enableAndGenerateTwoFactorQr()
                     },
@@ -574,6 +581,9 @@ fun SunriseCalendarApp(
                     onRegisterPrimaryPasskey = {
                         viewModel.registerPrimaryPasskey()
                     },
+                    onCreateSystemPasskey = onCreateSystemPasskey,
+                    onSignInSystemPasskey = onSignInSystemPasskey,
+                    lastPasskeyStatusMessage = state.lastPasskeyStatusMessage,
                     onGenerateTwoFactorQr = {
                         viewModel.enableAndGenerateTwoFactorQr()
                     },
@@ -1631,6 +1641,7 @@ private fun SunriseAdaptiveWorkspace(
                         .testTag("resizable_calendar_panel")
                 ) {
                     SunriseDualPaneLeftSidebar(
+                        primaryAccountDisplay = state.primaryAccountDisplay,
                         monthGridDates = state.monthGridDates,
                         selectedDate = state.selectedDate,
                         today = state.today,
@@ -1638,6 +1649,7 @@ private fun SunriseAdaptiveWorkspace(
                         eventsByDate = state.eventsByDate,
                         accounts = state.platformAccounts,
                         onSelectDate = { viewModel.selectDate(it) },
+                        onOpenSettings = { viewModel.setSettingsMenuOpen(true) },
                         onOpenLoginPrompt = { platform ->
                             when (platform) {
                                 IntegrationPlatform.GOOGLE_CALENDAR -> viewModel.openSsoPrompt(SsoProvider.GOOGLE)
@@ -2109,6 +2121,7 @@ private fun ActiveCalendarViewContent(
 
 @Composable
 private fun SunriseDualPaneLeftSidebar(
+    primaryAccountDisplay: PrimaryAccountDisplay,
     monthGridDates: List<LocalDate>,
     selectedDate: LocalDate,
     today: LocalDate,
@@ -2116,6 +2129,7 @@ private fun SunriseDualPaneLeftSidebar(
     eventsByDate: Map<LocalDate, List<CalendarEvent>>,
     accounts: List<PlatformAccount>,
     onSelectDate: (LocalDate) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onCreateEvent: () -> Unit,
@@ -2134,6 +2148,77 @@ private fun SunriseDualPaneLeftSidebar(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Primary Account / Google Gmail Header under top Golden Calendar sidebar link
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onOpenSettings() }
+                .testTag("sidebar_primary_email_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF6D00))
+                            )
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.WbSunny,
+                        contentDescription = "Golden Calendar",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Golden Calendar",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = primaryAccountDisplay.email.ifBlank { primaryAccountDisplay.providerBadge },
+                        fontSize = 11.sp,
+                        fontWeight = if (primaryAccountDisplay.hasAccount) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (primaryAccountDisplay.isGoogleGmail) Color(0xFF4285F4) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("sidebar_primary_email")
+                    )
+                }
+                if (primaryAccountDisplay.hasAccount) {
+                    Surface(
+                        color = if (primaryAccountDisplay.isGoogleGmail) Color(0xFF4285F4).copy(alpha = 0.14f) else SunriseAmber.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = if (primaryAccountDisplay.isGoogleGmail) "Gmail" else primaryAccountDisplay.providerBadge.substringBefore(" "),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (primaryAccountDisplay.isGoogleGmail) Color(0xFF4285F4) else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // Full 6-Week Interactive Mini-Month Calendar
         SunriseMiniMonthScrubber(
             monthGridDates = monthGridDates,
@@ -3558,42 +3643,86 @@ private fun SunriseNavigationDrawerSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 12.dp)
         ) {
-            // Drawer Brand Header
-            Row(
+            // Drawer Brand Header with Primary Email (Google / Gmail prioritized)
+            val primaryAccount = state.primaryAccountDisplay
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .clickable { onOpenSettings() }
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .testTag("drawer_brand_header"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = SunriseCoral,
-                    shape = CircleShape,
-                    modifier = Modifier.size(34.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = state.today.dayOfMonth.toString(),
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF6D00))
+                                )
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WbSunny,
+                            contentDescription = "Golden Calendar",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Golden Calendar",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (primaryAccount.hasAccount && primaryAccount.email.isNotBlank()) {
+                            Text(
+                                text = primaryAccount.email,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (primaryAccount.isGoogleGmail) Color(0xFF4285F4) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("drawer_primary_email")
+                            )
+                        } else {
+                            Text(
+                                text = primaryAccount.providerBadge,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("drawer_primary_email")
+                            )
+                        }
+                    }
                 }
-                Column {
-                    Text(
-                        text = "Golden Calendar",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = SunriseTextPrimary
-                    )
-                    Text(
-                        text = state.userProfile.email.ifBlank { "Unified Schedule & Tasks" },
-                        fontSize = 11.sp,
-                        color = SunriseTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (primaryAccount.hasAccount) {
+                    Surface(
+                        color = if (primaryAccount.isGoogleGmail) {
+                            Color(0xFF4285F4).copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.testTag("drawer_primary_email_badge")
+                    ) {
+                        Text(
+                            text = "${primaryAccount.providerBadge} · Primary Account",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (primaryAccount.isGoogleGmail) Color(0xFF4285F4) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 

@@ -114,6 +114,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.droid.sunrisecalendar.data.FeedbackDiagnostics
 import com.droid.sunrisecalendar.data.FeedbackReportType
 import com.droid.sunrisecalendar.data.GitHubIssueTrackerService
+import com.droid.sunrisecalendar.data.PasskeyCredentialManagerService
+import com.droid.sunrisecalendar.data.PasskeyProviderSystem
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
@@ -207,6 +209,9 @@ fun SunriseSettingsMenuDialog(
     onSignInWithPasskey: (SsoProvider) -> Unit = {},
     onRegisterPasskeyForSso: (SsoProvider) -> Unit = {},
     onRegisterPrimaryPasskey: () -> Unit = {},
+    onCreateSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
+    onSignInSystemPasskey: (PasskeyProviderSystem) -> Unit = {},
+    lastPasskeyStatusMessage: String = "",
     onGenerateTwoFactorQr: () -> Unit = {},
     onVerifyTwoFactorCode: (String) -> Unit = {},
     onLoginAndSyncGoogleAccount: (String, String) -> Unit,
@@ -259,6 +264,11 @@ fun SunriseSettingsMenuDialog(
     var resetVerifyText by remember { mutableStateOf("") }
     var isNonSocialSsoMenuExpanded by remember { mutableStateOf(false) }
     var isLegacyPasskeysExpanded by remember { mutableStateOf(false) }
+    var selectedPasskeyProvider by remember { mutableStateOf(PasskeyProviderSystem.GOOGLE_PASSKEY) }
+    var showPasskeyFirstTimeGuide by remember { mutableStateOf(true) }
+    val passkeyEnvironment = remember(context) {
+        PasskeyCredentialManagerService.detectPasskeyEnvironment(context)
+    }
     var feedbackReportType by remember { mutableStateOf(FeedbackReportType.BUG_REPORT) }
     var feedbackTitleInput by remember { mutableStateOf("") }
     var feedbackDescriptionInput by remember { mutableStateOf("") }
@@ -1463,6 +1473,313 @@ fun SunriseSettingsMenuDialog(
 
                                 HorizontalDivider(color = SunriseDivider)
 
+                                // Production Passkey Ecosystem Hub: Google Passkeys · 1Password · Apple Passkeys (iCloud Keychain)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_passkey_ecosystems_hub")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "System Passkeys (Google · 1Password · Apple)",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Powered by Android Credential Manager (W3C WebAuthn / FIDO2 · RP: ${passkeyEnvironment.defaultRpId})",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Surface(
+                                                color = Color(0xFF00897B).copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(999.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${passkeyCredentials.size} saved",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF00897B),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+
+                                        // 3 Passkey Ecosystem Selector Chips
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            PasskeyProviderSystem.entries.forEach { system ->
+                                                val isSelected = selectedPasskeyProvider == system
+                                                FilterChip(
+                                                    selected = isSelected,
+                                                    onClick = { selectedPasskeyProvider = system },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Fingerprint,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = system.displayName,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("settings_passkey_provider_${system.name}")
+                                                )
+                                            }
+                                        }
+
+                                        // Selected Provider Readiness & Details
+                                        val providerAccent = Color(selectedPasskeyProvider.brandColorHex)
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, providerAccent.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = selectedPasskeyProvider.displayName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = selectedPasskeyProvider.tagline,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = passkeyEnvironment.readinessLabelFor(selectedPasskeyProvider),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF00897B),
+                                                    modifier = Modifier.testTag("settings_passkey_readiness_label")
+                                                )
+                                                Text(
+                                                    text = "Transport: ${selectedPasskeyProvider.transportHint}",
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Button(
+                                                        onClick = { onCreateSystemPasskey(selectedPasskeyProvider) },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = providerAccent),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("settings_create_system_passkey_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Fingerprint,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Create ${selectedPasskeyProvider.shortBadge} Passkey",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+
+                                                    OutlinedButton(
+                                                        onClick = { onSignInSystemPasskey(selectedPasskeyProvider) },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("settings_signin_system_passkey_button")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Filled.Login,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Sign In (${selectedPasskeyProvider.shortBadge})",
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // First-Time User Setup Steps (collapsible, open by default for first-time guidance)
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { showPasskeyFirstTimeGuide = !showPasskeyFirstTimeGuide }
+                                                .testTag("settings_passkey_guide_toggle")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "First-Time Setup Steps · ${selectedPasskeyProvider.displayName}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Icon(
+                                                    imageVector = if (showPasskeyFirstTimeGuide) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = if (showPasskeyFirstTimeGuide) "Hide passkey setup steps" else "Show passkey setup steps",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+
+                                        AnimatedVisibility(visible = showPasskeyFirstTimeGuide) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 4.dp)
+                                                    .testTag("settings_passkey_first_time_steps")
+                                            ) {
+                                                selectedPasskeyProvider.firstTimeSteps.forEachIndexed { index, stepText ->
+                                                    Row(
+                                                        verticalAlignment = Alignment.Top,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Surface(
+                                                            color = providerAccent,
+                                                            shape = CircleShape,
+                                                            modifier = Modifier.size(18.dp)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Text(
+                                                                    text = "${index + 1}",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    color = Color.White
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = stepText,
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 15.sp,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+
+                                                OutlinedButton(
+                                                    onClick = { PasskeyCredentialManagerService.openSystemPasskeySettings(context) },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("settings_open_android_passkey_settings_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Settings,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "Open Android Passwords & Passkeys Settings",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (lastPasskeyStatusMessage.isNotBlank()) {
+                                            Text(
+                                                text = lastPasskeyStatusMessage,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF00897B),
+                                                modifier = Modifier.testTag("settings_passkey_status_message")
+                                            )
+                                        }
+
+                                        if (passkeyCredentials.isNotEmpty()) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "Registered Passkeys",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                passkeyCredentials.take(4).forEach { cred ->
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.surface,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                                            Text(
+                                                                text = cred.providerOrAccount,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = "${cred.createdAtLabel} · RP: ${cred.rpId}",
+                                                                fontSize = 10.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1473,12 +1790,12 @@ fun SunriseSettingsMenuDialog(
                                             text = "Passkeys for Golden Calendar & All SSO Providers (${passkeyCredentials.size} registered)",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = "Primary Passkey: ${if (userProfile.hasPrimaryPasskey) "Active ✓" else "Not yet enrolled"}",
                                             fontSize = 11.sp,
-                                            color = SunriseTextSecondary
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     OutlinedButton(

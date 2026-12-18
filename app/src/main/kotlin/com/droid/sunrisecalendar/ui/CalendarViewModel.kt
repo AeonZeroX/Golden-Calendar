@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.droid.sunrisecalendar.data.CalendarRepository
 import com.droid.sunrisecalendar.data.LiveWeatherService
+import com.droid.sunrisecalendar.data.PasskeyOperationOutcome
+import com.droid.sunrisecalendar.data.PasskeyOperationResult
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
+import com.droid.sunrisecalendar.model.PrimaryAccountDisplay
+import com.droid.sunrisecalendar.model.resolvePrimaryAccountDisplay
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.BackendDatabaseHealthSummary
@@ -117,8 +121,18 @@ data class CalendarUiState(
     val pendingBrowserHandoff: BrowserLoginHandoff? = null,
     val socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
     val googleSyncJournal: List<GoogleCalendarSyncJournalEntry> = emptyList(),
-    val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary()
-)
+    val backendDatabaseHealth: BackendDatabaseHealthSummary = BackendDatabaseHealthSummary(),
+    val lastPasskeyStatusMessage: String = ""
+) {
+    val primaryAccountDisplay: PrimaryAccountDisplay
+        get() = resolvePrimaryAccountDisplay(
+            userProfile = userProfile,
+            googleSyncSummary = googleSyncSummary,
+            microsoftSyncSummary = microsoftSyncSummary,
+            socialAuthSessions = socialAuthSessions,
+            deviceCalendars = deviceCalendars
+        )
+}
 
 class CalendarViewModel(
     private val repository: CalendarRepository,
@@ -974,10 +988,33 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(
             userProfile = repository.loadUserProfile(),
             passkeyCredentials = repository.loadPasskeyCredentials(),
+            lastPasskeyStatusMessage = "Registered Primary Account Passkey (${credential.credentialId})",
             lastSyncStatus = "Registered Primary Account Passkey (${credential.credentialId})"
         )
         recomputeState()
         return credential
+    }
+
+    fun recordSystemPasskeyResult(result: PasskeyOperationResult) {
+        if (result.credential != null &&
+            (result.outcome == PasskeyOperationOutcome.VERIFIED_SYSTEM_CREDENTIAL_MANAGER ||
+                result.outcome == PasskeyOperationOutcome.REGISTERED_LOCAL_FALLBACK ||
+                result.outcome == PasskeyOperationOutcome.NEEDS_PROVIDER_SETUP)
+        ) {
+            repository.saveSystemPasskeyCredential(
+                credential = result.credential,
+                markSignedIn = result.outcome == PasskeyOperationOutcome.VERIFIED_SYSTEM_CREDENTIAL_MANAGER ||
+                    result.outcome == PasskeyOperationOutcome.REGISTERED_LOCAL_FALLBACK
+            )
+        }
+        _uiState.value = _uiState.value.copy(
+            userProfile = repository.loadUserProfile(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            lastPasskeyStatusMessage = result.statusMessage,
+            lastSyncStatus = result.statusMessage
+        )
+        recomputeState()
+        onWidgetChanged()
     }
 
     fun enableAndGenerateTwoFactorQr(

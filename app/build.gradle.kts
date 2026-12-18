@@ -19,8 +19,8 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 26
     targetSdk = 36
-    versionCode = 27
-    versionName = "2.15.0"
+    versionCode = 28
+    versionName = "2.16.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -133,6 +133,8 @@ dependencies {
   testImplementation(composeBom)
 
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services.auth)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.lifecycle.runtime.compose)

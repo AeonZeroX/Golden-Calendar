@@ -32,6 +32,9 @@
         <package android:name="com.google.android.calendar" />
         <package android:name="com.microsoft.office.outlook" />
         <package android:name="com.microsoft.teams" />
+        <package android:name="com.onepassword.android" />
+        <package android:name="com.agilebits.onepassword" />
+        <package android:name="com.google.android.gms" />
     </queries>
 
     <application
@@ -44,6 +47,11 @@
         android:usesCleartextTraffic="false"
         android:windowSoftInputMode="adjustResize"
         android:theme="@style/Theme.SunriseCalendar">
+
+        <!-- Digital Asset Links binding for Android Credential Manager Passkeys (Google, 1Password, Apple Hybrid) -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
 
         <activity
             android:name=".MainActivity"

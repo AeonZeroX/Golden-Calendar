@@ -2544,4 +2544,58 @@ class SunriseCalendarTest {
         assertTrue(vm.uiState.value.dateNavigationNonce > nonceOnToday)
         assertTrue(vm.uiState.value.dateNavigationNonce > nonceBeforeJump)
     }
+
+    @Test
+    fun primaryAccountDisplay_prioritizesGoogleGmail_andPasskeyEcosystemsHaveFirstTimeSteps() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // Fresh install without email shows sign-in prompt
+        val initialDisplay = vm.uiState.value.primaryAccountDisplay
+        assertFalse(initialDisplay.hasAccount)
+        assertEquals("", initialDisplay.email)
+
+        // Connecting Microsoft 365 shows Microsoft email when Google is not yet linked
+        vm.loginAndSyncMicrosoftAccount("work.user@outlook.com", "ms-token")
+        val msDisplay = vm.uiState.value.primaryAccountDisplay
+        assertTrue(msDisplay.hasAccount)
+        assertEquals("work.user@outlook.com", msDisplay.email)
+        assertEquals("Microsoft 365", msDisplay.providerBadge)
+        assertFalse(msDisplay.isGoogleGmail)
+
+        // Connecting Google / Gmail prioritizes the Gmail address under the top sidebar link
+        vm.loginAndSyncGoogleAccount("aeon.calendar@gmail.com", "google-token")
+        val googleDisplay = vm.uiState.value.primaryAccountDisplay
+        assertTrue(googleDisplay.hasAccount)
+        assertEquals("aeon.calendar@gmail.com", googleDisplay.email)
+        assertEquals("Google · Gmail", googleDisplay.providerBadge)
+        assertTrue(googleDisplay.isGoogleGmail)
+
+        // All 3 Passkey ecosystems (Google, 1Password, Apple) expose 4 first-time user steps
+        com.droid.sunrisecalendar.data.PasskeyProviderSystem.entries.forEach { system ->
+            assertEquals(4, system.firstTimeSteps.size)
+            assertTrue(system.tagline.isNotBlank())
+            assertTrue(system.transportHint.isNotBlank())
+        }
+
+        // Recording a Credential Manager passkey enrollment persists it to state & profile
+        val cred = com.droid.sunrisecalendar.model.PasskeyCredential(
+            credentialId = "webauthn-google-1234",
+            providerOrAccount = "Google Passkeys (aeon.calendar@gmail.com)",
+            rpId = com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.DEFAULT_RP_ID,
+            publicKeyFingerprint = "WEBAUTHN-GOOGLE:AABBCC:platform",
+            createdAtLabel = "Verified via Google Passkeys (Android Credential Manager ✓)"
+        )
+        vm.recordSystemPasskeyResult(
+            com.droid.sunrisecalendar.data.PasskeyOperationResult(
+                outcome = com.droid.sunrisecalendar.data.PasskeyOperationOutcome.VERIFIED_SYSTEM_CREDENTIAL_MANAGER,
+                providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.GOOGLE_PASSKEY,
+                credential = cred,
+                statusMessage = "Google Passkeys created & verified via Android Credential Manager ✓"
+            )
+        )
+        assertTrue(vm.uiState.value.userProfile.hasPrimaryPasskey)
+        assertTrue(vm.uiState.value.passkeyCredentials.any { it.credentialId == "webauthn-google-1234" })
+        assertTrue(vm.uiState.value.lastPasskeyStatusMessage.contains("Google Passkeys"))
+    }
 }

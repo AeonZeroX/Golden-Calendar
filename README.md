@@ -1,4 +1,8 @@
-# ☀️ Golden Calendar for Android, Pixel, Foldables, Pixel Watch & Googlebook
+<p align="center">
+  <img src="docs/golden-calendar-icon.svg" alt="Golden Calendar Modern Gradient Sun Icon" width="108" height="108" />
+</p>
+
+# Golden Calendar for Android, Pixel, Foldables, Pixel Watch & Googlebook
 
 > Created by **[AeonZeroX](https://github.com/AeonZeroX)**
 
@@ -11,6 +15,7 @@
 **Golden Calendar** (`com.droid.sunrisecalendar`) — created by **AeonZeroX** — is a modern, native Android & Wear OS calendar built with **Kotlin** and **Jetpack Compose** for **Android Phones (Pixel 10 Pro tuned)**, **Foldables (including Pixel Fold)**, **Tablets**, **Pixel Watch (Wear OS 3–6)**, and **Googlebook (Adaptive Tier 1)**.
 
 - **Showcase Splash Page (GitHub Pages)**: https://aeonzerox.github.io/Golden-Calendar/ (source: [`docs/index.html`](docs/index.html))
+- **App Icon Vector & 512px PNG**: [`docs/golden-calendar-icon.svg`](docs/golden-calendar-icon.svg) · [`docs/golden-calendar-icon.png`](docs/golden-calendar-icon.png)
 - **Latest Phone / Googlebook APK**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk
 - **Latest Pixel Watch (Wear OS) APK**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk
 - **Play Store App Bundles (`.aab`)**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest
@@ -18,6 +23,12 @@
 ---
 
 ## ✨ Key Features
+
+- **Native Android Passkeys (Google · 1Password · Apple iCloud Keychain)**:
+  - Powered by **Android Jetpack Credential Manager** (W3C WebAuthn / FIDO2) + Digital Asset Links ([`docs/.well-known/assetlinks.json`](docs/.well-known/assetlinks.json)).
+  - Works with **Google Password Manager**, **1Password** (Android 14+ Credential Provider), and **Apple Passkeys / iCloud Keychain** (Cross-Device FIDO2 Hybrid QR + Bluetooth).
+  - Includes built-in **First-Time User Setup Steps** in Onboarding & Settings (Section 5) plus a 1-tap shortcut to Android's system *Passwords & Passkeys* settings.
+- **Primary Account / Google Gmail Email in Sidebar**: Displays your connected primary email (prioritizing Google / Gmail with a provider badge) directly beneath the top **Golden Calendar** header in both the Navigation Drawer and the Dual-Pane Sidebar.
 
 - **Unified Cloud & Social Calendar Sync**:
   - **Google Calendar & Google Tasks** (OAuth 2.0 + on-device Android `CalendarContract`).

@@ -6,6 +6,7 @@ import android.content.Context
 import android.widget.TextView
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -1080,5 +1081,115 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("mini_month_selected_$anchorDate").assertExists()
         composeTestRule.onNodeWithTag("week_day_header_$anchorDate").assertExists()
+    }
+
+    @Test
+    fun passkeyCredentialManagerPayloads_settingsPasskeyHub_andSidebarGoogleGmailEmailWork() {
+        // 1. Verify W3C WebAuthn JSON generation for Google, 1Password, and Apple Passkeys
+        val googleCreateJson = org.json.JSONObject(
+            com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.buildCreatePasskeyRequestJson(
+                username = "aeon.user@gmail.com",
+                displayName = "AeonZeroX",
+                providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.GOOGLE_PASSKEY
+            )
+        )
+        assertEquals("aeonzerox.github.io", googleCreateJson.getJSONObject("rp").getString("id"))
+        assertEquals("Golden Calendar", googleCreateJson.getJSONObject("rp").getString("name"))
+        assertEquals("aeon.user@gmail.com", googleCreateJson.getJSONObject("user").getString("name"))
+        assertEquals("platform", googleCreateJson.getJSONObject("authenticatorSelection").getString("authenticatorAttachment"))
+        assertEquals("required", googleCreateJson.getJSONObject("authenticatorSelection").getString("residentKey"))
+
+        val onePasswordCreateJson = org.json.JSONObject(
+            com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.buildCreatePasskeyRequestJson(
+                username = "aeon.user@gmail.com",
+                displayName = "AeonZeroX",
+                providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.ONE_PASSWORD
+            )
+        )
+        assertFalse(onePasswordCreateJson.getJSONObject("authenticatorSelection").has("authenticatorAttachment"))
+        assertEquals("client-device", onePasswordCreateJson.getJSONArray("hints").getString(0))
+
+        val appleCreateJson = org.json.JSONObject(
+            com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.buildCreatePasskeyRequestJson(
+                username = "aeon.user@gmail.com",
+                displayName = "AeonZeroX",
+                providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.APPLE_ICLOUD_PASSKEY
+            )
+        )
+        assertEquals("cross-platform", appleCreateJson.getJSONObject("authenticatorSelection").getString("authenticatorAttachment"))
+        assertEquals("hybrid", appleCreateJson.getJSONArray("hints").getString(0))
+
+        val appleGetJson = org.json.JSONObject(
+            com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.buildGetPasskeyRequestJson(
+                providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.APPLE_ICLOUD_PASSKEY
+            )
+        )
+        assertEquals("aeonzerox.github.io", appleGetJson.getString("rpId"))
+        assertEquals("hybrid", appleGetJson.getJSONArray("hints").getString(0))
+
+        val parsedCred = com.droid.sunrisecalendar.data.PasskeyCredentialManagerService.parseRegistrationResponseToCredential(
+            responseJson = """{"id":"cred_1password_abc","rawId":"cred_1password_abc","authenticatorAttachment":"platform"}""",
+            accountLabel = "aeon.user@gmail.com",
+            providerSystem = com.droid.sunrisecalendar.data.PasskeyProviderSystem.ONE_PASSWORD
+        )
+        assertNotNull(parsedCred)
+        assertEquals("cred_1password_abc", parsedCred!!.credentialId)
+        assertTrue(parsedCred.providerOrAccount.contains("1Password Passkeys"))
+
+        // 2. Verify Sidebar Menu (Dual-Pane Sidebar) shows connected Google/Gmail email right under Golden Calendar
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val viewModel = CalendarViewModel(repo, initialDate = anchorDate)
+        viewModel.completeOnboarding()
+        viewModel.loginAndSyncGoogleAccount("aeon.user@gmail.com", "oauth-token")
+        viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_FOLDABLE_DUAL_PANE)
+
+        val triggeredProviders = mutableListOf<com.droid.sunrisecalendar.data.PasskeyProviderSystem>()
+        composeTestRule.setContent {
+            SunriseCalendarTheme {
+                SunriseCalendarApp(
+                    viewModel = viewModel,
+                    onCreateSystemPasskey = { triggeredProviders.add(it) }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("sidebar_primary_email", useUnmergedTree = true)
+            .assertExists()
+            .assertTextContains("aeon.user@gmail.com", substring = true)
+        composeTestRule.onNodeWithTag("drawer_primary_email", useUnmergedTree = true)
+            .assertExists()
+            .assertTextContains("aeon.user@gmail.com", substring = true)
+
+        // 3. Verify Settings Section 5 exposes Google, 1Password & Apple Passkeys with First-Time Setup Steps
+        viewModel.setSettingsMenuOpen(true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_menu_scroll_list")
+            .performScrollToNode(hasTestTag("settings_passkey_ecosystems_hub"))
+
+        composeTestRule.onNodeWithTag("settings_passkey_provider_GOOGLE_PASSKEY").assertExists()
+        composeTestRule.onNodeWithTag("settings_passkey_provider_ONE_PASSWORD").assertExists()
+        composeTestRule.onNodeWithTag("settings_passkey_provider_APPLE_ICLOUD_PASSKEY").assertExists()
+        composeTestRule.onNodeWithTag("settings_passkey_first_time_steps").assertExists()
+        composeTestRule.onNodeWithTag("settings_open_android_passkey_settings_button").assertExists()
+
+        // Switch to 1Password & Apple Passkeys and verify Create Passkey dispatches the selected ecosystem
+        composeTestRule.onNodeWithTag("settings_passkey_provider_ONE_PASSWORD").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_create_system_passkey_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_passkey_provider_APPLE_ICLOUD_PASSKEY").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_create_system_passkey_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(
+            listOf(
+                com.droid.sunrisecalendar.data.PasskeyProviderSystem.ONE_PASSWORD,
+                com.droid.sunrisecalendar.data.PasskeyProviderSystem.APPLE_ICLOUD_PASSKEY
+            ),
+            triggeredProviders
+        )
     }
 }

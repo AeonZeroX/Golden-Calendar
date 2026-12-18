@@ -1,46 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Rising Sun Disc & Rays -->
+
+    <!-- Soft Outer Golden Halo Ring -->
     <path
-        android:fillColor="#FFFFE082"
-        android:pathData="M54,48m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+        android:fillColor="#26FFE082"
+        android:pathData="M54,54m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+
+    <!-- 5 Clean Rising Modern Golden Sunbeams (Above Horizon) -->
+    <!-- Top (0 deg) -->
+    <path android:pathData="M54,23.5L54,30" android:strokeWidth="4.4" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="54" android:startY="22" android:endX="54" android:endY="31" android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFDE7" />
+                <item android:offset="1.0" android:color="#FFFFD54F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-Left (315 deg) -->
+    <path android:pathData="M32.8,32.8L37.4,37.4" android:strokeWidth="4.2" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="32" android:startY="32" android:endX="38" android:endY="38" android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFF59D" />
+                <item android:offset="1.0" android:color="#FFFFCA28" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top-Right (45 deg) -->
+    <path android:pathData="M75.2,32.8L70.6,37.4" android:strokeWidth="4.2" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="76" android:startY="32" android:endX="70" android:endY="38" android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFE082" />
+                <item android:offset="1.0" android:color="#FFFFA000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Left (270 deg) -->
+    <path android:pathData="M23.5,54L30,54" android:strokeWidth="4.4" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="22" android:startY="54" android:endX="31" android:endY="54" android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFE082" />
+                <item android:offset="1.0" android:color="#FFFFB300" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Right (90 deg) -->
+    <path android:pathData="M78,54L84.5,54" android:strokeWidth="4.4" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="77" android:startY="54" android:endX="86" android:endY="54" android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFB300" />
+                <item android:offset="1.0" android:color="#FFFF7043" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous Golden Sun Core (Multi-stop Warm Gold Gradient) -->
+    <path android:pathData="M54,54m-19,0a19,19 0,1 1,38 0a19,19 0,1 1,-38 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="39"
+                android:startY="36"
+                android:endX="69"
+                android:endY="72"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFF9C4" />
+                <item android:offset="0.34" android:color="#FFFFD54F" />
+                <item android:offset="0.72" android:color="#FFFF9800" />
+                <item android:offset="1.0" android:color="#FFE65100" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle Specular Top-Left Gloss Highlight -->
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M47.5,44.5m-6.5,0a6.5,4.2 -28,1 1,13 0a6.5,4.2 -28,1 1,-13 0" />
+
+    <!-- Sleek Translucent Calendar Horizon Pill at Lower Sun Curve -->
+    <path
+        android:fillColor="#E61C1420"
+        android:pathData="M35.5,63h37c3.9,0 7,3.1 7,7v1.5c0,3.9 -3.1,7 -7,7h-37c-3.9,0 -7,-3.1 -7,-7V70c0,-3.9 3.1,-7 7,-7z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#78FFE082"
+        android:strokeWidth="1.2"
+        android:pathData="M35.5,63h37c3.9,0 7,3.1 7,7v1.5c0,3.9 -3.1,7 -7,7h-37c-3.9,0 -7,-3.1 -7,-7V70c0,-3.9 3.1,-7 7,-7z" />
+
+    <!-- Minimal Calendar Schedule Bars & Dot inside Horizon Pill -->
+    <path
+        android:fillColor="#FFFFD54F"
+        android:pathData="M36.5,68.8h13.5c1.1,0 2,0.9 2,2s-0.9,2 -2,2H36.5c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
+    <path
+        android:fillColor="#FFFF8F00"
+        android:pathData="M56,68.8h7.5c1.1,0 2,0.9 2,2s-0.9,2 -2,2H56c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M54,24L54,29M37,31L40.5,34.5M71,31L67.5,34.5M30,48L35,48M78,48L73,48"
-        android:strokeWidth="2.8"
-        android:strokeColor="#FFFFF3E0"
-        android:strokeLineCap="round" />
-
-    <!-- Iconic Sunrise Calendar Card Base -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M30,48h48c3.3,0 6,2.7 6,6v22c0,3.3 -2.7,6 -6,6H30c-3.3,0 -6,-2.7 -6,-6V54c0,-3.3 2.7,-6 6,-6z" />
-
-    <!-- Coral Calendar Top Ribbon -->
-    <path
-        android:fillColor="#FFE64A19"
-        android:pathData="M30,48h48c3.3,0 6,2.7 6,6v5H24v-5c0,-3.3 2.7,-6 6,-6z" />
-
-    <!-- Calendar Ring Binders -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M40,45h3v6h-3zM65,45h3v6h-3z" />
-
-    <!-- Stylized Event Dots & Timeline Bars inside Calendar Page -->
-    <path
-        android:fillColor="#FFFF5722"
-        android:pathData="M33,64h18v3.5h-18z" />
-    <path
-        android:fillColor="#FF1877F2"
-        android:pathData="M55,64h19v3.5h-19z" />
-    <path
-        android:fillColor="#FF26A69A"
-        android:pathData="M33,71.5h26v3.5h-26z" />
-    <path
-        android:fillColor="#FFAB47BC"
-        android:pathData="M65,73.2m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+        android:pathData="M70.5,70.8m-2.3,0a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
 </vector>

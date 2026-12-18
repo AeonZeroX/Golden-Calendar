@@ -520,6 +520,26 @@ class CalendarRepository(
         return credential
     }
 
+    fun saveSystemPasskeyCredential(
+        credential: PasskeyCredential,
+        markSignedIn: Boolean = true
+    ): PasskeyCredential {
+        val existing = dataSource.loadPasskeyCredentials().filterNot {
+            it.credentialId == credential.credentialId ||
+                it.providerOrAccount.equals(credential.providerOrAccount, ignoreCase = true)
+        }
+        dataSource.savePasskeyCredentials(existing + credential)
+        val currentProfile = dataSource.loadUserProfile()
+        dataSource.saveUserProfile(
+            currentProfile.copy(
+                hasPrimaryPasskey = true,
+                authMethod = AuthMethod.PASSKEY_WEBAUTHN,
+                isLoggedIn = currentProfile.isLoggedIn || markSignedIn
+            )
+        )
+        return credential
+    }
+
     fun enableAndGenerateTwoFactorQr(username: String = dataSource.loadUserProfile().username): TwoFactorAuthState {
         val current = dataSource.loadTwoFactorAuthState()
         val generated = SunriseAuthSecurityService.generateTwoFactorAuthState(

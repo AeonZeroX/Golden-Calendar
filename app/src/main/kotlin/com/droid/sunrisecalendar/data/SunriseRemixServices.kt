@@ -438,7 +438,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "GoldenCalendar/2.15.0 (Android Weather)")
+            setRequestProperty("User-Agent", "GoldenCalendar/2.16.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -899,7 +899,7 @@ object ICalParserAndExporter {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.15.0//EN")
+        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.16.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
@@ -1742,7 +1742,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.15.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.16.0"): String = buildString {
         appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()

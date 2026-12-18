@@ -17,8 +17,8 @@ android {
     minSdk = 30
     targetSdk = 36
     // Distinct Play Store versionCode for the Wear OS release track (v2.11.0 -> 2301 vs phone 23).
-    versionCode = 2701
-    versionName = "2.15.0"
+    versionCode = 2801
+    versionName = "2.16.0"
   }
 
   signingConfigs {

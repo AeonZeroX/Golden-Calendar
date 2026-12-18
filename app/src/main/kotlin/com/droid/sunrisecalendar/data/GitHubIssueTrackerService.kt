@@ -34,7 +34,7 @@ enum class FeedbackReportType(
 }
 
 data class FeedbackDiagnostics(
-    val appVersion: String = "2.15.0",
+    val appVersion: String = "2.16.0",
     val androidVersion: String = "Android ${Build.VERSION.RELEASE ?: "Unknown"} (API ${Build.VERSION.SDK_INT})",
     val deviceModel: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { !it.isNullOrBlank() }
@@ -56,8 +56,8 @@ object GitHubIssueTrackerService {
 
     fun resolveAppVersion(context: Context): String = runCatching {
         val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "2.15.0"
-    }.getOrDefault("2.15.0")
+        pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "2.16.0"
+    }.getOrDefault("2.16.0")
 
     fun buildIssueTitle(type: FeedbackReportType, rawTitle: String): String {
         val clean = rawTitle.trim()

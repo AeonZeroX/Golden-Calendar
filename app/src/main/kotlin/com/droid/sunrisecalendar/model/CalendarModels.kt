@@ -204,10 +204,128 @@ enum class TimeZoneSyncOption(
 data class PasskeyCredential(
     val credentialId: String,
     val providerOrAccount: String,
-    val rpId: String = "goldencalendar.app",
+    val rpId: String = "aeonzerox.github.io",
     val publicKeyFingerprint: String,
     val createdAtLabel: String
 )
+
+data class PrimaryAccountDisplay(
+    val email: String,
+    val providerBadge: String,
+    val isGoogleGmail: Boolean = false,
+    val hasAccount: Boolean = false
+)
+
+/**
+ * Resolves the primary account email to show in the Golden Calendar sidebar menu,
+ * prioritizing a connected Google / Gmail email whenever available.
+ */
+fun resolvePrimaryAccountDisplay(
+    userProfile: SunriseUserProfile,
+    googleSyncSummary: GoogleSyncSummary,
+    microsoftSyncSummary: MicrosoftSyncSummary,
+    socialAuthSessions: List<SocialAuthSessionRecord> = emptyList(),
+    deviceCalendars: List<DeviceCalendarInfo> = emptyList()
+): PrimaryAccountDisplay {
+    fun String.cleanEmail(): String = trim().takeIf { it.contains("@") && !it.startsWith("@") }.orEmpty()
+    fun String.isGmailAddress(): Boolean {
+        val lower = lowercase()
+        return lower.endsWith("@gmail.com") || lower.endsWith("@googlemail.com")
+    }
+
+    val googleSessionEmail = socialAuthSessions
+        .firstOrNull { it.provider == SsoProvider.GOOGLE && it.isConnected }
+        ?.let { it.email.cleanEmail().ifBlank { it.accountHandle.cleanEmail() } }
+        .orEmpty()
+    val googleDeviceEmail = deviceCalendars
+        .firstOrNull {
+            (it.accountType.contains("google", ignoreCase = true) || it.accountName.isGmailAddress()) &&
+                it.accountName.cleanEmail().isNotBlank()
+        }
+        ?.accountName
+        ?.cleanEmail()
+        .orEmpty()
+    val profileEmail = userProfile.email.cleanEmail()
+    val googleEmail = googleSyncSummary.googleAccountEmail.cleanEmail()
+        .ifBlank { googleSessionEmail }
+        .ifBlank { if (profileEmail.isGmailAddress() || SsoProvider.GOOGLE in userProfile.connectedSsoProviders) profileEmail else "" }
+        .ifBlank { googleDeviceEmail }
+
+    if (googleEmail.isNotBlank()) {
+        return PrimaryAccountDisplay(
+            email = googleEmail,
+            providerBadge = if (googleEmail.isGmailAddress()) "Google · Gmail" else "Google Account",
+            isGoogleGmail = true,
+            hasAccount = true
+        )
+    }
+
+    if (profileEmail.isNotBlank()) {
+        val lower = profileEmail.lowercase()
+        val badge = when {
+            lower.endsWith("@outlook.com") || lower.endsWith("@hotmail.com") || lower.endsWith("@live.com") -> "Microsoft 365"
+            lower.endsWith("@icloud.com") || lower.endsWith("@me.com") -> "Apple iCloud"
+            else -> "Primary Email"
+        }
+        return PrimaryAccountDisplay(
+            email = profileEmail,
+            providerBadge = badge,
+            isGoogleGmail = false,
+            hasAccount = true
+        )
+    }
+
+    val msftSessionEmail = socialAuthSessions
+        .firstOrNull { it.provider == SsoProvider.MICROSOFT && it.isConnected }
+        ?.let { it.email.cleanEmail().ifBlank { it.accountHandle.cleanEmail() } }
+        .orEmpty()
+    val msftEmail = microsoftSyncSummary.microsoftAccountEmail.cleanEmail().ifBlank { msftSessionEmail }
+    if (msftEmail.isNotBlank()) {
+        return PrimaryAccountDisplay(
+            email = msftEmail,
+            providerBadge = "Microsoft 365",
+            isGoogleGmail = false,
+            hasAccount = true
+        )
+    }
+
+    val otherSession = socialAuthSessions.firstOrNull { it.isConnected && it.email.cleanEmail().isNotBlank() }
+    if (otherSession != null) {
+        return PrimaryAccountDisplay(
+            email = otherSession.email.cleanEmail(),
+            providerBadge = otherSession.provider.providerName,
+            isGoogleGmail = false,
+            hasAccount = true
+        )
+    }
+
+    val otherDeviceEmail = deviceCalendars.firstOrNull { it.accountName.cleanEmail().isNotBlank() }?.accountName?.cleanEmail().orEmpty()
+    if (otherDeviceEmail.isNotBlank()) {
+        return PrimaryAccountDisplay(
+            email = otherDeviceEmail,
+            providerBadge = "Device Account",
+            isGoogleGmail = false,
+            hasAccount = true
+        )
+    }
+
+    val fallbackHandle = userProfile.username.trim()
+    return if (fallbackHandle.isNotBlank() && userProfile.isLoggedIn) {
+        PrimaryAccountDisplay(
+            email = "@$fallbackHandle",
+            providerBadge = "Golden Profile",
+            isGoogleGmail = false,
+            hasAccount = true
+        )
+    } else {
+        PrimaryAccountDisplay(
+            email = "",
+            providerBadge = "Tap to sign in (Google / Passkey)",
+            isGoogleGmail = false,
+            hasAccount = false
+        )
+    }
+}
 
 data class TwoFactorAuthState(
     val isEnabled: Boolean = false,

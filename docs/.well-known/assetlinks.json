@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.droid.sunrisecalendar",
+      "sha256_cert_fingerprints": [
+        "0F:AA:DB:B7:E2:2A:D5:0C:22:7A:CC:DE:76:E0:9B:6D:87:BD:81:03:A6:7A:44:07:95:9A:29:94:DC:81:4E:28"
+      ]
+    }
+  }
+]

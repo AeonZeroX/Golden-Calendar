@@ -39,6 +39,8 @@ import com.droid.sunrisecalendar.data.InstagramWebSessionExtractor
 import com.droid.sunrisecalendar.data.LiveWeatherService
 import com.droid.sunrisecalendar.data.MicrosoftDeviceCodeAuthService
 import com.droid.sunrisecalendar.data.OAuthClientRegistration
+import com.droid.sunrisecalendar.data.PasskeyCredentialManagerService
+import com.droid.sunrisecalendar.data.PasskeyProviderSystem
 import com.droid.sunrisecalendar.data.PendingOAuthRequest
 import com.droid.sunrisecalendar.data.RealOAuthLoginService
 import com.droid.sunrisecalendar.data.SocialSsoPlumbingService
@@ -173,6 +175,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onSyncToWearWatch = {
                         syncToPixelWatchAsync(repository, calendarViewModel, showToast = true)
+                    },
+                    onCreateSystemPasskey = { providerSystem ->
+                        launchSystemPasskeyCreation(calendarViewModel, providerSystem)
+                    },
+                    onSignInSystemPasskey = { providerSystem ->
+                        launchSystemPasskeySignIn(calendarViewModel, providerSystem)
                     }
                 )
             }
@@ -1058,6 +1066,47 @@ class MainActivity : ComponentActivity() {
             if (manualTrigger) {
                 SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, statusMessage)
             }
+        }
+    }
+
+    private fun launchSystemPasskeyCreation(
+        viewModel: CalendarViewModel,
+        providerSystem: PasskeyProviderSystem
+    ) {
+        val state = viewModel.uiState.value
+        val primary = state.primaryAccountDisplay
+        val username = primary.email
+            .ifBlank { state.userProfile.email }
+            .ifBlank { state.userProfile.username }
+            .ifBlank { "golden.user@goldencalendar.app" }
+        val displayName = state.userProfile.displayName.ifBlank { username.substringBefore("@").ifBlank { "Golden Calendar User" } }
+        lifecycleScope.launch {
+            val result = PasskeyCredentialManagerService.createPasskeyWithCredentialManager(
+                activity = this@MainActivity,
+                username = username,
+                displayName = displayName,
+                providerSystem = providerSystem
+            )
+            viewModel.recordSystemPasskeyResult(result)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, result.statusMessage)
+        }
+    }
+
+    private fun launchSystemPasskeySignIn(
+        viewModel: CalendarViewModel,
+        providerSystem: PasskeyProviderSystem
+    ) {
+        val allowedIds = viewModel.uiState.value.passkeyCredentials
+            .map { it.credentialId }
+            .filter { it.isNotBlank() && !it.startsWith("passkey-") }
+        lifecycleScope.launch {
+            val result = PasskeyCredentialManagerService.signInWithCredentialManager(
+                activity = this@MainActivity,
+                providerSystem = providerSystem,
+                allowedCredentialIds = allowedIds
+            )
+            viewModel.recordSystemPasskeyResult(result)
+            SunriseEventNotificationEngine.triggerAndroidCustomToast(applicationContext, result.statusMessage)
         }
     }
 
