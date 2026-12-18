@@ -498,31 +498,31 @@ class SunriseCalendarTest {
 
         // 2. Microsoft Outlook & 365 Sync
         val msSummary = viewModel.loginAndSyncMicrosoftAccount(
-            microsoftEmail = "ivy.chen@outlook.com",
+            microsoftEmail = "alex.rivera@outlook.com",
             authToken = "msal-oauth-token-2026",
             usePasskey = true
         )
         assertTrue(msSummary.isMicrosoftLoggedIn)
-        assertEquals("ivy.chen@outlook.com", msSummary.microsoftEmail)
+        assertEquals("alex.rivera@outlook.com", msSummary.microsoftEmail)
         assertTrue(msSummary.syncedOutlookEventsCount >= 3)
         assertTrue(msSummary.syncedTeamsMeetingsCount >= 2)
         assertTrue(msSummary.syncedOneDriveFilesCount >= 3)
         assertTrue(viewModel.uiState.value.visibleEvents.any { it.platform == IntegrationPlatform.MICROSOFT })
 
         // 3. Google Login API, Facebook Login API & Google Tasks Sync with Google Account Sync
-        val googleSession = viewModel.loginWithGoogleLoginApi("ivy.chen@gmail.com", "google-oidc-id-token", usePasskey = true)
+        val googleSession = viewModel.loginWithGoogleLoginApi("alex.rivera@gmail.com", "google-oidc-id-token", usePasskey = true)
         assertTrue(googleSession.apiEndpoint.contains("accounts.google.com"))
         val syncedGoogleTasksSummary = viewModel.syncGoogleTasksWithGoogleAccount()
         assertTrue(GoogleSyncScope.GOOGLE_TASKS in syncedGoogleTasksSummary.enabledScopes)
         assertTrue(syncedGoogleTasksSummary.syncedTasksCount >= 3)
 
-        val fbSession = viewModel.loginWithFacebookLoginApi("fb.com/ivy.sunrise", "fb-graph-oauth-token", usePasskey = true)
+        val fbSession = viewModel.loginWithFacebookLoginApi("fb.com/alex.golden", "fb-graph-oauth-token", usePasskey = true)
         assertTrue(fbSession.apiEndpoint.contains("facebook.com"))
 
         // 4. 2-Step Login (2FA) with QR Code & Passkey Support across all SSO options
-        val qrState = viewModel.enableAndGenerateTwoFactorQr("ivy.sunrise")
+        val qrState = viewModel.enableAndGenerateTwoFactorQr("alex.golden")
         assertTrue(qrState.isEnabled)
-        assertTrue(qrState.qrCodePayload.startsWith("otpauth://totp/SunriseRemix:"))
+        assertTrue(qrState.qrCodePayload.startsWith("otpauth://totp/GoldenCalendar:"))
         val qrMatrix = SunriseAuthSecurityService.generateQrMatrixForPayload(qrState.qrCodePayload, 21)
         assertEquals(21, qrMatrix.size)
         assertEquals(21, qrMatrix.first().size)
@@ -531,7 +531,7 @@ class SunriseCalendarTest {
         assertTrue(verified2Fa.isVerified)
         assertTrue(viewModel.uiState.value.userProfile.twoFactorVerified)
 
-        val primaryPasskey = viewModel.registerPrimaryPasskey("ivy.sunrise")
+        val primaryPasskey = viewModel.registerPrimaryPasskey("alex.golden")
         assertTrue(primaryPasskey.credentialId.startsWith("passkey-"))
         assertTrue(viewModel.uiState.value.userProfile.hasPrimaryPasskey)
 
@@ -875,7 +875,7 @@ class SunriseCalendarTest {
             EXDATE:20261124T150000Z
             SEQUENCE:3
             TRANSP:OPAQUE
-            ATTENDEE;CN=Ivy Chen;PARTSTAT=ACCEPTED:mailto:ivy@sunrise.app
+            ATTENDEE;CN=Alex Rivera;PARTSTAT=ACCEPTED:mailto:alex@goldencalendar.app
             END:VEVENT
             END:VCALENDAR
         """.trimIndent()
@@ -1049,12 +1049,12 @@ class SunriseCalendarTest {
         val headerB64 = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
         val payloadB64 = java.util.Base64.getUrlEncoder().withoutPadding()
-            .encodeToString("""{"sub":"google-uid-999","email":"ivy.google@sunrise.app","name":"Ivy Google"}""".toByteArray())
+            .encodeToString("""{"sub":"google-uid-999","email":"alex.google@goldencalendar.app","name":"Alex Google"}""".toByteArray())
         val sampleJwt = "$headerB64.$payloadB64.signature_bytes"
         val jwtProfile = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.parseGoogleIdTokenJwt(sampleJwt)
         assertEquals("google-uid-999", jwtProfile.accountId)
-        assertEquals("ivy.google@sunrise.app", jwtProfile.email)
-        assertEquals("Ivy Google", jwtProfile.displayName)
+        assertEquals("alex.google@goldencalendar.app", jwtProfile.email)
+        assertEquals("Alex Google", jwtProfile.displayName)
 
         // 2. Google Sign-In Step 2: Decoupled AuthorizationClient scope request for Calendar & Tasks
         val authScopeReq = com.droid.sunrisecalendar.data.SunriseGoogleSignInBridge.buildCalendarAndTasksAuthorizationRequest(
@@ -1362,7 +1362,7 @@ class SunriseCalendarTest {
 
     @Test
     fun microsoft365GraphCalendar_toDo_deviceCode_refreshToken_andFreshCleanSlate_workEndToEnd() {
-        // 1. Verify fresh profile & sync summaries contain zero 'Ivy' or pre-filled demo data
+        // 1. Verify fresh profile & sync summaries contain zero pre-filled demo user data
         val freshProfile = com.droid.sunrisecalendar.model.SunriseUserProfile()
         assertEquals("", freshProfile.username)
         assertEquals("", freshProfile.displayName)
@@ -1967,7 +1967,7 @@ class SunriseCalendarTest {
 
     @Test
     fun shareService_buildsAppInviteScheduleTextAndNormalizesGoogleAndIcalUrls() {
-        val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.14.0")
+        val invite = com.droid.sunrisecalendar.data.SunriseCalendarShareService.buildAppShareMessage("v2.15.0")
         assertTrue(invite.contains("Golden Calendar"))
         assertTrue(invite.contains("https://aeonzerox.github.io/SunriseCalendar/"))
         assertTrue(invite.contains("SunriseCalendar-release.apk"))
@@ -2442,5 +2442,106 @@ class SunriseCalendarTest {
         assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFCBD5E1L, 0xFF171B22L) >= 10.0)
         assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFCBD5E1L, 0xFF232A35L) >= 8.0)
         assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFFFEDE8L, 0xFF33211DL) >= 11.0)
+    }
+
+    @Test
+    fun ssoProviderCategorization_separatesSocialAndLegacyNonSocialLogins() {
+        assertEquals(
+            listOf(SsoProvider.FACEBOOK, SsoProvider.INSTAGRAM, SsoProvider.THREADS),
+            SsoProvider.socialProviders
+        )
+        assertEquals(
+            listOf(SsoProvider.GOOGLE, SsoProvider.MICROSOFT),
+            SsoProvider.nonSocialLegacyProviders
+        )
+        assertTrue(SsoProvider.FACEBOOK.isSocialLogin)
+        assertTrue(SsoProvider.INSTAGRAM.isSocialLogin)
+        assertTrue(SsoProvider.THREADS.isSocialLogin)
+        assertFalse(SsoProvider.GOOGLE.isSocialLogin)
+        assertFalse(SsoProvider.MICROSOFT.isSocialLogin)
+        assertEquals(
+            SsoProvider.entries.toSet(),
+            (SsoProvider.socialProviders + SsoProvider.nonSocialLegacyProviders).toSet()
+        )
+    }
+
+    @Test
+    fun githubIssueTrackerService_buildsPrefilledBugAndFeatureUrlsWithSafeDiagnostics() {
+        val diag = com.droid.sunrisecalendar.data.FeedbackDiagnostics(
+            appVersion = "2.14.0",
+            androidVersion = "Android 16 (API 36)",
+            deviceModel = "Google Pixel 10 Pro",
+            layoutMode = "Phone (Single Pane)",
+            themeMode = "Dark",
+            uiScalePercent = 110
+        )
+
+        val bugUrl = com.droid.sunrisecalendar.data.GitHubIssueTrackerService.buildNewIssueUrl(
+            type = com.droid.sunrisecalendar.data.FeedbackReportType.BUG_REPORT,
+            title = "Widget does not refresh after theme switch",
+            description = "Switching to Dark Mode left widget header light.",
+            extraDetails = "1. Open Settings\n2. Toggle Dark Mode",
+            includeDiagnostics = true,
+            diagnostics = diag
+        )
+        assertTrue(bugUrl.startsWith("https://github.com/AeonZeroX/SunriseCalendar/issues/new?"))
+        assertTrue(bugUrl.contains("labels=bug"))
+        assertTrue(bugUrl.contains("%5BBug%5D%20Widget%20does%20not%20refresh"))
+        assertTrue(bugUrl.contains("Steps%20to%20Reproduce"))
+        assertTrue(bugUrl.contains("Golden%20Calendar%20v2.14.0"))
+        assertTrue(bugUrl.contains("Google%20Pixel%2010%20Pro"))
+
+        val featureBody = com.droid.sunrisecalendar.data.GitHubIssueTrackerService.buildIssueBodyMarkdown(
+            type = com.droid.sunrisecalendar.data.FeedbackReportType.FEATURE_REQUEST,
+            description = "Add custom per-calendar snooze defaults.",
+            extraDetails = "Helpful for work vs personal alerts.",
+            includeDiagnostics = false,
+            diagnostics = diag
+        )
+        assertTrue(featureBody.contains("## Feature Request"))
+        assertTrue(featureBody.contains("### Use Case & Expected Benefit"))
+        assertFalse(featureBody.contains("Environment (Auto-Filled"))
+
+        val featureUrl = com.droid.sunrisecalendar.data.GitHubIssueTrackerService.buildNewIssueUrl(
+            type = com.droid.sunrisecalendar.data.FeedbackReportType.FEATURE_REQUEST,
+            title = "[Feature] Custom snooze intervals",
+            description = "Allow 5m, 15m, 30m snooze presets.",
+            includeDiagnostics = false
+        )
+        assertTrue(featureUrl.contains("labels=enhancement"))
+        assertFalse(featureUrl.contains("%5BFeature%5D%20%5BFeature%5D"))
+    }
+
+    @Test
+    fun jumpToToday_syncsSelectedDateMiniMonthWeekDayAgendaAndIncrementsNavigationNonce() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // Move far away (different month & week) across all views
+        val distantDate = anchorDate.plusMonths(2).withDayOfMonth(10)
+        vm.selectDate(distantDate)
+        assertEquals(distantDate, vm.uiState.value.selectedDate)
+        assertTrue(vm.uiState.value.monthGridDates.contains(distantDate))
+        assertFalse(vm.uiState.value.weekDates.contains(anchorDate))
+        val nonceBeforeJump = vm.uiState.value.dateNavigationNonce
+
+        // Clicking Today moves selectedDate, mini calendar month grid, week dates, and bumps navigation nonce
+        CalendarViewMode.entries.filter { it != CalendarViewMode.WIDGET_PREVIEW }.forEach { mode ->
+            vm.setViewMode(mode)
+            vm.selectDate(distantDate)
+            val beforeNonce = vm.uiState.value.dateNavigationNonce
+            vm.jumpToToday()
+            assertEquals(anchorDate, vm.uiState.value.selectedDate)
+            assertTrue(vm.uiState.value.monthGridDates.contains(anchorDate))
+            assertTrue(vm.uiState.value.weekDates.contains(anchorDate))
+            assertTrue(vm.uiState.value.dateNavigationNonce > beforeNonce)
+        }
+
+        // Clicking Today even when ALREADY on today still increments dateNavigationNonce to re-center scrolled lists
+        val nonceOnToday = vm.uiState.value.dateNavigationNonce
+        vm.jumpToToday()
+        assertEquals(anchorDate, vm.uiState.value.selectedDate)
+        assertTrue(vm.uiState.value.dateNavigationNonce > nonceOnToday)
+        assertTrue(vm.uiState.value.dateNavigationNonce > nonceBeforeJump)
     }
 }

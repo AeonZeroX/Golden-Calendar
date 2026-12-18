@@ -418,7 +418,7 @@ fun BrowserHandoffReturnDialog(
                         text = if (handoff.usesRealOAuth) {
                             "Complete sign-in in your browser and you'll be redirected back automatically — or tap Confirm below once signed in."
                         } else {
-                            "Finished signing into ${provider.providerName} in your browser? Enter or confirm your handle below to activate your SSO session in Sunrise."
+                            "Finished signing into ${provider.providerName} in your browser? Enter or confirm your handle below to activate your SSO session in Golden Calendar."
                         },
                         fontSize = 12.sp,
                         color = SunriseTextSecondary,

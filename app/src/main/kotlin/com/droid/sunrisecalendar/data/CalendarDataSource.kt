@@ -156,7 +156,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "gcal-morning-sync",
             title = "Product & Design Morning Standup",
-            description = "Daily alignment on Q4 mobile roadmap, Sunrise interactions, and sprint velocity.",
+            description = "Daily alignment on Q4 mobile roadmap, Golden Calendar interactions, and sprint velocity.",
             date = anchorDate,
             startTime = LocalTime.of(9, 0),
             endTime = LocalTime.of(9, 45),
@@ -193,7 +193,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "threads-creator-ama",
             title = "Threads Live: Mobile Craft & Micro-Interactions",
-            description = "Hosting a live community Q&A thread on classic Sunrise calendar ergonomics and tactile UI motion.",
+            description = "Hosting a live community Q&A thread on Golden Calendar ergonomics and tactile UI motion.",
             date = anchorDate,
             startTime = LocalTime.of(11, 30),
             endTime = LocalTime.of(12, 30),
@@ -211,7 +211,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "task-flight-checkin",
             title = "Review keynote deck & export widget assets",
-            description = "Finalize the Sunrise Agenda home screen widget adaptive previews before afternoon review.",
+            description = "Finalize the Golden Calendar Agenda home screen widget adaptive previews before afternoon review.",
             date = anchorDate,
             startTime = LocalTime.of(14, 0),
             endTime = LocalTime.of(14, 45),
@@ -246,7 +246,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "bday-maya-lin",
             title = "Maya Lin's Birthday 🎂",
-            description = "Send Maya a Sunrise birthday card or post a wish on Facebook & Threads!",
+            description = "Send Maya a Golden Calendar birthday card or post a wish on Facebook & Threads!",
             date = anchorDate,
             startTime = LocalTime.of(0, 0),
             endTime = LocalTime.of(23, 59),
@@ -281,7 +281,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "threads-design-crit",
             title = "Threads Drop: Open Source Iconography Pack",
-            description = "Scheduled multi-post thread unveiling the new Sunrise vector weather & social icon system.",
+            description = "Scheduled multi-post thread unveiling the new Golden Calendar vector weather & social icon system.",
             date = anchorDate.plusDays(1),
             startTime = LocalTime.of(15, 0),
             endTime = LocalTime.of(16, 0),
@@ -350,7 +350,7 @@ object SunriseSeedData {
         CalendarEvent(
             id = "task-weekly-retro",
             title = "Publish Sprint Retro Notes to Workspace",
-            description = "Summarize user feedback on the Sunrise mini-month scrubber and widget agenda density.",
+            description = "Summarize user feedback on the Golden Calendar mini-month scrubber and widget agenda density.",
             date = anchorDate.minusDays(1),
             startTime = LocalTime.of(16, 0),
             endTime = LocalTime.of(16, 45),
@@ -470,7 +470,7 @@ object SunriseSeedData {
         ),
         GoogleDriveAttachment(
             id = "gdrive-3",
-            fileName = "Sunrise_Calendar_Drive_Backup_${googleEmail.substringBefore("@")}.json",
+            fileName = "Golden_Calendar_Drive_Backup_${googleEmail.substringBefore("@")}.json",
             mimeLabel = "Google Drive AppData Backup",
             driveUrl = "drive.google.com/drive/appdata/sunrise-backup",
             linkedEventTitle = "Google Drive Sync: Shared Calendar Deck & Cloud Backup"
@@ -539,7 +539,7 @@ object SunriseSeedData {
                     attendees = listOf(cleanEmail, "samir.shah@gmail.com"),
                     reminderMinutes = 10,
                     driveAttachments = listOf(
-                        "Sunrise_Calendar_Drive_Backup_${cleanEmail.substringBefore("@")}.json",
+                        "Golden_Calendar_Drive_Backup_${cleanEmail.substringBefore("@")}.json",
                         "Shared_Team_OKRs_2026.sheets"
                     )
                 )

@@ -449,7 +449,7 @@ private fun downloadTileBitmap(urlStr: String): Bitmap? = runCatching {
         requestMethod = "GET"
         connectTimeout = 5000
         readTimeout = 5000
-        setRequestProperty("User-Agent", "SunriseCalendar/2.4.0 (Android Calendar MiniMap)")
+        setRequestProperty("User-Agent", "GoldenCalendar/2.15.0 (Android Calendar MiniMap)")
     }
     try {
         if (conn.responseCode in 200..299) {

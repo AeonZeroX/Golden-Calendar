@@ -145,7 +145,7 @@ fun ShareAppAndCalendarDialog(
                             }
                             Column {
                                 Text(
-                                    text = "SHARE SUNRISE & CALENDARS",
+                                    text = "SHARE GOLDEN CALENDAR & CALENDARS",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White.copy(alpha = 0.9f),
@@ -384,7 +384,7 @@ fun ShareAppAndCalendarDialog(
                                                 caption = "Open this .ics file in Google Calendar, Apple Calendar, Outlook, or Golden Calendar.\n\nGet Golden Calendar: ${SunriseCalendarShareService.SPLASH_PAGE_URL}"
                                             )
                                             feedbackBanner = if (launched) {
-                                                "Sharing ${events.size} events as sunrise_calendar_share.ics!"
+                                                "Sharing ${events.size} events as golden_calendar_share.ics!"
                                             } else {
                                                 "Saved shareable calendar file: ${icsFile.name}"
                                             }

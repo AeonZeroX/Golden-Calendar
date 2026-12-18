@@ -1,9 +1,13 @@
 package com.droid.sunrisecalendar.ui.sheets
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -35,17 +39,22 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddTask
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MyLocation
@@ -102,6 +111,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.droid.sunrisecalendar.data.FeedbackDiagnostics
+import com.droid.sunrisecalendar.data.FeedbackReportType
+import com.droid.sunrisecalendar.data.GitHubIssueTrackerService
+import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppFontFamily
 import com.droid.sunrisecalendar.model.AppThemeAccent
@@ -244,6 +257,14 @@ fun SunriseSettingsMenuDialog(
     var purgeVerifyText by remember { mutableStateOf("") }
     var showResetFreshInstallVerification by remember { mutableStateOf(false) }
     var resetVerifyText by remember { mutableStateOf("") }
+    var isNonSocialSsoMenuExpanded by remember { mutableStateOf(false) }
+    var isLegacyPasskeysExpanded by remember { mutableStateOf(false) }
+    var feedbackReportType by remember { mutableStateOf(FeedbackReportType.BUG_REPORT) }
+    var feedbackTitleInput by remember { mutableStateOf("") }
+    var feedbackDescriptionInput by remember { mutableStateOf("") }
+    var feedbackStepsInput by remember { mutableStateOf("") }
+    var feedbackIncludeDiagnostics by remember { mutableStateOf(true) }
+    var feedbackStatusBanner by remember { mutableStateOf("") }
 
     var pgUrlInput by remember(postgresSyncStatus.restBaseUrl) { mutableStateOf(postgresSyncStatus.restBaseUrl) }
     var pgKeyInput by remember(postgresSyncStatus.apiKey) { mutableStateOf(postgresSyncStatus.apiKey) }
@@ -394,7 +415,8 @@ fun SunriseSettingsMenuDialog(
                         "7 · Tasks",
                         "8 · iCal",
                         "9 · Sync",
-                        "10 · Purge"
+                        "10 · Feedback",
+                        "11 · Purge"
                     )
                 }
 
@@ -1474,7 +1496,7 @@ fun SunriseSettingsMenuDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    SsoProvider.entries.forEach { provider ->
+                                    SsoProvider.socialProviders.forEach { provider ->
                                         val hasPasskey = provider in userProfile.passkeyEnabledProviders
                                         FilterChip(
                                             selected = hasPasskey,
@@ -1497,6 +1519,71 @@ fun SunriseSettingsMenuDialog(
                                             },
                                             modifier = Modifier.testTag("settings_passkey_sso_${provider.name}")
                                         )
+                                    }
+                                }
+
+                                // Collapsed Other / Legacy Non-Social SSO Passkeys (Google, Microsoft 365)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { isLegacyPasskeysExpanded = !isLegacyPasskeysExpanded }
+                                        .testTag("settings_legacy_passkeys_toggle")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Other SSO Passkeys (Google · Microsoft 365)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SunriseTextSecondary
+                                        )
+                                        Icon(
+                                            imageVector = if (isLegacyPasskeysExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = if (isLegacyPasskeysExpanded) "Collapse other SSO passkeys" else "Expand other SSO passkeys",
+                                            tint = SunriseTextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = isLegacyPasskeysExpanded) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.testTag("settings_legacy_passkeys_content")
+                                    ) {
+                                        SsoProvider.nonSocialLegacyProviders.forEach { provider ->
+                                            val hasPasskey = provider in userProfile.passkeyEnabledProviders
+                                            FilterChip(
+                                                selected = hasPasskey,
+                                                onClick = {
+                                                    onRegisterPasskeyForSso(provider)
+                                                    onSignInWithPasskey(provider)
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Fingerprint,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = if (hasPasskey) "${provider.providerName} Passkey ✓" else "Enable ${provider.providerName} Passkey",
+                                                        fontSize = 11.sp
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("settings_passkey_sso_${provider.name}")
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1547,388 +1634,20 @@ fun SunriseSettingsMenuDialog(
                                 SettingsSectionHeader(
                                     sectionNumber = 6,
                                     categoryLabel = "ACCOUNTS & SOCIAL SSO",
-                                    title = "Sign-In & Connected Accounts",
-                                    subtitle = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API",
+                                    title = "Social Logins & Connected Accounts",
+                                    subtitle = "Facebook, Instagram & Threads Events API — with legacy non-social SSO logins tucked below",
                                     icon = Icons.Default.VerifiedUser,
-                                    accentColor = googleBlue
+                                    accentColor = facebookBlue
                                 )
 
-                                // 1) GOOGLE SIGN-IN CARD
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = googleBlue.copy(alpha = 0.07f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, googleBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Google Sign-In",
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = SunriseTextPrimary
-                                                )
-                                                Text(
-                                                    text = if (googleConnected) {
-                                                        "$googleHandle · Calendar, Tasks (${googleTasks.size}), Contacts & Drive"
-                                                    } else {
-                                                        "Sign in via Google OAuth 2.0 / Credential Manager to sync Calendar & Tasks"
-                                                    },
-                                                    fontSize = 11.sp,
-                                                    color = if (googleConnected) Color(0xFF00897B) else SunriseTextSecondary
-                                                )
-                                            }
-                                            if (googleConnected) {
-                                                TextButton(
-                                                    onClick = { onDisconnectSocialAccount(SsoProvider.GOOGLE) },
-                                                    modifier = Modifier.testTag("settings_disconnect_google_button")
-                                                ) {
-                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
-                                                }
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Button(
-                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.GOOGLE, googleHandle) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = googleBlue),
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("settings_real_oauth_google_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (googleConnected) "Reconnect Google" else "Sign in with Google",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            OutlinedButton(
-                                                onClick = {
-                                                    if (googleConnected) onSyncGoogleTasksWithGoogleAccount()
-                                                    else onLoginWithGoogleLoginApi(googleHandle)
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.testTag("settings_login_google_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                            ) {
-                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = googleBlue, modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = if (googleConnected) "Sync Now" else "Quick Link",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = googleBlue
-                                                )
-                                            }
-                                        }
-
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            GoogleSyncScope.entries.forEach { scope ->
-                                                val enabled = scope in googleSyncSummary.enabledScopes
-                                                FilterChip(
-                                                    selected = enabled,
-                                                    onClick = { onToggleGoogleSyncScope(scope) },
-                                                    label = { Text(scope.label, fontSize = 10.sp) },
-                                                    modifier = Modifier.testTag("google_scope_${scope.name}")
-                                                )
-                                            }
-                                        }
-
-                                        if (googleSyncSummary.syncedContacts.isNotEmpty() || googleSyncSummary.syncedDriveFiles.isNotEmpty() || googleSyncJournal.isNotEmpty()) {
-                                            Text(
-                                                text = "Synced: ${googleSyncSummary.syncedContacts.size} Contacts · ${googleSyncSummary.syncedDriveFiles.size} Drive Files · ${googleSyncJournal.size} Sync Journal entries",
-                                                fontSize = 10.sp,
-                                                color = SunriseTextSecondary
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // 2) MICROSOFT 365 SIGN-IN, CONTACTS, CALENDAR, EVENTS & TO DO SYNC CARD
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = microsoftBlue.copy(alpha = 0.07f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, microsoftBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "Microsoft 365 / Outlook (Calendar, Events, Contacts & Tasks)",
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = SunriseTextPrimary
-                                                )
-                                                Text(
-                                                    text = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) {
-                                                        "${msftHandle.ifBlank { "Outlook Account" }} · Events (${microsoftSyncSummary.syncedOutlookEventsCount}) · Contacts (${microsoftSyncSummary.syncedContactsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount}) · To Do (${microsoftSyncSummary.syncedToDoTasksCount})"
-                                                    } else {
-                                                        "Sync Outlook Calendar, Events, Contacts, Birthdays & Microsoft To Do Tasks"
-                                                    },
-                                                    fontSize = 11.sp,
-                                                    color = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) Color(0xFF00897B) else SunriseTextSecondary
-                                                )
-                                                if (microsoftSyncSummary.syncedCalendars.isNotEmpty()) {
-                                                    Text(
-                                                        text = "Calendars: ${microsoftSyncSummary.syncedCalendars.joinToString(", ")}",
-                                                        fontSize = 10.sp,
-                                                        color = SunriseTextSecondary
-                                                    )
-                                                }
-                                            }
-                                            if (msftConnected) {
-                                                TextButton(
-                                                    onClick = { onDisconnectSocialAccount(SsoProvider.MICROSOFT) },
-                                                    modifier = Modifier.testTag("settings_disconnect_microsoft_button")
-                                                ) {
-                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
-                                                }
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Button(
-                                                onClick = { onOpenSsoLogin(SsoProvider.MICROSOFT) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("settings_real_oauth_microsoft_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (msftConnected) "Configure / Reconnect" else "Sign in with Outlook",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            OutlinedButton(
-                                                onClick = { onSyncPostgresNow() },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.testTag("settings_microsoft_sync_now_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                            ) {
-                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "Sync All",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = microsoftBlue
-                                                )
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val hasPerm = runCatching {
-                                                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
-                                                            PackageManager.PERMISSION_GRANTED
-                                                    }.getOrDefault(false)
-                                                    if (hasPerm) {
-                                                        onSyncDeviceContacts()
-                                                    } else {
-                                                        runCatching { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("settings_sync_outlook_contacts_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                            ) {
-                                                Icon(Icons.Default.Contacts, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "Sync Outlook Contacts (${microsoftSyncSummary.syncedContactsCount})",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = microsoftBlue
-                                                )
-                                            }
-
-                                            OutlinedButton(
-                                                onClick = {
-                                                    onDismiss()
-                                                    onLaunchInAppLogin(SsoProvider.MICROSOFT, msftHandle)
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.testTag("settings_in_app_login_microsoft_button"),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "In-App Web",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = microsoftBlue
-                                                )
-                                            }
-                                        }
-
-                                        if (microsoftSyncSummary.syncedContacts.isNotEmpty()) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                                    .padding(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Synced Outlook Contacts & Birthdays (${microsoftSyncSummary.syncedContactsCount})",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = microsoftBlue
-                                                )
-                                                microsoftSyncSummary.syncedContacts.take(5).forEach { contact ->
-                                                    val details = listOfNotNull(
-                                                        contact.email.takeIf { it.isNotBlank() },
-                                                        contact.jobTitleAndCompany.takeIf { it.isNotBlank() },
-                                                        contact.birthdayIso.takeIf { it.isNotBlank() }?.let { "🎂 $it" }
-                                                    ).joinToString(" · ")
-                                                    Text(
-                                                        text = "• ${contact.displayName}${if (details.isNotBlank()) " — $details" else ""}",
-                                                        fontSize = 10.sp,
-                                                        color = SunriseTextSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            OutlinedTextField(
-                                                value = msftTaskTitleInput,
-                                                onValueChange = { msftTaskTitleInput = it },
-                                                label = { Text("Quick Outlook To Do Task", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("settings_outlook_task_title_input")
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    onCreateOutlookTask(
-                                                        msftTaskTitleInput.ifBlank { "Outlook Follow-Up Task" },
-                                                        "Synced with Microsoft To Do"
-                                                    )
-                                                    msftTaskTitleInput = ""
-                                                },
-                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                                modifier = Modifier.testTag("settings_add_outlook_task_button")
-                                            ) {
-                                                Text("Add To Do", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            OutlinedTextField(
-                                                value = msftIcsUrlInput,
-                                                onValueChange = { msftIcsUrlInput = it },
-                                                label = { Text("Outlook 365 / Calendar Live .ics URL", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("settings_microsoft_ics_url_input")
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    if (msftIcsUrlInput.isNotBlank()) {
-                                                        onSubscribeLiveIcsUrl(msftIcsUrlInput)
-                                                        msftIcsUrlInput = ""
-                                                    }
-                                                },
-                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-                                            ) {
-                                                Text("Link ICS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-
-                                        if (subscribedIcsUrls.isNotEmpty()) {
-                                            subscribedIcsUrls.forEach { subUrl ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = subUrl,
-                                                        fontSize = 10.sp,
-                                                        color = SunriseTextSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    TextButton(onClick = { onRemoveSubscribedIcsUrl(subUrl) }) {
-                                                        Text("Remove", fontSize = 10.sp, color = Color(0xFFD32F2F))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // 3) FACEBOOK, INSTAGRAM & THREADS (EVENTS API) CARD
+                                // 1) PRIMARY SOCIAL LOGINS: FACEBOOK, INSTAGRAM & THREADS (EVENTS API) CARD
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = facebookBlue.copy(alpha = 0.07f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .border(1.dp, facebookBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                        .testTag("settings_social_logins_card")
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
@@ -1955,7 +1674,7 @@ fun SunriseSettingsMenuDialog(
                                                         threadsConnected ->
                                                             "Instagram/Threads connected ($threadsHandle) · link Facebook for Events API"
                                                         else ->
-                                                            "Link Facebook Events API (user_events, pages_read_engagement) & connected Instagram/Threads pages into Sunrise"
+                                                            "Link Facebook Events API (user_events, pages_read_engagement) & connected Instagram/Threads pages into Golden Calendar"
                                                     },
                                                     fontSize = 11.sp,
                                                     color = if (fbConnected || threadsConnected) Color(0xFF00897B) else SunriseTextSecondary
@@ -2132,11 +1851,478 @@ fun SunriseSettingsMenuDialog(
                                             Icon(Icons.Default.Refresh, contentDescription = null, tint = facebookBlue, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "Sync Facebook & Meta Page Events into Sunrise",
+                                                text = "Sync Facebook & Meta Page Events into Golden Calendar",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = facebookBlue
                                             )
+                                        }
+                                    }
+                                }
+
+                                // 2) COLLAPSIBLE MENU FOR OLD / NON-SOCIAL SSO LOGINS (GOOGLE & MICROSOFT 365)
+                                val nonSocialConnectedCount = (if (googleConnected) 1 else 0) + (if (msftConnected) 1 else 0)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { isNonSocialSsoMenuExpanded = !isNonSocialSsoMenuExpanded }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                                .testTag("settings_non_social_sso_menu_toggle"),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = null,
+                                                    tint = googleBlue,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Other & Legacy SSO Logins (Non-Social)",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = SunriseTextPrimary
+                                                    )
+                                                    Text(
+                                                        text = if (isNonSocialSsoMenuExpanded) {
+                                                            "Google Sign-In · Microsoft 365 / Outlook · Tap to collapse"
+                                                        } else {
+                                                            "Google Sign-In · Microsoft 365 / Outlook · Tap to expand"
+                                                        },
+                                                        fontSize = 11.sp,
+                                                        color = SunriseTextSecondary
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Surface(
+                                                    color = if (nonSocialConnectedCount > 0) {
+                                                        Color(0xFF00897B).copy(alpha = 0.16f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                                    },
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (nonSocialConnectedCount > 0) {
+                                                            "$nonSocialConnectedCount connected"
+                                                        } else {
+                                                            "Collapsed"
+                                                        },
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (nonSocialConnectedCount > 0) Color(0xFF00897B) else SunriseTextSecondary,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = if (isNonSocialSsoMenuExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = if (isNonSocialSsoMenuExpanded) "Collapse legacy SSO logins" else "Expand legacy SSO logins",
+                                                    tint = SunriseTextSecondary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        AnimatedVisibility(visible = isNonSocialSsoMenuExpanded) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 10.dp, end = 10.dp, bottom = 12.dp)
+                                                    .testTag("settings_non_social_sso_menu_content"),
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                // A) GOOGLE SIGN-IN CARD
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = googleBlue.copy(alpha = 0.07f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .border(1.dp, googleBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(14.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = "Google Sign-In",
+                                                                    fontSize = 14.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = SunriseTextPrimary
+                                                                )
+                                                                Text(
+                                                                    text = if (googleConnected) {
+                                                                        "$googleHandle · Calendar, Tasks (${googleTasks.size}), Contacts & Drive"
+                                                                    } else {
+                                                                        "Sign in via Google OAuth 2.0 / Credential Manager to sync Calendar & Tasks"
+                                                                    },
+                                                                    fontSize = 11.sp,
+                                                                    color = if (googleConnected) Color(0xFF00897B) else SunriseTextSecondary
+                                                                )
+                                                            }
+                                                            if (googleConnected) {
+                                                                TextButton(
+                                                                    onClick = { onDisconnectSocialAccount(SsoProvider.GOOGLE) },
+                                                                    modifier = Modifier.testTag("settings_disconnect_google_button")
+                                                                ) {
+                                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Button(
+                                                                onClick = { onLaunchRealOAuthLogin(SsoProvider.GOOGLE, googleHandle) },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = googleBlue),
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .testTag("settings_real_oauth_google_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                                Spacer(modifier = Modifier.width(6.dp))
+                                                                Text(
+                                                                    text = if (googleConnected) "Reconnect Google" else "Sign in with Google",
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                            }
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    if (googleConnected) onSyncGoogleTasksWithGoogleAccount()
+                                                                    else onLoginWithGoogleLoginApi(googleHandle)
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier.testTag("settings_login_google_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = googleBlue, modifier = Modifier.size(14.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = if (googleConnected) "Sync Now" else "Quick Link",
+                                                                    fontSize = 11.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = googleBlue
+                                                                )
+                                                            }
+                                                        }
+
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            GoogleSyncScope.entries.forEach { scope ->
+                                                                val enabled = scope in googleSyncSummary.enabledScopes
+                                                                FilterChip(
+                                                                    selected = enabled,
+                                                                    onClick = { onToggleGoogleSyncScope(scope) },
+                                                                    label = { Text(scope.label, fontSize = 10.sp) },
+                                                                    modifier = Modifier.testTag("google_scope_${scope.name}")
+                                                                )
+                                                            }
+                                                        }
+
+                                                        if (googleSyncSummary.syncedContacts.isNotEmpty() || googleSyncSummary.syncedDriveFiles.isNotEmpty() || googleSyncJournal.isNotEmpty()) {
+                                                            Text(
+                                                                text = "Synced: ${googleSyncSummary.syncedContacts.size} Contacts · ${googleSyncSummary.syncedDriveFiles.size} Drive Files · ${googleSyncJournal.size} Sync Journal entries",
+                                                                fontSize = 10.sp,
+                                                                color = SunriseTextSecondary
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                // B) MICROSOFT 365 SIGN-IN, CONTACTS, CALENDAR, EVENTS & TO DO SYNC CARD
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = microsoftBlue.copy(alpha = 0.07f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .border(1.dp, microsoftBlue.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(14.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = "Microsoft 365 / Outlook (Calendar, Events, Contacts & Tasks)",
+                                                                    fontSize = 14.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = SunriseTextPrimary
+                                                                )
+                                                                Text(
+                                                                    text = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) {
+                                                                        "${msftHandle.ifBlank { "Outlook Account" }} · Events (${microsoftSyncSummary.syncedOutlookEventsCount}) · Contacts (${microsoftSyncSummary.syncedContactsCount}) · Teams (${microsoftSyncSummary.syncedTeamsMeetingsCount}) · To Do (${microsoftSyncSummary.syncedToDoTasksCount})"
+                                                                    } else {
+                                                                        "Sync Outlook Calendar, Events, Contacts, Birthdays & Microsoft To Do Tasks"
+                                                                    },
+                                                                    fontSize = 11.sp,
+                                                                    color = if (msftConnected || microsoftSyncSummary.syncedContactsCount > 0) Color(0xFF00897B) else SunriseTextSecondary
+                                                                )
+                                                                if (microsoftSyncSummary.syncedCalendars.isNotEmpty()) {
+                                                                    Text(
+                                                                        text = "Calendars: ${microsoftSyncSummary.syncedCalendars.joinToString(", ")}",
+                                                                        fontSize = 10.sp,
+                                                                        color = SunriseTextSecondary
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (msftConnected) {
+                                                                TextButton(
+                                                                    onClick = { onDisconnectSocialAccount(SsoProvider.MICROSOFT) },
+                                                                    modifier = Modifier.testTag("settings_disconnect_microsoft_button")
+                                                                ) {
+                                                                    Text("Sign Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Button(
+                                                                onClick = { onOpenSsoLogin(SsoProvider.MICROSOFT) },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .testTag("settings_real_oauth_microsoft_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                                Spacer(modifier = Modifier.width(6.dp))
+                                                                Text(
+                                                                    text = if (msftConnected) "Configure / Reconnect" else "Sign in with Outlook",
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                            }
+                                                            OutlinedButton(
+                                                                onClick = { onSyncPostgresNow() },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier.testTag("settings_microsoft_sync_now_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Refresh, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = "Sync All",
+                                                                    fontSize = 11.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = microsoftBlue
+                                                                )
+                                                            }
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    val hasPerm = runCatching {
+                                                                        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                                                                            PackageManager.PERMISSION_GRANTED
+                                                                    }.getOrDefault(false)
+                                                                    if (hasPerm) {
+                                                                        onSyncDeviceContacts()
+                                                                    } else {
+                                                                        runCatching { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
+                                                                    }
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .testTag("settings_sync_outlook_contacts_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Contacts, contentDescription = null, tint = microsoftBlue, modifier = Modifier.size(14.dp))
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = "Sync Outlook Contacts (${microsoftSyncSummary.syncedContactsCount})",
+                                                                    fontSize = 11.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = microsoftBlue
+                                                                )
+                                                            }
+
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    onDismiss()
+                                                                    onLaunchInAppLogin(SsoProvider.MICROSOFT, msftHandle)
+                                                                },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                modifier = Modifier.testTag("settings_in_app_login_microsoft_button"),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "In-App Web",
+                                                                    fontSize = 11.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = microsoftBlue
+                                                                )
+                                                            }
+                                                        }
+
+                                                        if (microsoftSyncSummary.syncedContacts.isNotEmpty()) {
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                                    .padding(8.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "Synced Outlook Contacts & Birthdays (${microsoftSyncSummary.syncedContactsCount})",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = microsoftBlue
+                                                                )
+                                                                microsoftSyncSummary.syncedContacts.take(5).forEach { contact ->
+                                                                    val details = listOfNotNull(
+                                                                        contact.email.takeIf { it.isNotBlank() },
+                                                                        contact.jobTitleAndCompany.takeIf { it.isNotBlank() },
+                                                                        contact.birthdayIso.takeIf { it.isNotBlank() }?.let { "🎂 $it" }
+                                                                    ).joinToString(" · ")
+                                                                    Text(
+                                                                        text = "• ${contact.displayName}${if (details.isNotBlank()) " — $details" else ""}",
+                                                                        fontSize = 10.sp,
+                                                                        color = SunriseTextSecondary,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            OutlinedTextField(
+                                                                value = msftTaskTitleInput,
+                                                                onValueChange = { msftTaskTitleInput = it },
+                                                                label = { Text("Quick Outlook To Do Task", fontSize = 10.sp) },
+                                                                singleLine = true,
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .testTag("settings_outlook_task_title_input")
+                                                            )
+                                                            Button(
+                                                                onClick = {
+                                                                    onCreateOutlookTask(
+                                                                        msftTaskTitleInput.ifBlank { "Outlook Follow-Up Task" },
+                                                                        "Synced with Microsoft To Do"
+                                                                    )
+                                                                    msftTaskTitleInput = ""
+                                                                },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                                                modifier = Modifier.testTag("settings_add_outlook_task_button")
+                                                            ) {
+                                                                Text("Add To Do", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                            }
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            OutlinedTextField(
+                                                                value = msftIcsUrlInput,
+                                                                onValueChange = { msftIcsUrlInput = it },
+                                                                label = { Text("Outlook 365 / Calendar Live .ics URL", fontSize = 10.sp) },
+                                                                singleLine = true,
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .testTag("settings_microsoft_ics_url_input")
+                                                            )
+                                                            Button(
+                                                                onClick = {
+                                                                    if (msftIcsUrlInput.isNotBlank()) {
+                                                                        onSubscribeLiveIcsUrl(msftIcsUrlInput)
+                                                                        msftIcsUrlInput = ""
+                                                                    }
+                                                                },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = microsoftBlue),
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                                            ) {
+                                                                Text("Link ICS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                            }
+                                                        }
+
+                                                        if (subscribedIcsUrls.isNotEmpty()) {
+                                                            subscribedIcsUrls.forEach { subUrl ->
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .clip(RoundedCornerShape(8.dp))
+                                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Text(
+                                                                        text = subUrl,
+                                                                        fontSize = 10.sp,
+                                                                        color = SunriseTextSecondary,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        modifier = Modifier.weight(1f)
+                                                                    )
+                                                                    TextButton(onClick = { onRemoveSubscribedIcsUrl(subUrl) }) {
+                                                                        Text("Remove", fontSize = 10.sp, color = Color(0xFFD32F2F))
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2368,7 +2554,7 @@ fun SunriseSettingsMenuDialog(
 
                                     OutlinedButton(
                                         onClick = {
-                                            val targetFile = File(context.filesDir, "sunrise_remix_export.ics")
+                                            val targetFile = File(context.filesDir, "golden_calendar_export.ics")
                                             onExportPhysicalIcsFile(targetFile)
                                         },
                                         modifier = Modifier
@@ -2513,7 +2699,272 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 12: ACCOUNT PURGE & FRESH INSTALLATION DATA GUARANTEE
+                    // SECTION 10: BUG REPORTS & FEATURE REQUESTS (GITHUB ISSUE TRACKER)
+                    item {
+                        val githubPurple = Color(0xFF6E40C9)
+                        val diagnostics = remember(
+                            appCustomization.themeMode,
+                            appCustomization.uiScaleFactor,
+                            detectedLayoutLabel
+                        ) {
+                            FeedbackDiagnostics(
+                                appVersion = GitHubIssueTrackerService.resolveAppVersion(context),
+                                layoutMode = detectedLayoutLabel.ifBlank { layoutOverrideMode.label },
+                                themeMode = appCustomization.themeMode.label,
+                                uiScalePercent = (appCustomization.uiScaleFactor * 100f).roundToInt()
+                            )
+                        }
+
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_github_feedback_section")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SettingsSectionHeader(
+                                    sectionNumber = 10,
+                                    categoryLabel = "FEEDBACK & GITHUB ISSUES",
+                                    title = "Bug Reports & Feature Requests",
+                                    subtitle = "Submit issues or feature ideas directly to the GitHub Issue Tracker for easy tracking",
+                                    icon = Icons.Default.BugReport,
+                                    accentColor = githubPurple
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FeedbackReportType.entries.forEach { type ->
+                                        val isSelected = feedbackReportType == type
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { feedbackReportType = type },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (type == FeedbackReportType.BUG_REPORT) {
+                                                        Icons.Default.BugReport
+                                                    } else {
+                                                        Icons.Default.Lightbulb
+                                                    },
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = type.displayLabel,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("settings_feedback_type_${type.name}")
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = feedbackTitleInput,
+                                    onValueChange = { feedbackTitleInput = it },
+                                    label = {
+                                        Text(
+                                            text = if (feedbackReportType == FeedbackReportType.BUG_REPORT) {
+                                                "Bug Summary Title"
+                                            } else {
+                                                "Feature Request Title"
+                                            },
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = if (feedbackReportType == FeedbackReportType.BUG_REPORT) {
+                                                "e.g. Widget doesn't refresh after changing theme"
+                                            } else {
+                                                "e.g. Add color coding per calendar tag"
+                                            },
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_feedback_title_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = feedbackDescriptionInput,
+                                    onValueChange = { feedbackDescriptionInput = it },
+                                    label = { Text("Details / Description", fontSize = 11.sp) },
+                                    placeholder = { Text(feedbackReportType.descriptionHint, fontSize = 11.sp) },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_feedback_description_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = feedbackStepsInput,
+                                    onValueChange = { feedbackStepsInput = it },
+                                    label = { Text(feedbackReportType.detailsLabel, fontSize = 11.sp) },
+                                    placeholder = { Text(feedbackReportType.detailsPlaceholder, fontSize = 11.sp) },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_feedback_steps_input")
+                                )
+
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Include App & Device Info",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = SunriseTextPrimary
+                                            )
+                                            Text(
+                                                text = "Golden Calendar v${diagnostics.appVersion} · ${diagnostics.deviceModel} · ${diagnostics.themeMode} (${diagnostics.uiScalePercent}%). No accounts or private data included.",
+                                                fontSize = 10.sp,
+                                                color = SunriseTextSecondary,
+                                                lineHeight = 14.sp
+                                            )
+                                        }
+                                        Switch(
+                                            checked = feedbackIncludeDiagnostics,
+                                            onCheckedChange = { feedbackIncludeDiagnostics = it },
+                                            modifier = Modifier.testTag("settings_feedback_diagnostics_switch")
+                                        )
+                                    }
+                                }
+
+                                if (feedbackStatusBanner.isNotBlank()) {
+                                    Surface(
+                                        color = Color(0xFF00897B).copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_feedback_status_banner")
+                                    ) {
+                                        Text(
+                                            text = feedbackStatusBanner,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SunriseTextPrimary,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val issueUrl = GitHubIssueTrackerService.buildNewIssueUrl(
+                                            type = feedbackReportType,
+                                            title = feedbackTitleInput,
+                                            description = feedbackDescriptionInput,
+                                            extraDetails = feedbackStepsInput,
+                                            includeDiagnostics = feedbackIncludeDiagnostics,
+                                            diagnostics = diagnostics
+                                        )
+                                        val opened = GitHubIssueTrackerService.launchUrl(context, issueUrl)
+                                        feedbackStatusBanner = if (opened) {
+                                            "Opened GitHub Issue Tracker with your pre-filled ${feedbackReportType.displayLabel.lowercase()}!"
+                                        } else {
+                                            "GitHub Issue link ready: ${GitHubIssueTrackerService.ISSUES_LIST_URL}"
+                                        }
+                                        SunriseEventNotificationEngine.triggerAndroidCustomToast(context, feedbackStatusBanner)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = githubPurple),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_submit_github_issue_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Submit ${feedbackReportType.displayLabel} on GitHub Issues",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val title = GitHubIssueTrackerService.buildIssueTitle(feedbackReportType, feedbackTitleInput)
+                                            val body = GitHubIssueTrackerService.buildIssueBodyMarkdown(
+                                                type = feedbackReportType,
+                                                description = feedbackDescriptionInput,
+                                                extraDetails = feedbackStepsInput,
+                                                includeDiagnostics = feedbackIncludeDiagnostics,
+                                                diagnostics = diagnostics
+                                            )
+                                            runCatching {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(
+                                                    ClipData.newPlainText(
+                                                        "Golden Calendar GitHub Issue",
+                                                        "$title\n\n$body"
+                                                    )
+                                                )
+                                            }
+                                            feedbackStatusBanner = "Copied formatted ${feedbackReportType.displayLabel.lowercase()} to clipboard!"
+                                            SunriseEventNotificationEngine.triggerAndroidCustomToast(context, feedbackStatusBanner)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_copy_github_issue_button"),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Copy Report", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            GitHubIssueTrackerService.launchUrl(context, GitHubIssueTrackerService.ISSUES_LIST_URL)
+                                            feedbackStatusBanner = "Opened Golden Calendar GitHub Issue Tracker."
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_view_github_issues_button"),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("View Issues", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // SECTION 11: ACCOUNT PURGE & FRESH INSTALLATION DATA GUARANTEE
                     item {
                         val connectedAccountNames = buildList {
                             if (googleSyncSummary.isGoogleLoggedIn) add("Google (${googleSyncSummary.googleAccountEmail.ifBlank { "Connected" }})")
@@ -2524,7 +2975,7 @@ fun SunriseSettingsMenuDialog(
                                 }
                             }
                             if (userProfile.isLoggedIn && isEmpty()) {
-                                add(userProfile.email.ifBlank { userProfile.username.ifBlank { "Sunrise Account" } })
+                                add(userProfile.email.ifBlank { userProfile.username.ifBlank { "Golden Calendar Account" } })
                             }
                         }
 
@@ -2538,7 +2989,7 @@ fun SunriseSettingsMenuDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 SettingsSectionHeader(
-                                    sectionNumber = 10,
+                                    sectionNumber = 11,
                                     categoryLabel = "ACCOUNT SAFETY & RESET",
                                     title = "Account Purge & Fresh Installation",
                                     subtitle = if (connectedAccountNames.isNotEmpty()) {
@@ -2597,8 +3048,15 @@ fun SunriseSettingsMenuDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Golden Calendar · Created by AeonZeroX",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SunriseTextSecondary
+                        )
                         TextButton(onClick = onDismiss) {
                             Text("Done", fontWeight = FontWeight.Bold, color = accentPrimary)
                         }
@@ -2619,7 +3077,7 @@ fun SunriseSettingsMenuDialog(
                 }
             }
             if (userProfile.isLoggedIn && isEmpty()) {
-                add("• ${userProfile.email.ifBlank { userProfile.username.ifBlank { "Primary Sunrise Profile" } }}")
+                add("• ${userProfile.email.ifBlank { userProfile.username.ifBlank { "Primary Golden Calendar Profile" } }}")
             }
         }
         val isPurgeConfirmed = purgeVerifyText.trim().equals("PURGE", ignoreCase = true)

@@ -273,11 +273,11 @@ private fun WearAgendaHomeScreen(
                 ListHeader {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "SUNRISE",
+                            text = "GOLDEN CALENDAR",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = accent,
-                            letterSpacing = 1.2.sp
+                            letterSpacing = 1.1.sp
                         )
                         if (snapshot.showWeatherOnTile) {
                             Text(

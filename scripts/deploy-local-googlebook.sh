@@ -6,7 +6,7 @@ cd "$PROJECT_DIR"
 
 CACHE_DIR="$HOME/.cache/projects/$(basename "$PWD")-$(pwd -P | sha1sum | cut -c1-8)/gradle"
 
-echo "🌅 Building & Testing Sunrise Calendar v1.3.0 for Googlebook & Pixel 10 Pro..."
+echo "☀️ Building & Testing Golden Calendar for Googlebook & Pixel 10 Pro..."
 ./gradlew testDebugUnitTest assembleDebug assembleRelease --max-workers=2 --project-cache-dir="$CACHE_DIR"
 
 cp -f app/build/outputs/apk/debug/SunriseCalendar-debug.apk /storage/emulated/10/Documents/SunriseCalendar-debug.apk
@@ -21,7 +21,7 @@ if command -v adb >/dev/null 2>&1; then
   CONNECTED_SERIALS=$(adb devices | awk 'NR>1 && $2=="device" {print $1}')
   if [ -n "$CONNECTED_SERIALS" ]; then
     for SERIAL in $CONNECTED_SERIALS; do
-      echo "📲 Installing Sunrise Calendar v1.3.0 onto connected device ($SERIAL)..."
+      echo "📲 Installing Golden Calendar onto connected device ($SERIAL)..."
       adb -s "$SERIAL" install -r app/build/outputs/apk/release/SunriseCalendar-release.apk
       adb -s "$SERIAL" shell am start -n com.droid.sunrisecalendar/.MainActivity
       echo "✅ Installed & launched on $SERIAL!"

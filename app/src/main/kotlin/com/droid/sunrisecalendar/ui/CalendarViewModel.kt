@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class CalendarUiState(
     val today: LocalDate = LocalDate.now(),
     val selectedDate: LocalDate = LocalDate.now(),
+    val dateNavigationNonce: Long = 0L,
     val viewMode: CalendarViewMode = CalendarViewMode.AGENDA,
     val isMiniMonthExpanded: Boolean = true,
     val isSocialIntegrationPanelExpanded: Boolean = false,
@@ -326,7 +327,11 @@ class CalendarViewModel(
     }
 
     fun selectDate(date: LocalDate) {
-        _uiState.value = _uiState.value.copy(selectedDate = date)
+        val current = _uiState.value
+        _uiState.value = current.copy(
+            selectedDate = date,
+            dateNavigationNonce = current.dateNavigationNonce + 1L
+        )
         recomputeState()
     }
 
@@ -376,7 +381,14 @@ class CalendarViewModel(
     }
 
     fun jumpToToday() {
-        selectDate(initialDate)
+        val current = _uiState.value
+        val targetToday = current.today
+        _uiState.value = current.copy(
+            selectedDate = targetToday,
+            dateNavigationNonce = current.dateNavigationNonce + 1L,
+            inspectingEvent = current.inspectingEvent?.takeIf { it.date == targetToday }
+        )
+        recomputeState()
     }
 
     fun togglePlatform(platform: IntegrationPlatform) {
@@ -1022,7 +1034,7 @@ class CalendarViewModel(
         )
         _uiState.value = _uiState.value.copy(
             icalImportSummary = repository.loadICalImportSummary(),
-            lastSyncStatus = "Imported ${imported.size} events from sunrise_remix_physical_import.ics"
+            lastSyncStatus = "Imported ${imported.size} events from golden_calendar_import.ics"
         )
         recomputeState()
         onWidgetChanged()
@@ -1407,7 +1419,7 @@ class CalendarViewModel(
             editorEntryType = CreationEntryType.EVENT,
             editorInitialPlatform = null,
             prefilledEditorStartTime = null,
-            lastSyncStatus = "Add new event from Sunrise widget"
+            lastSyncStatus = "Add new event from Golden Calendar widget"
         )
         recomputeState()
     }

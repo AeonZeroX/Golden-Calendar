@@ -358,7 +358,7 @@ class MainActivity : ComponentActivity() {
                         callback.onLayoutCancelled()
                         return
                     }
-                    val info = PrintDocumentInfo.Builder("sunrise_schedule_${state.selectedDate}.pdf")
+                    val info = PrintDocumentInfo.Builder("golden_calendar_schedule_${state.selectedDate}.pdf")
                         .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
                         .setPageCount(1)
                         .build()

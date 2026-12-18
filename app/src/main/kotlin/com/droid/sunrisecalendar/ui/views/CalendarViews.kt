@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,11 +99,21 @@ fun SunriseAgendaView(
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onToggleTask: (String) -> Unit,
-    onCreateEventAtDate: (LocalDate) -> Unit
+    onCreateEventAtDate: (LocalDate) -> Unit,
+    dateNavigationNonce: Long = 0L
 ) {
-    val agendaDates = (-2..14).map { offset -> selectedDate.plusDays(offset.toLong()) }
+    val agendaDates = remember(selectedDate) {
+        (-2..14).map { offset -> selectedDate.plusDays(offset.toLong()) }
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = 2)
+
+    LaunchedEffect(selectedDate, dateNavigationNonce) {
+        val targetIndex = agendaDates.indexOf(selectedDate).coerceAtLeast(0)
+        listState.animateScrollToItem(targetIndex)
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("agenda_list"),
@@ -117,6 +129,7 @@ fun SunriseAgendaView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectDate(date) }
+                    .testTag("agenda_day_section_$date")
             ) {
                 // Sunrise Sticky-Style Day Header with Weather Pill
                 Row(
@@ -127,7 +140,8 @@ fun SunriseAgendaView(
                             else if (isSelected) androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
                             else SunriseWarmPaper
                         )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("agenda_day_header_$date"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -503,13 +517,29 @@ fun SunriseDayView(
     onNextDay: () -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
     onCreateEventOnDate: (LocalDate) -> Unit,
-    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onCreateEventOnDate(d) }
+    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onCreateEventOnDate(d) },
+    dateNavigationNonce: Long = 0L
 ) {
     val allDayEvents = events.filter { it.isAllDay }
     val timedEvents = events.filter { !it.isAllDay }
     val currentHour = remember { LocalTime.now().hour }
     val scrollState = rememberScrollState()
     val fullDateFormatter = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)
+
+    LaunchedEffect(selectedDate, dateNavigationNonce) {
+        val firstEventHour = timedEvents.minOfOrNull { it.startTime.hour }
+        val targetHour = when {
+            selectedDate == today -> minOf(currentHour, firstEventHour ?: currentHour).coerceIn(0, 20)
+            firstEventHour != null -> (firstEventHour - 1).coerceAtLeast(0)
+            else -> 8
+        }
+        val targetPx = if (scrollState.maxValue > 0) {
+            ((targetHour / 23f) * scrollState.maxValue).toInt().coerceIn(0, scrollState.maxValue)
+        } else {
+            0
+        }
+        scrollState.animateScrollTo(targetPx)
+    }
 
     Column(
         modifier = Modifier
@@ -535,7 +565,8 @@ fun SunriseDayView(
                             text = selectedDate.format(fullDateFormatter),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selectedDate == today) SunriseCoral else SunriseTextPrimary
+                            color = if (selectedDate == today) SunriseCoral else SunriseTextPrimary,
+                            modifier = Modifier.testTag("day_view_date_title")
                         )
                         Text(
                             text = "${events.size} scheduled items · ${weather.summary}",
@@ -741,10 +772,28 @@ fun SunriseWeekView(
     eventsByDate: Map<LocalDate, List<CalendarEvent>>,
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
-    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onSelectDate(d) }
+    onCreateEventAtTime: (LocalDate, LocalTime) -> Unit = { d, _ -> onSelectDate(d) },
+    dateNavigationNonce: Long = 0L
 ) {
     val scrollState = rememberScrollState()
     val dayOfWeekFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
+
+    LaunchedEffect(selectedDate, dateNavigationNonce) {
+        val currentHour = LocalTime.now().hour.coerceIn(7, 20)
+        val selectedEvents = eventsByDate[selectedDate].orEmpty().filter { !it.isAllDay }
+        val firstEventHour = selectedEvents.minOfOrNull { it.startTime.hour }?.coerceIn(7, 20)
+        val targetHour = when {
+            selectedDate == today -> minOf(currentHour, firstEventHour ?: currentHour)
+            firstEventHour != null -> firstEventHour
+            else -> 8
+        }
+        val targetPx = if (scrollState.maxValue > 0) {
+            (((targetHour - 7).coerceAtLeast(0) / 15f) * scrollState.maxValue).toInt().coerceIn(0, scrollState.maxValue)
+        } else {
+            0
+        }
+        scrollState.animateScrollTo(targetPx)
+    }
 
     Column(
         modifier = Modifier
@@ -773,7 +822,8 @@ fun SunriseWeekView(
                                     }
                                 )
                                 .clickable { onSelectDate(date) }
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 6.dp)
+                                .testTag("week_day_header_$date"),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -937,11 +987,17 @@ fun SunriseMonthView(
     eventsByDate: Map<LocalDate, List<CalendarEvent>>,
     onSelectDate: (LocalDate) -> Unit,
     onEventClick: (CalendarEvent) -> Unit,
-    onToggleTask: (String) -> Unit
+    onToggleTask: (String) -> Unit,
+    dateNavigationNonce: Long = 0L
 ) {
     val activeMonth = YearMonth.from(selectedDate)
     val selectedDayEvents = eventsByDate[selectedDate].orEmpty()
     val dayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+    val eventsListState = rememberLazyListState()
+
+    LaunchedEffect(selectedDate, dateNavigationNonce) {
+        eventsListState.animateScrollToItem(0)
+    }
 
     Column(
         modifier = Modifier
@@ -998,7 +1054,8 @@ fun SunriseMonthView(
                                     }
                                 )
                                 .clickable { onSelectDate(date) }
-                                .padding(3.dp),
+                                .padding(3.dp)
+                                .testTag("month_cell_$date"),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(
@@ -1070,7 +1127,8 @@ fun SunriseMonthView(
                 text = CalendarDateUtils.formatSunriseDayHeader(selectedDate, today),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = SunriseCoral
+                color = SunriseCoral,
+                modifier = Modifier.testTag("month_selected_day_header")
             )
             Text(
                 text = CalendarDateUtils.getWeatherForDate(selectedDate).summary,
@@ -1080,6 +1138,7 @@ fun SunriseMonthView(
         }
 
         LazyColumn(
+            state = eventsListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 90.dp)
         ) {
@@ -1171,7 +1230,7 @@ fun SunriseWidgetPreviewView(
         item {
             Column {
                 Text(
-                    text = "Sunrise Home Screen Widget & Customizer",
+                    text = "Golden Calendar Home Screen Widget & Customizer",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -1394,7 +1453,7 @@ fun SunriseWidgetPreviewView(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sunrise Widget Preferences & Views",
+                            text = "Golden Calendar Widget Preferences & Views",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1457,7 +1516,7 @@ fun SunriseWidgetPreviewView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Show Weather Forecast in Header", fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "Displays live temperature & sky conditions in the Sunrise widget ribbon",
+                                "Displays live temperature & sky conditions in the Golden Calendar widget ribbon",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

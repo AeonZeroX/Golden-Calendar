@@ -438,7 +438,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "GoldenCalendar/2.14.0 (Android Weather)")
+            setRequestProperty("User-Agent", "GoldenCalendar/2.15.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -591,7 +591,7 @@ object SunriseAuthSecurityService {
             base32Alphabet[(seed + idx * 7) % base32Alphabet.length]
         }.joinToString("")
         val expectedCode = ((seed % 900000) + 100000).toString()
-        val uri = "otpauth://totp/SunriseRemix:$cleanUser?secret=$secret&issuer=SunriseRemix&algorithm=SHA1&digits=6&period=30"
+        val uri = "otpauth://totp/GoldenCalendar:$cleanUser?secret=$secret&issuer=GoldenCalendar&algorithm=SHA1&digits=6&period=30"
         return TwoFactorAuthState(
             isEnabled = isEnabled,
             isVerified = isVerified,
@@ -668,12 +668,12 @@ object SunriseAuthSecurityService {
     }
 
     fun createPasskeyCredential(providerOrAccount: String): PasskeyCredential {
-        val clean = providerOrAccount.trim().ifBlank { "sunrise.primary" }
+        val clean = providerOrAccount.trim().ifBlank { "golden.primary" }
         val hashHex = abs(clean.hashCode()).toString(16).padStart(8, '0')
         return PasskeyCredential(
             credentialId = "passkey-${clean.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "-")}-$hashHex",
             providerOrAccount = clean,
-            rpId = "sunriseremix.app",
+            rpId = "goldencalendar.app",
             publicKeyFingerprint = "FIDO2-SHA256:${hashHex.uppercase(Locale.US)}:ECDSA-P256",
             createdAtLabel = "Active Biometric / Hardware Passkey"
         )
@@ -899,7 +899,7 @@ object ICalParserAndExporter {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.14.0//EN")
+        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.15.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
@@ -1742,7 +1742,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.14.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.15.0"): String = buildString {
         appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()
@@ -1803,7 +1803,7 @@ object SunriseCalendarShareService {
         timeZoneId: String = "America/Los_Angeles"
     ): File {
         val shareDir = File(context.cacheDir, "shared_calendars").apply { mkdirs() }
-        val file = File(shareDir, "sunrise_calendar_share.ics")
+        val file = File(shareDir, "golden_calendar_share.ics")
         val icsContent = ICalParserAndExporter.exportToIcsContent(
             events = events.filter { it.deletedAtEpochMs <= 0L },
             timeZoneId = timeZoneId

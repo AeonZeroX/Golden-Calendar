@@ -103,7 +103,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
             rsvpStatus = RsvpStatus.GOING,
             socialHandle = "@sunrise.app",
             meetingUrl = "threads.net/@sunrise.app",
-            attendees = listOf("Ivy Chen", "Maya Lin"),
+            attendees = listOf("Alex Rivera", "Maya Lin"),
             reminderMinutes = 15,
             isCompleted = false
         )
@@ -113,7 +113,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         val fetched = afterInsert.first { it.id == "sqlite-test-event" }
         assertEquals("Threads & Facebook Cross-Platform Launch", fetched.title)
         assertEquals(IntegrationPlatform.THREADS, fetched.platform)
-        assertEquals(listOf("Ivy Chen", "Maya Lin"), fetched.attendees)
+        assertEquals(listOf("Alex Rivera", "Maya Lin"), fetched.attendees)
 
         dbSource.updatePlatformEnabled(IntegrationPlatform.FACEBOOK, false)
         val accounts = dbSource.loadPlatformAccounts()
@@ -127,9 +127,9 @@ class SunriseSqliteAndWidgetIntegrationTest {
 
         // Test UserProfile & SSO persistence
         val profile = SunriseUserProfile(
-            username = "ivy.sunrise",
-            displayName = "Ivy Chen",
-            email = "ivy@sunrise.app",
+            username = "alex.golden",
+            displayName = "Alex Rivera",
+            email = "alex@goldencalendar.app",
             isLoggedIn = true,
             authMethod = AuthMethod.GOOGLE_SSO,
             connectedSsoProviders = setOf(SsoProvider.GOOGLE, SsoProvider.FACEBOOK, SsoProvider.THREADS)
@@ -193,13 +193,13 @@ class SunriseSqliteAndWidgetIntegrationTest {
 
         // Test Microsoft Sync, 2FA QR Code, Passkeys & iCal (.ics) SQLite persistence
         val msSummary = repo.loginAndSyncMicrosoftAccount(
-            microsoftEmail = "ivy.sqlite@outlook.com",
+            microsoftEmail = "alex.sqlite@outlook.com",
             authToken = "sqlite-msal-token",
             usePasskey = true
         )
         assertTrue(msSummary.isMicrosoftLoggedIn)
-        assertEquals("ivy.sqlite@outlook.com", dbSource.loadMicrosoftSyncSummary().microsoftEmail)
-        val twoFaState = repo.enableAndGenerateTwoFactorQr("ivy.sunrise")
+        assertEquals("alex.sqlite@outlook.com", dbSource.loadMicrosoftSyncSummary().microsoftEmail)
+        val twoFaState = repo.enableAndGenerateTwoFactorQr("alex.golden")
         assertTrue(twoFaState.isEnabled)
         val verifiedTwoFa = repo.verifyTwoFactorCode("482910")
         assertTrue(verifiedTwoFa.isVerified)
@@ -269,7 +269,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("onboarding_browser_sso_FACEBOOK").assertExists()
         composeTestRule.onNodeWithTag("onboarding_browser_sso_INSTAGRAM").assertExists()
         composeTestRule.onNodeWithTag("onboarding_browser_sso_THREADS").assertExists()
-        viewModel.loginWithUsernamePassword("ivy.sunrise", "Ivy Chen", "ivy@sunrise.app", "sunrise2026")
+        viewModel.loginWithUsernamePassword("alex.golden", "Alex Rivera", "alex@goldencalendar.app", "golden2026")
         composeTestRule.waitForIdle()
 
         // Exercise SSO dialog for Facebook, Threads & Instagram — verify both In-App login AND Push-to-Browser fallback + Easy SSO Guide
@@ -562,11 +562,11 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.waitForIdle()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
         viewModel.setAppThemeAccent(AppThemeAccent.ROSE_BERRY)
-        viewModel.enableAndGenerateTwoFactorQr("ivy.sunrise")
+        viewModel.enableAndGenerateTwoFactorQr("alex.golden")
         viewModel.verifyTwoFactorCode("482910")
         viewModel.registerPasskeyForSso(SsoProvider.GOOGLE)
         viewModel.registerPasskeyForSso(SsoProvider.MICROSOFT)
-        viewModel.loginAndSyncMicrosoftAccount("ivy.chen@outlook.com", "msal-token")
+        viewModel.loginAndSyncMicrosoftAccount("alex.rivera@outlook.com", "msal-token")
         viewModel.loginAndSyncGoogleAccount("mock.google.user@gmail.com", "mock-token")
         viewModel.syncGoogleTasksWithGoogleAccount()
         viewModel.setTimeZoneSync("America/New_York", autoSync = true)
@@ -634,7 +634,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals("https://sunrise.supabase.co/rest/v1", repo2.loadPostgresSyncStatus().restBaseUrl)
 
         // Verify PostgreSQL JSON serialization & deserialization round-trip (uses real org.json under Robolectric)
-        val pgJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(reloaded, "ivy.chen@gmail.com")
+        val pgJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(reloaded, "alex.rivera@gmail.com")
         val pgRestored = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventFromJson(pgJson)
         assertNotNull(pgRestored)
         assertEquals(reloaded.tags, pgRestored!!.tags)
@@ -699,7 +699,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals(saved.id, exceptionReloaded.recurringEventId)
         assertEquals(day2.toString(), exceptionReloaded.originalDateIso)
 
-        val pgExceptionJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(exceptionReloaded, "ivy.chen@gmail.com")
+        val pgExceptionJson = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventToJson(exceptionReloaded, "alex.rivera@gmail.com")
         val pgExceptionRestored = com.droid.sunrisecalendar.data.PostgresqlCloudSync.eventFromJson(pgExceptionJson)
         assertNotNull(pgExceptionRestored)
         assertEquals(saved.id, pgExceptionRestored!!.recurringEventId)
@@ -732,7 +732,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
             listOf(
                 com.droid.sunrisecalendar.model.DeviceCalendarInfo(
                     calendarId = 77L,
-                    accountName = "ivy@outlook.com",
+                    accountName = "alex@outlook.com",
                     accountType = "com.microsoft.exchange",
                     displayName = "Outlook Calendar",
                     colorHex = 0xFF0078D4
@@ -952,5 +952,133 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("settings_purge_accounts_verification_dialog").assertDoesNotExist()
         assertFalse(viewModel.uiState.value.googleSyncSummary.isGoogleLoggedIn)
         assertTrue(viewModel.uiState.value.socialAuthSessions.none { it.isConnected })
+    }
+
+    @Test
+    fun settingsMenu_collapsesNonSocialSsoLoginsAndProvidesGitHubIssueFeedbackForm() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val viewModel = CalendarViewModel(repo, initialDate = anchorDate)
+        viewModel.completeOnboarding()
+        viewModel.setSettingsMenuOpen(true)
+
+        composeTestRule.setContent {
+            SunriseCalendarTheme {
+                SunriseCalendarApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Quick-jump bar exposes Feedback (10) and Purge (11)
+        composeTestRule.onNodeWithTag("settings_jump_section_10").assertExists()
+        composeTestRule.onNodeWithTag("settings_jump_section_11").assertExists()
+
+        // Scroll to Section 6 (Social Logins + collapsed non-social SSO menu)
+        composeTestRule.onNodeWithTag("settings_menu_scroll_list")
+            .performScrollToNode(hasTestTag("settings_non_social_sso_menu_toggle"))
+        composeTestRule.onNodeWithTag("settings_social_logins_card").assertExists()
+        composeTestRule.onNodeWithTag("settings_real_oauth_facebook_button").assertExists()
+        composeTestRule.onNodeWithTag("settings_real_oauth_instagram_button").assertExists()
+        composeTestRule.onNodeWithTag("settings_real_oauth_threads_button").assertExists()
+
+        // Non-social legacy SSO logins (Google & Microsoft) are collapsed by default
+        composeTestRule.onNodeWithTag("settings_non_social_sso_menu_content").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_real_oauth_google_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_real_oauth_microsoft_button").assertDoesNotExist()
+
+        // Tapping the collapsed menu expands Google & Microsoft 365 SSO controls
+        composeTestRule.onNodeWithTag("settings_non_social_sso_menu_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_non_social_sso_menu_content").assertExists()
+        composeTestRule.onNodeWithTag("settings_real_oauth_google_button").assertExists()
+        composeTestRule.onNodeWithTag("settings_real_oauth_microsoft_button").assertExists()
+
+        // Scroll to Section 10: Bug Reports & Feature Requests (GitHub Issue Tracker)
+        composeTestRule.onNodeWithTag("settings_menu_scroll_list")
+            .performScrollToNode(hasTestTag("settings_github_feedback_section"))
+        composeTestRule.onNodeWithTag("settings_feedback_type_BUG_REPORT").assertExists()
+        composeTestRule.onNodeWithTag("settings_feedback_type_FEATURE_REQUEST").assertExists()
+        composeTestRule.onNodeWithTag("settings_feedback_title_input").assertExists()
+        composeTestRule.onNodeWithTag("settings_feedback_description_input").assertExists()
+        composeTestRule.onNodeWithTag("settings_feedback_steps_input").assertExists()
+        composeTestRule.onNodeWithTag("settings_feedback_diagnostics_switch").assertExists()
+        composeTestRule.onNodeWithTag("settings_submit_github_issue_button").assertExists()
+        composeTestRule.onNodeWithTag("settings_view_github_issues_button").assertExists()
+
+        // Switch to Feature Request, fill fields, and copy formatted report
+        composeTestRule.onNodeWithTag("settings_feedback_type_FEATURE_REQUEST").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_feedback_title_input").performScrollTo().performTextInput("Add weekly weather digest")
+        composeTestRule.onNodeWithTag("settings_feedback_description_input").performScrollTo().performTextInput("Show 5-day forecast in Week view.")
+        composeTestRule.onNodeWithTag("settings_copy_github_issue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_feedback_status_banner").assertExists()
+    }
+
+    @Test
+    fun todayDateButton_movesMiniCalendarAndAgendaDayWeekMonthViewsToToday() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val viewModel = CalendarViewModel(repo, initialDate = anchorDate)
+        viewModel.completeOnboarding()
+
+        composeTestRule.setContent {
+            SunriseCalendarTheme {
+                SunriseCalendarApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val distantDate = anchorDate.plusMonths(2).withDayOfMonth(10)
+
+        // 1. Agenda View + Mini Calendar
+        viewModel.setViewMode(CalendarViewMode.AGENDA)
+        viewModel.selectDate(distantDate)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("today_date_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(anchorDate, viewModel.uiState.value.selectedDate)
+        composeTestRule.onNodeWithTag("mini_month_selected_$anchorDate").assertExists()
+        composeTestRule.onNodeWithTag("agenda_day_section_$anchorDate").assertExists()
+        composeTestRule.onNodeWithTag("agenda_day_header_$anchorDate", useUnmergedTree = true).assertExists()
+
+        // 2. Day View + Mini Calendar
+        viewModel.setViewMode(CalendarViewMode.DAY)
+        viewModel.selectDate(distantDate)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("today_date_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(anchorDate, viewModel.uiState.value.selectedDate)
+        composeTestRule.onNodeWithTag("mini_month_selected_$anchorDate").assertExists()
+        composeTestRule.onNodeWithTag("day_view_date_title").assertExists()
+
+        // 3. Week View (7-day strip + hourly grid move to today's week)
+        viewModel.setViewMode(CalendarViewMode.WEEK)
+        viewModel.selectDate(distantDate)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("today_date_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(anchorDate, viewModel.uiState.value.selectedDate)
+        assertTrue(viewModel.uiState.value.weekDates.contains(anchorDate))
+        composeTestRule.onNodeWithTag("week_day_header_$anchorDate").assertExists()
+
+        // 4. Month View (full 6-week grid replaces compact mini-month on phone)
+        viewModel.setViewMode(CalendarViewMode.MONTH)
+        viewModel.selectDate(distantDate)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("today_date_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(anchorDate, viewModel.uiState.value.selectedDate)
+        assertTrue(viewModel.uiState.value.monthGridDates.contains(anchorDate))
+        composeTestRule.onNodeWithTag("month_cell_$anchorDate").assertExists()
+        composeTestRule.onNodeWithTag("month_selected_day_header").assertExists()
+
+        // 5. Dual-Pane Foldable/Desktop Mode: persistent left Mini Calendar stays synced alongside Month & Week
+        viewModel.setLayoutOverrideMode(LayoutOverrideMode.FORCE_FOLDABLE_DUAL_PANE)
+        viewModel.setViewMode(CalendarViewMode.WEEK)
+        viewModel.selectDate(distantDate)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("today_date_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mini_month_selected_$anchorDate").assertExists()
+        composeTestRule.onNodeWithTag("week_day_header_$anchorDate").assertExists()
     }
 }

@@ -198,7 +198,7 @@ object SocialSsoPlumbingService {
     fun quickSetupStepsFor(provider: SsoProvider): List<String> = when (provider) {
         SsoProvider.FACEBOOK -> listOf(
             "Tap Log in with Facebook (or Open in Browser if the page doesn't load).",
-            "Approve Facebook Events access so Going & Interested events appear in Sunrise.",
+            "Approve Facebook Events access so Going & Interested events appear in Golden Calendar.",
             "Get instant login confirmation & optional 1-tap linking for Instagram & Threads."
         )
         SsoProvider.INSTAGRAM -> listOf(
@@ -209,7 +209,7 @@ object SocialSsoPlumbingService {
         SsoProvider.THREADS -> listOf(
             "Tap Sign in with Threads SSO (or Open in Browser if page entry stalls).",
             "Sign in using your Threads / Instagram account for unified Meta SSO.",
-            "Confirm connection — your @handle & Threads events unlock across Sunrise."
+            "Confirm connection — your @handle & Threads events unlock across Golden Calendar."
         )
         SsoProvider.GOOGLE -> listOf(
             "Sign in with Google or push to your browser to authorize Calendar & Tasks.",

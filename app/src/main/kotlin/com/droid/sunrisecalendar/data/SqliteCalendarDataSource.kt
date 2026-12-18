@@ -93,9 +93,6 @@ class SqliteCalendarDataSource(
             SunriseSeedData.LEGACY_DEMO_EVENT_PREFIXES.forEach { prefix ->
                 db.delete(TABLE_EVENTS, "id LIKE ?", arrayOf("$prefix%"))
             }
-            db.execSQL(
-                "DELETE FROM $TABLE_EVENTS WHERE LOWER(social_handle) LIKE '%ivy.%' OR LOWER(attendees_csv) LIKE '%ivy chen%' OR LOWER(social_handle) LIKE '%@ivy.designs%'"
-            )
             if (!hasAnyRealOAuthToken) {
                 db.execSQL("DELETE FROM $TABLE_SOCIAL_SESSIONS")
                 db.execSQL("DELETE FROM $TABLE_GOOGLE_SYNC_JOURNAL")
@@ -109,10 +106,7 @@ class SqliteCalendarDataSource(
         runCatching {
             val fallbackEvents = loadEventsFromPrefsFallback().filterNot { ev ->
                 ev.id in SunriseSeedData.LEGACY_DEMO_EVENT_IDS ||
-                    SunriseSeedData.LEGACY_DEMO_EVENT_PREFIXES.any { p -> ev.id.startsWith(p) } ||
-                    ev.socialHandle.contains("ivy.", ignoreCase = true) ||
-                    ev.socialHandle.contains("@ivy.designs", ignoreCase = true) ||
-                    ev.attendees.any { it.contains("Ivy Chen", ignoreCase = true) }
+                    SunriseSeedData.LEGACY_DEMO_EVENT_PREFIXES.any { p -> ev.id.startsWith(p) }
             }
             saveEventsToPrefsFallback(fallbackEvents)
         }
@@ -747,8 +741,8 @@ class SqliteCalendarDataSource(
         val secret = prefs.getString(KEY_2FA_SECRET, "JBSWY3DPEHPK3PXP") ?: "JBSWY3DPEHPK3PXP"
         val uri = prefs.getString(
             KEY_2FA_URI,
-            "otpauth://totp/SunriseRemix:account?secret=$secret&issuer=SunriseRemix"
-        ) ?: "otpauth://totp/SunriseRemix:account?secret=$secret&issuer=SunriseRemix"
+            "otpauth://totp/GoldenCalendar:account?secret=$secret&issuer=GoldenCalendar"
+        ) ?: "otpauth://totp/GoldenCalendar:account?secret=$secret&issuer=GoldenCalendar"
         val expectedCode = prefs.getString(KEY_2FA_EXPECTED_CODE, "482910") ?: "482910"
         val lastVerifiedAt = prefs.getString(KEY_2FA_LAST_VERIFIED, "Not verified yet") ?: "Not verified yet"
         return TwoFactorAuthState(
@@ -783,7 +777,7 @@ class SqliteCalendarDataSource(
                 PasskeyCredential(
                     credentialId = obj.getString("credential_id"),
                     providerOrAccount = obj.getString("provider_or_account"),
-                    rpId = obj.optString("rp_id", "sunriseremix.app"),
+                    rpId = obj.optString("rp_id", "goldencalendar.app"),
                     publicKeyFingerprint = obj.getString("public_key_fingerprint"),
                     createdAtLabel = obj.optString("created_at_label", "Active Passkey")
                 )

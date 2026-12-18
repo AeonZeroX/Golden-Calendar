@@ -723,7 +723,7 @@ class CalendarRepository(
         val sampleIcs = ICalParserAndExporter.sampleBuiltInIcsCalendarContent(baseDate)
         return importIcsContent(
             icsText = sampleIcs,
-            sourceFileName = "sunrise_remix_physical_import.ics",
+            sourceFileName = "golden_calendar_import.ics",
             fallbackDate = baseDate,
             defaultTimeZoneId = timeZoneId
         )

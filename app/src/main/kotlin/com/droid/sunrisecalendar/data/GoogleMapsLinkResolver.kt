@@ -244,7 +244,7 @@ object GoogleMapsLinkResolver {
                 instanceFollowRedirects = false
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "SunriseCalendar/2.4.0")
+                setRequestProperty("User-Agent", "GoldenCalendar/2.15.0")
             }
             try {
                 val code = conn.responseCode
@@ -268,7 +268,7 @@ object GoogleMapsLinkResolver {
         val resp = HttpJson.request(
             url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$encoded",
             method = "GET",
-            extraHeaders = mapOf("User-Agent" to "SunriseCalendar/2.4.0 (Android Calendar App)"),
+            extraHeaders = mapOf("User-Agent" to "GoldenCalendar/2.15.0 (Android Calendar App)"),
             timeoutMs = 7000
         )
         if (resp.code !in 200..299 || resp.body.isBlank()) return null

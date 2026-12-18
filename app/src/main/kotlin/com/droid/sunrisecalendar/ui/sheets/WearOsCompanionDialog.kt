@@ -180,7 +180,7 @@ fun WearOsCompanionDialog(
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Sunrise for Pixel Watch",
+                                    text = "Golden Calendar for Pixel Watch",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
@@ -323,7 +323,7 @@ fun WearOsCompanionDialog(
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Text(
-                                            text = "SUNRISE TILE",
+                                            text = "GOLDEN TILE",
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = accent,

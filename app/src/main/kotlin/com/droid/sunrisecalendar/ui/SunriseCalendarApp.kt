@@ -97,6 +97,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -968,7 +969,7 @@ private fun SunriseAdaptiveWorkspace(
                                     } else {
                                         Icons.Default.ExpandMore
                                     },
-                                    contentDescription = "Toggle Sunrise mini calendar",
+                                    contentDescription = "Toggle Golden Calendar mini calendar",
                                     tint = activeAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1028,6 +1029,7 @@ private fun SunriseAdaptiveWorkspace(
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { viewModel.jumpToToday() }
                                 .pointerHoverIcon(PointerIcon.Hand)
+                                .testTag("today_date_button")
                         ) {
                             Text(
                                 text = "TODAY ${state.today.dayOfMonth}",
@@ -1428,12 +1430,16 @@ private fun SunriseAdaptiveWorkspace(
                         state.isMiniMonthExpanded &&
                         (state.viewMode == CalendarViewMode.AGENDA || state.viewMode == CalendarViewMode.DAY)
                 ) {
+                    val compactMiniScroll = rememberScrollState()
+                    LaunchedEffect(state.selectedDate, state.dateNavigationNonce) {
+                        compactMiniScroll.animateScrollTo(0)
+                    }
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 110.dp, max = state.appCustomization.compactCalendarHeightDp.dp)
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(compactMiniScroll)
                         ) {
                             SunriseMiniMonthScrubber(
                                 monthGridDates = state.monthGridDates,
@@ -1643,6 +1649,7 @@ private fun SunriseAdaptiveWorkspace(
                         },
                         onTogglePlatform = { viewModel.togglePlatform(it) },
                         onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
+                        dateNavigationNonce = state.dateNavigationNonce,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -2031,7 +2038,8 @@ private fun ActiveCalendarViewContent(
             onSelectDate = { viewModel.selectDate(it) },
             onEventClick = { viewModel.inspectEvent(it) },
             onToggleTask = { viewModel.toggleTaskCompleted(it) },
-            onCreateEventAtDate = { viewModel.openCreateEvent(it) }
+            onCreateEventAtDate = { viewModel.openCreateEvent(it) },
+            dateNavigationNonce = state.dateNavigationNonce
         )
 
         CalendarViewMode.DAY -> SunriseDayView(
@@ -2043,7 +2051,8 @@ private fun ActiveCalendarViewContent(
             onNextDay = { viewModel.navigateNext() },
             onEventClick = { viewModel.inspectEvent(it) },
             onCreateEventOnDate = { viewModel.openCreateEvent(it) },
-            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) }
+            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) },
+            dateNavigationNonce = state.dateNavigationNonce
         )
 
         CalendarViewMode.WEEK -> SunriseWeekView(
@@ -2053,7 +2062,8 @@ private fun ActiveCalendarViewContent(
             eventsByDate = state.eventsByDate,
             onSelectDate = { viewModel.selectDate(it) },
             onEventClick = { viewModel.inspectEvent(it) },
-            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) }
+            onCreateEventAtTime = { date, time -> viewModel.openCreateEvent(date, CreationEntryType.EVENT, time) },
+            dateNavigationNonce = state.dateNavigationNonce
         )
 
         CalendarViewMode.MONTH -> SunriseMonthView(
@@ -2063,7 +2073,8 @@ private fun ActiveCalendarViewContent(
             eventsByDate = state.eventsByDate,
             onSelectDate = { viewModel.selectDate(it) },
             onEventClick = { viewModel.inspectEvent(it) },
-            onToggleTask = { viewModel.toggleTaskCompleted(it) }
+            onToggleTask = { viewModel.toggleTaskCompleted(it) },
+            dateNavigationNonce = state.dateNavigationNonce
         )
 
         CalendarViewMode.WIDGET_PREVIEW -> SunriseWidgetPreviewView(
@@ -2108,10 +2119,14 @@ private fun SunriseDualPaneLeftSidebar(
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onCreateEvent: () -> Unit,
+    dateNavigationNonce: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
+    LaunchedEffect(selectedDate, dateNavigationNonce) {
+        scrollState.animateScrollTo(0)
+    }
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -3151,7 +3166,8 @@ private fun SunriseMiniMonthScrubber(
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { onSelectDate(date) }
-                            .padding(vertical = 3.dp),
+                            .padding(vertical = 3.dp)
+                            .testTag(if (isSelected) "mini_month_selected_$date" else "mini_month_cell_$date"),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(

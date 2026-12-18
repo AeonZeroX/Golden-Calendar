@@ -39,7 +39,7 @@ enum class WidgetThemeStyle(
     val isDark: Boolean
 ) {
     CLASSIC_MIDNIGHT(
-        label = "Sunrise Translucent Dark",
+        label = "Golden Translucent Dark",
         cardBackgroundHex = 0xEB181C22,
         headerStartHex = 0xFFFF5A36,
         headerEndHex = 0xFFFFB340,
@@ -48,7 +48,7 @@ enum class WidgetThemeStyle(
         isDark = true
     ),
     WARM_CREAM(
-        label = "Sunrise Warm Cream",
+        label = "Golden Warm Cream",
         cardBackgroundHex = 0xFFFFFBF7,
         headerStartHex = 0xFFFF5A36,
         headerEndHex = 0xFFFF8F3D,
@@ -81,7 +81,7 @@ enum class AppThemeAccent(
     val primaryHex: Long,
     val secondaryHex: Long
 ) {
-    SUNRISE_CORAL("Sunrise Coral (Classic)", 0xFFFF5A36, 0xFFFFB340),
+    SUNRISE_CORAL("Golden Coral (Classic)", 0xFFFF5A36, 0xFFFFB340),
     GOLDEN_AMBER("Morning Gold", 0xFFF59E0B, 0xFFFBBF24),
     OCEAN_HORIZON("Pacific Horizon", 0xFF0284C7, 0xFF38BDF8),
     THREADS_VIOLET("Creator Violet", 0xFF7C4DFF, 0xFFB388FF),
@@ -204,7 +204,7 @@ enum class TimeZoneSyncOption(
 data class PasskeyCredential(
     val credentialId: String,
     val providerOrAccount: String,
-    val rpId: String = "sunriseremix.app",
+    val rpId: String = "goldencalendar.app",
     val publicKeyFingerprint: String,
     val createdAtLabel: String
 )
@@ -213,15 +213,17 @@ data class TwoFactorAuthState(
     val isEnabled: Boolean = false,
     val isVerified: Boolean = false,
     val totpSecretBase32: String = "JBSWY3DPEHPK3PXP",
-    val otpAuthUri: String = "otpauth://totp/SunriseRemix:account?secret=JBSWY3DPEHPK3PXP&issuer=SunriseRemix",
+    val otpAuthUri: String = "otpauth://totp/GoldenCalendar:account?secret=JBSWY3DPEHPK3PXP&issuer=GoldenCalendar",
     val currentExpectedCode: String = "482910",
     val lastVerifiedAt: String = "Not verified yet"
 ) {
     val secretKeyBase32: String get() = totpSecretBase32
     val qrCodePayload: String get() = otpAuthUri
     val lastVerifiedCode: String get() = currentExpectedCode
-    val issuer: String get() = "SunriseRemix"
-    val accountLabel: String get() = otpAuthUri.substringAfter("SunriseRemix:", "account").substringBefore("?")
+    val issuer: String get() = "GoldenCalendar"
+    val accountLabel: String get() = otpAuthUri
+        .substringAfter("GoldenCalendar:", otpAuthUri.substringAfter("SunriseRemix:", "account"))
+        .substringBefore("?")
 }
 
 data class OAuthApiLoginSession(
@@ -551,7 +553,16 @@ enum class SsoProvider(
         linkedPlatform = IntegrationPlatform.THREADS,
         realLoginPageUrl = "https://www.instagram.com/accounts/login/",
         oauthAuthorizeUrl = "https://www.instagram.com/oauth/authorize"
-    )
+    );
+
+    /** True for social media logins (Facebook, Instagram, Threads); false for legacy/cloud non-social SSO. */
+    val isSocialLogin: Boolean
+        get() = this == FACEBOOK || this == THREADS || this == INSTAGRAM
+
+    companion object {
+        val socialProviders: List<SsoProvider> = listOf(FACEBOOK, INSTAGRAM, THREADS)
+        val nonSocialLegacyProviders: List<SsoProvider> = listOf(GOOGLE, MICROSOFT)
+    }
 }
 
 enum class AuthMethod(val label: String) {
@@ -856,7 +867,7 @@ enum class IntegrationPlatform(
 }
 
 enum class EventColor(val label: String, val hex: Long) {
-    SUNRISE_CORAL("Sunrise Coral", 0xFFFF5A36),
+    SUNRISE_CORAL("Golden Coral", 0xFFFF5A36),
     GOOGLE_BLUE("Google Blue", 0xFF4285F4),
     MICROSOFT_BLUE("Microsoft Blue", 0xFF0078D4),
     FACEBOOK_BLUE("Facebook Blue", 0xFF1877F2),

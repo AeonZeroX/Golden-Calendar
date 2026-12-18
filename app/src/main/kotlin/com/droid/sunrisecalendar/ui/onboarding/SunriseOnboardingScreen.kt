@@ -216,7 +216,7 @@ fun SunriseSplashScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.WbSunny,
-                            contentDescription = "Sunrise Crest",
+                            contentDescription = "Golden Calendar Crest",
                             tint = SunriseCoral,
                             modifier = Modifier.size(46.dp)
                         )
@@ -872,7 +872,10 @@ private fun OnboardingWelcomeAndAccountsPage(
                         }
                     }
 
-                    SsoProvider.entries.forEach { provider ->
+                    var showOtherNonSocialLogins by remember { mutableStateOf(false) }
+
+                    @Composable
+                    fun SsoProviderRowItem(provider: SsoProvider) {
                         val brandColor = Color(provider.brandColorHex)
                         val session = socialAuthSessions.firstOrNull { it.provider == provider && it.isConnected }
                         val isConnected = session != null || provider in userProfile.connectedSsoProviders
@@ -1004,6 +1007,74 @@ private fun OnboardingWelcomeAndAccountsPage(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // Primary Social Logins (Facebook, Instagram, Threads)
+                    SsoProvider.socialProviders.forEach { provider ->
+                        SsoProviderRowItem(provider)
+                    }
+
+                    // Collapsed Legacy / Non-Social SSO Logins (Google, Microsoft 365 — also available in Settings)
+                    val nonSocialConnectedCount = SsoProvider.nonSocialLegacyProviders.count { p ->
+                        p in userProfile.connectedSsoProviders || socialAuthSessions.any { it.provider == p && it.isConnected }
+                    }
+                    Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { showOtherNonSocialLogins = !showOtherNonSocialLogins }
+                            .testTag("onboarding_other_sso_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Other & Legacy SSO Logins (Google · Microsoft 365)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SunriseTextPrimary
+                                )
+                                Text(
+                                    text = if (nonSocialConnectedCount > 0) {
+                                        "$nonSocialConnectedCount connected · Also available in Settings"
+                                    } else {
+                                        "Non-social cloud accounts · Tap to expand or manage in Settings"
+                                    },
+                                    fontSize = 10.sp,
+                                    color = SunriseTextSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showOtherNonSocialLogins) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (showOtherNonSocialLogins) "Collapse other SSO logins" else "Expand other SSO logins",
+                                tint = SunriseTextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (showOtherNonSocialLogins) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("onboarding_other_sso_content")
+                        ) {
+                            SsoProvider.nonSocialLegacyProviders.forEach { provider ->
+                                SsoProviderRowItem(provider)
                             }
                         }
                     }
@@ -1208,7 +1279,7 @@ private fun OnboardingPermissionsAndRemindersPage(
                             )
                             Text(
                                 text = if (hasNotificationPermission) {
-                                    "Notifications active ✓ · Background system alarms fire even when Sunrise is closed."
+                                    "Notifications active ✓ · Background system alarms fire even when Golden Calendar is closed."
                                 } else {
                                     "Get timely reminders before meetings, tasks, and birthdays start."
                                 },
@@ -1615,7 +1686,7 @@ fun SsoSignOnDialog(
                     }
 
                     Text(
-                        text = "Sign in via $apiEndpointName to sync ${provider.linkedPlatform.displayName} into Sunrise.",
+                        text = "Sign in via $apiEndpointName to sync ${provider.linkedPlatform.displayName} into Golden Calendar.",
                         fontSize = 12.sp,
                         color = SunriseTextSecondary,
                         lineHeight = 17.sp
@@ -1949,7 +2020,7 @@ fun SsoSignOnDialog(
                                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                             cm?.setPrimaryClip(
                                                 android.content.ClipData.newPlainText(
-                                                    "Sunrise SSO Redirect URI",
+                                                    "Golden Calendar SSO Redirect URI",
                                                     RealOAuthLoginService.DEFAULT_REDIRECT_URI
                                                 )
                                             )
@@ -2009,7 +2080,7 @@ fun SsoSignOnDialog(
                                         color = brandColor
                                     )
                                     Text(
-                                        text = "Enter this code at ${deviceCodeChallenge.verificationUri} — Sunrise will sync your Outlook 365 calendars automatically once approved.",
+                                        text = "Enter this code at ${deviceCodeChallenge.verificationUri} — Golden Calendar will sync your Outlook 365 calendars automatically once approved.",
                                         fontSize = 11.sp,
                                         color = SunriseTextPrimary
                                     )
