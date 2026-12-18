@@ -3,17 +3,17 @@
 > Created by **[AeonZeroX](https://github.com/AeonZeroX)**
 
 [![Splash Page](https://img.shields.io/badge/Splash%20Page-Live%20Preview-ff5a36?style=for-the-badge)](https://aeonzerox.github.io/Golden-Calendar/)
-[![Download APK](https://img.shields.io/badge/Download-Android%20APK-00897b?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk)
-[![Wear OS APK](https://img.shields.io/badge/Pixel%20Watch-Wear%20OS%20APK-5b5fc7?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk)
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK-00897b?style=for-the-badge)](https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk)
+[![Wear OS APK](https://img.shields.io/badge/Pixel%20Watch-Wear%20OS%20APK-5b5fc7?style=for-the-badge)](https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk)
 
 ![Golden Calendar App Preview](docs/golden-calendar-preview.jpg)
 
 **Golden Calendar** (`com.droid.sunrisecalendar`) — created by **AeonZeroX** — is a modern, native Android & Wear OS calendar built with **Kotlin** and **Jetpack Compose** for **Android Phones (Pixel 10 Pro tuned)**, **Foldables (including Pixel Fold)**, **Tablets**, **Pixel Watch (Wear OS 3–6)**, and **Googlebook (Adaptive Tier 1)**.
 
-- **Showcase Splash Page (GitHub Pages)**: https://aeonzerox.github.io/SunriseCalendar/ (source: [`docs/index.html`](docs/index.html))
-- **Latest Phone / Googlebook APK**: https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk
-- **Latest Pixel Watch (Wear OS) APK**: https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk
-- **Play Store App Bundles (`.aab`)**: https://github.com/AeonZeroX/SunriseCalendar/releases/latest
+- **Showcase Splash Page (GitHub Pages)**: https://aeonzerox.github.io/Golden-Calendar/ (source: [`docs/index.html`](docs/index.html))
+- **Latest Phone / Googlebook APK**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk
+- **Latest Pixel Watch (Wear OS) APK**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-wear-release.apk
+- **Play Store App Bundles (`.aab`)**: https://github.com/AeonZeroX/Golden-Calendar/releases/latest
 
 ---
 
@@ -47,7 +47,7 @@
 
 ## 🚀 Publishing Releases & Splash Page
 
-This repository is connected to `origin` (`https://github.com/AeonZeroX/SunriseCalendar.git`) with:
+This repository is connected to `origin` (`https://github.com/AeonZeroX/Golden-Calendar.git`) with:
 - `.github/workflows/deploy-pages.yml` — deploys [`docs/index.html`](docs/index.html) to **GitHub Pages** automatically on push to `main`.
 - `.github/workflows/android-ci.yml` — runs unit tests + lint on every push, and automatically publishes signed APKs + Play Store `.aab` bundles on `v*` version tags.
 - `scripts/publish-github-release.sh` — one-command helper to push `main`, ensure GitHub Pages is active, tag a release, and upload the signed Phone & Wear OS APKs and Play Store `.aab` bundles.
@@ -57,7 +57,7 @@ This repository is connected to `origin` (`https://github.com/AeonZeroX/SunriseC
 gh auth login --web -h github.com -p https
 
 # 2. Push main, update GitHub Pages, and publish a tagged release
-cd /storage/emulated/10/Documents/SunriseCalendar
+cd /storage/emulated/10/Documents/Golden-Calendar
 ./scripts/publish-github-release.sh v2.15.0
 ```
 
