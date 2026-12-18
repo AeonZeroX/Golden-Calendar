@@ -53,13 +53,16 @@ targets:
     sources:
       - path: GoldenCalendarWidget
       - path: GoldenCalendar/Models/GoldenCalendarModels.swift
+    info:
+      path: GoldenCalendarWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Golden Calendar Widget
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.droid.sunrisecalendar.ios.widget
-        PRODUCT_NAME: "GoldenCalendarWidget"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: "Golden Calendar Widget"
-        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        PRODUCT_NAME: GoldenCalendarWidget
         SKIP_INSTALL: YES
     entitlements:
       path: GoldenCalendarWidget/GoldenCalendarWidget.entitlements
