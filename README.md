@@ -2,7 +2,7 @@
 
 > Created by **[AeonZeroX](https://github.com/AeonZeroX)**
 
-[![Splash Page](https://img.shields.io/badge/Splash%20Page-Live%20Preview-ff5a36?style=for-the-badge)](https://aeonzerox.github.io/SunriseCalendar/)
+[![Splash Page](https://img.shields.io/badge/Splash%20Page-Live%20Preview-ff5a36?style=for-the-badge)](https://aeonzerox.github.io/Golden-Calendar/)
 [![Download APK](https://img.shields.io/badge/Download-Android%20APK-00897b?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk)
 [![Wear OS APK](https://img.shields.io/badge/Pixel%20Watch-Wear%20OS%20APK-5b5fc7?style=for-the-badge)](https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-wear-release.apk)
 
