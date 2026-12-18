@@ -1742,7 +1742,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest/download/SunriseCalendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/SunriseCalendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.12.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.13.0"): String = buildString {
         appendLine("Check out Sunrise Calendar ($versionLabel) for Android, Pixel, Foldables & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()

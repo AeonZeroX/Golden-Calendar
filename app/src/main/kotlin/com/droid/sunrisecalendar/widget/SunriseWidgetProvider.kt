@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -73,6 +74,45 @@ class SunriseWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        const val ACTION_WIDGET_ADD_EVENT = "com.droid.sunrisecalendar.ACTION_WIDGET_ADD_EVENT"
+        const val ACTION_WIDGET_OPEN_EVENT = "com.droid.sunrisecalendar.ACTION_WIDGET_OPEN_EVENT"
+        const val EXTRA_WIDGET_EVENT_DATE = "extra_widget_event_date"
+        const val EXTRA_WIDGET_EVENT_ID = "extra_widget_event_id"
+
+        fun buildOpenAppIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+
+        fun buildAddEventIntent(context: Context, date: LocalDate = LocalDate.now()): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = ACTION_WIDGET_ADD_EVENT
+                putExtra(EXTRA_WIDGET_EVENT_DATE, date.toString())
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+
+        fun buildOpenEventIntent(context: Context, eventId: String, date: LocalDate): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                action = ACTION_WIDGET_OPEN_EVENT
+                data = Uri.parse("sunrise://widget/event/$eventId")
+                putExtra(EXTRA_WIDGET_EVENT_ID, eventId)
+                putExtra(EXTRA_WIDGET_EVENT_DATE, date.toString())
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+
         fun resolveWidgetIsDark(
             context: Context,
             appConfig: AppCustomizationConfig,
@@ -194,15 +234,22 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_mode_summary_bar, summaryTextColor)
             views.setTextViewText(R.id.widget_mode_summary_bar, modeSummaryText)
 
-            val launchIntent = Intent(context, MainActivity::class.java)
-            val pendingIntent = PendingIntent.getActivity(
+            val openAppIntent = buildOpenAppIntent(context)
+            val openAppPendingIntent = PendingIntent.getActivity(
                 context,
-                0,
-                launchIntent,
+                appWidgetId * 10,
+                openAppIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-            views.setOnClickPendingIntent(R.id.widget_add_button, pendingIntent)
+            val addEventIntent = buildAddEventIntent(context, today)
+            val addEventPendingIntent = PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 1,
+                addEventIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_add_button, addEventPendingIntent)
 
             val rowIds = listOf(R.id.widget_row_1, R.id.widget_row_2, R.id.widget_row_3)
             val timeIds = listOf(R.id.widget_row_1_time, R.id.widget_row_2_time, R.id.widget_row_3_time)
@@ -216,6 +263,13 @@ class SunriseWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(rowIds[i], View.GONE)
                 } else {
                     views.setViewVisibility(rowIds[i], View.VISIBLE)
+                    val openEventPendingIntent = PendingIntent.getActivity(
+                        context,
+                        appWidgetId * 10 + 2 + i,
+                        buildOpenEventIntent(context, event.id, event.date),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    views.setOnClickPendingIntent(rowIds[i], openEventPendingIntent)
                     val timeLabel = if (event.isAllDay) {
                         "ALL DAY"
                     } else {

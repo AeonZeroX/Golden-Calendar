@@ -2248,4 +2248,198 @@ class SunriseCalendarTest {
         vm.setPanelsControlMenuExpanded(false)
         assertFalse(vm.uiState.value.appCustomization.showPanelsControlMenu)
     }
+
+    @Test
+    fun externalEventLinkLauncher_resolvesFacebookThreadsInstagramAndMeetingLinksCleanly() {
+        val fbBareHandleEvent = CalendarEvent(
+            id = "fb-1",
+            title = "Sunset Vinyl & Espresso Social",
+            date = anchorDate,
+            startTime = LocalTime.of(18, 30),
+            endTime = LocalTime.of(20, 30),
+            platform = IntegrationPlatform.FACEBOOK,
+            socialHandle = "fb.com/events/sunset-vinyl"
+        )
+        val fbLink = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(fbBareHandleEvent)
+        assertEquals("https://fb.com/events/sunset-vinyl", fbLink.url)
+        assertEquals("Open in Facebook", fbLink.actionLabel)
+        assertEquals("com.facebook.katana", fbLink.preferredPackage)
+
+        val fbNumericIdEvent = CalendarEvent(
+            id = "fb_evt_99887766",
+            title = "Rooftop Concert",
+            date = anchorDate,
+            startTime = LocalTime.of(19, 0),
+            endTime = LocalTime.of(21, 0),
+            platform = IntegrationPlatform.FACEBOOK
+        )
+        val fbIdLink = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(fbNumericIdEvent)
+        assertEquals("https://www.facebook.com/events/99887766/", fbIdLink.url)
+        assertEquals("Open in Facebook", fbIdLink.actionLabel)
+
+        val threadsEvent = CalendarEvent(
+            id = "th-1",
+            title = "Threads Live: Mobile Craft",
+            date = anchorDate,
+            startTime = LocalTime.of(11, 30),
+            endTime = LocalTime.of(12, 30),
+            platform = IntegrationPlatform.THREADS,
+            socialHandle = "@creator",
+            meetingUrl = "threads.net/@creator/live"
+        )
+        val threadsLink = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(threadsEvent)
+        assertEquals("https://threads.net/@creator/live", threadsLink.url)
+        assertEquals("Open in Threads", threadsLink.actionLabel)
+        assertEquals("com.instagram.barcelona", threadsLink.preferredPackage)
+
+        val igEvent = CalendarEvent(
+            id = "ig-1",
+            title = "Instagram Pop-Up Showcase",
+            date = anchorDate,
+            startTime = LocalTime.of(16, 0),
+            endTime = LocalTime.of(17, 0),
+            platform = IntegrationPlatform.THREADS,
+            socialHandle = "@maya.creates",
+            tags = listOf("#instagram")
+        )
+        val igLink = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(igEvent)
+        assertEquals("https://www.instagram.com/maya.creates/", igLink.url)
+        assertEquals("Open in Instagram", igLink.actionLabel)
+        assertEquals("com.instagram.android", igLink.preferredPackage)
+
+        val meetEvent = CalendarEvent(
+            id = "gc-1",
+            title = "Morning Standup",
+            date = anchorDate,
+            startTime = LocalTime.of(9, 0),
+            endTime = LocalTime.of(9, 30),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            meetingUrl = "meet.google.com/sun-morn-sync"
+        )
+        val meetLink = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveEventLink(meetEvent)
+        assertEquals("https://meet.google.com/sun-morn-sync", meetLink.url)
+        assertEquals("Join Google Meet", meetLink.actionLabel)
+
+        val providerDest = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.resolveProviderDestination(
+            provider = SsoProvider.THREADS,
+            accountHandle = "@sunrise_dev"
+        )
+        assertEquals("https://www.threads.net/@sunrise_dev", providerDest.url)
+        assertEquals("Open Threads", providerDest.actionLabel)
+
+        // Verify widget '+' flow opens Create Event editor cleanly even if onboarding wasn't dismissed yet
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val targetDate = anchorDate.plusDays(2)
+        vm.openCreateEventFromWidget(targetDate)
+        assertTrue(vm.uiState.value.hasCompletedOnboarding)
+        assertFalse(vm.uiState.value.isOnboardingVisible)
+        assertFalse(vm.uiState.value.isSplashVisible)
+        assertTrue(vm.uiState.value.isEventEditorOpen)
+        assertEquals(targetDate, vm.uiState.value.selectedDate)
+
+        val firstEvent = repo.rawEvents.value.first()
+        vm.openEventFromWidget(firstEvent.id, anchorDate)
+        assertFalse(vm.uiState.value.isEventEditorOpen)
+        assertEquals(firstEvent.id, vm.uiState.value.inspectingEvent?.id?.substringBefore("_"))
+    }
+
+    @Test
+    fun hashtagThemePaletteResolver_guaranteesLegibleContrastAcrossAllModesAndColors_andScaleSliderSyncs() {
+        val allAccentHexes = com.droid.sunrisecalendar.model.EventColor.entries.map { it.hex } +
+            AppThemeAccent.entries.map { it.primaryHex }
+
+        val modeMatrix = listOf(
+            Triple(com.droid.sunrisecalendar.model.AppThemeMode.LIGHT, false, false),
+            Triple(com.droid.sunrisecalendar.model.AppThemeMode.DARK, false, true),
+            Triple(com.droid.sunrisecalendar.model.AppThemeMode.SYSTEM, false, false),
+            Triple(com.droid.sunrisecalendar.model.AppThemeMode.SYSTEM, true, true)
+        )
+
+        allAccentHexes.forEach { hex ->
+            modeMatrix.forEach { (mode, systemDark, expectDarkSurface) ->
+                val unselected = com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.resolve(
+                    accentHex = hex,
+                    themeMode = mode,
+                    systemIsDark = systemDark,
+                    isSelected = false
+                )
+                assertEquals(expectDarkSurface, unselected.isDarkSurface)
+                assertTrue(
+                    "Unselected hashtag contrast too low (${unselected.contrastRatio}) for 0x${hex.toString(16)} in $mode (sysDark=$systemDark)",
+                    unselected.contrastRatio >= 5.5
+                )
+                val containerLum = com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.relativeLuminance(unselected.containerHex)
+                if (expectDarkSurface) {
+                    assertTrue("Dark mode hashtag container should be dark (lum=$containerLum)", containerLum < 0.25)
+                } else {
+                    assertTrue("Light mode hashtag container should be light (lum=$containerLum)", containerLum > 0.65)
+                }
+
+                val selected = com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.resolve(
+                    accentHex = hex,
+                    themeMode = mode,
+                    systemIsDark = systemDark,
+                    isSelected = true
+                )
+                assertTrue(
+                    "Selected hashtag contrast too low (${selected.contrastRatio}) for 0x${hex.toString(16)} in $mode",
+                    selected.contrastRatio >= 4.5
+                )
+            }
+        }
+
+        // Verify continuous UI Scale Slider clamping, snapping, and preset sync
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertEquals(1.00f, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+        vm.setUiScaleFactor(1.18f)
+        assertEquals(1.18f, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+        vm.setUiScaleFactor(2.50f) // Clamps to MAX_SCALE_FACTOR (1.40f)
+        assertEquals(UiScalePreset.MAX_SCALE_FACTOR, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+        vm.setUiScaleFactor(0.40f) // Clamps to MIN_SCALE_FACTOR (0.75f)
+        assertEquals(UiScalePreset.MIN_SCALE_FACTOR, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+        vm.setUiScalePreset(UiScalePreset.COMFORTABLE_110)
+        assertEquals(1.10f, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+    }
+
+    @Test
+    fun purgeAllConnectedAccounts_clearsSessionsTokensAndProfileWhilePreservingDisplaySettings() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // Connect multiple accounts & set custom display scale/theme
+        vm.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
+        vm.setUiScaleFactor(1.15f)
+        vm.loginAndSyncGoogleAccount("alex@gmail.com", "google-token")
+        vm.loginAndSyncMicrosoftAccount("alex@outlook.com", "msft-token")
+        vm.authenticateSocialMediaAccount(SsoProvider.FACEBOOK, "alex.fb")
+        vm.authenticateSocialMediaAccount(SsoProvider.THREADS, "@alex_threads")
+        vm.registerPasskeyForSso(SsoProvider.GOOGLE)
+
+        assertTrue(vm.uiState.value.googleSyncSummary.isGoogleLoggedIn)
+        assertTrue(vm.uiState.value.microsoftSyncSummary.isMicrosoftLoggedIn)
+        assertTrue(vm.uiState.value.socialAuthSessions.any { it.isConnected })
+        assertTrue(vm.uiState.value.passkeyCredentials.isNotEmpty())
+
+        // Execute purge
+        vm.purgeAllConnectedAccounts()
+
+        assertFalse(vm.uiState.value.userProfile.isLoggedIn)
+        assertTrue(vm.uiState.value.userProfile.connectedSsoProviders.isEmpty())
+        assertFalse(vm.uiState.value.googleSyncSummary.isGoogleLoggedIn)
+        assertFalse(vm.uiState.value.microsoftSyncSummary.isMicrosoftLoggedIn)
+        assertTrue(vm.uiState.value.socialAuthSessions.none { it.isConnected })
+        assertTrue(vm.uiState.value.passkeyCredentials.isEmpty())
+        // Display scale and Dark Mode preferences stay intact!
+        assertEquals(com.droid.sunrisecalendar.model.AppThemeMode.DARK, vm.uiState.value.appCustomization.themeMode)
+        assertEquals(1.15f, vm.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+
+        // Verify Dark Mode typography tokens exceed WCAG AAA/AA contrast (>= 7:1 on dark surfaces)
+        assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFF8FAFCL, 0xFF101318L) >= 15.0)
+        assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFF8FAFCL, 0xFF171B22L) >= 14.0)
+        assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFCBD5E1L, 0xFF171B22L) >= 10.0)
+        assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFCBD5E1L, 0xFF232A35L) >= 8.0)
+        assertTrue(com.droid.sunrisecalendar.model.HashtagThemePaletteResolver.contrastRatio(0xFFFFEDE8L, 0xFF33211DL) >= 11.0)
+    }
 }

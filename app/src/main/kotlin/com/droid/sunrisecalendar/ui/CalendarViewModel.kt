@@ -472,7 +472,24 @@ class CalendarViewModel(
 
     fun setUiScalePreset(preset: UiScalePreset) {
         repository.saveUiScalePreset(preset)
-        _uiState.value = _uiState.value.copy(uiScalePreset = preset)
+        val updatedConfig = _uiState.value.appCustomization.copy(uiScaleFactor = preset.scaleFactor)
+        repository.saveAppCustomization(updatedConfig)
+        _uiState.value = _uiState.value.copy(
+            uiScalePreset = preset,
+            appCustomization = updatedConfig
+        )
+    }
+
+    fun setUiScaleFactor(scaleFactor: Float) {
+        val snapped = UiScalePreset.clampAndSnap(scaleFactor)
+        val nearestPreset = UiScalePreset.nearestTo(snapped)
+        repository.saveUiScalePreset(nearestPreset)
+        val updatedConfig = _uiState.value.appCustomization.copy(uiScaleFactor = snapped)
+        repository.saveAppCustomization(updatedConfig)
+        _uiState.value = _uiState.value.copy(
+            uiScalePreset = nearestPreset,
+            appCustomization = updatedConfig
+        )
     }
 
     fun setLayoutOverrideMode(mode: LayoutOverrideMode) {
@@ -898,6 +915,32 @@ class CalendarViewModel(
             ssoPromptProvider = null,
             loginPromptPlatform = null,
             lastSyncStatus = "Disconnected ${provider.providerName} session"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    /**
+     * Purges all connected Google, Microsoft 365, Facebook, Instagram, and Threads accounts,
+     * OAuth tokens, passkeys, and active sessions (called after Settings verification).
+     */
+    fun purgeAllConnectedAccounts() {
+        val clearedProfile = repository.purgeAllConnectedAccounts()
+        _uiState.value = _uiState.value.copy(
+            userProfile = clearedProfile,
+            socialAuthSessions = repository.loadSocialAuthSessions(),
+            googleSyncSummary = repository.loadGoogleSyncSummary(),
+            microsoftSyncSummary = repository.loadMicrosoftSyncSummary(),
+            passkeyCredentials = repository.loadPasskeyCredentials(),
+            twoFactorAuthState = repository.loadTwoFactorAuthState(),
+            activeOAuthSession = null,
+            activeSocialPanelProvider = null,
+            pendingBrowserHandoff = null,
+            loginSuccessConfirmation = null,
+            microsoftDeviceCodeChallenge = null,
+            ssoPromptProvider = null,
+            loginPromptPlatform = null,
+            lastSyncStatus = "Purged all connected accounts & active sessions"
         )
         recomputeState()
         onWidgetChanged()
@@ -1343,6 +1386,54 @@ class CalendarViewModel(
             editorInitialPlatform = initialPlatform,
             prefilledEditorStartTime = startTime
         )
+    }
+
+    /**
+     * Opens the Create Event editor directly when the user taps the '+' button on the
+     * Android home screen widget (dismissing splash/onboarding if needed so the editor appears immediately).
+     */
+    fun openCreateEventFromWidget(date: LocalDate = _uiState.value.today) {
+        if (!_uiState.value.hasCompletedOnboarding) {
+            repository.setOnboardingCompleted(true)
+        }
+        _uiState.value = _uiState.value.copy(
+            isSplashVisible = false,
+            hasCompletedOnboarding = true,
+            isOnboardingVisible = false,
+            editingEvent = null,
+            selectedDate = date,
+            isEventEditorOpen = true,
+            inspectingEvent = null,
+            editorEntryType = CreationEntryType.EVENT,
+            editorInitialPlatform = null,
+            prefilledEditorStartTime = null,
+            lastSyncStatus = "Add new event from Sunrise widget"
+        )
+        recomputeState()
+    }
+
+    /**
+     * Opens a specific event directly when the user taps an event row on the Android home screen widget.
+     */
+    fun openEventFromWidget(eventId: String, fallbackDate: LocalDate = _uiState.value.today) {
+        if (!_uiState.value.hasCompletedOnboarding) {
+            repository.setOnboardingCompleted(true)
+        }
+        val matched = _uiState.value.visibleEvents.firstOrNull {
+            it.id == eventId || it.id.substringBefore("_") == eventId.substringBefore("_")
+        } ?: repository.rawEvents.value.firstOrNull {
+            it.id == eventId || it.id == eventId.substringBefore("_")
+        }
+        val targetDate = matched?.date ?: fallbackDate
+        _uiState.value = _uiState.value.copy(
+            isSplashVisible = false,
+            hasCompletedOnboarding = true,
+            isOnboardingVisible = false,
+            selectedDate = targetDate,
+            isEventEditorOpen = false,
+            inspectingEvent = matched
+        )
+        recomputeState()
     }
 
     fun openEditEvent(event: CalendarEvent) {

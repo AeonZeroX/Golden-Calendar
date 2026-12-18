@@ -126,11 +126,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.droid.sunrisecalendar.data.ExternalEventLinkLauncher
 import com.droid.sunrisecalendar.data.SunriseEventNotificationEngine
 import com.droid.sunrisecalendar.model.AdaptiveLayoutMode
 import com.droid.sunrisecalendar.model.CalendarDateUtils
@@ -144,6 +146,7 @@ import com.droid.sunrisecalendar.model.PlatformAccount
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.model.SsoProvider
 import com.droid.sunrisecalendar.model.ThirdPanelPlacement
+import com.droid.sunrisecalendar.model.UiScalePreset
 import com.droid.sunrisecalendar.model.WeatherLocationPreset
 import com.droid.sunrisecalendar.ui.onboarding.PlatformLoginPromptDialog
 import com.droid.sunrisecalendar.ui.onboarding.SsoSignOnDialog
@@ -162,6 +165,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCalendarTheme
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseHashtagChip
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import com.droid.sunrisecalendar.ui.views.EventMiniMapCard
@@ -200,9 +204,10 @@ fun SunriseCalendarApp(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     val baseDensity = LocalDensity.current
+    val activeScaleFactor = UiScalePreset.clampAndSnap(state.appCustomization.uiScaleFactor)
     val scaledDensity = Density(
-        density = baseDensity.density * state.uiScalePreset.scaleFactor,
-        fontScale = baseDensity.fontScale * state.uiScalePreset.scaleFactor
+        density = baseDensity.density * activeScaleFactor,
+        fontScale = baseDensity.fontScale * activeScaleFactor
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -257,6 +262,7 @@ fun SunriseCalendarApp(
                     onOpenLoginPrompt = { viewModel.openPlatformLoginPrompt(it) },
                     onTogglePlatform = { viewModel.togglePlatform(it) },
                     onSelectScale = { viewModel.setUiScalePreset(it) },
+                    onChangeScaleFactor = { viewModel.setUiScaleFactor(it) },
                     onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
                     onSelectWidgetViewMode = { viewModel.setWidgetViewMode(it) },
                     onSelectWidgetTheme = { viewModel.setWidgetThemeStyle(it) },
@@ -532,6 +538,7 @@ fun SunriseCalendarApp(
                     onResizeThirdPanelBottomBy = { viewModel.resizeThirdPanelBottomBy(it) },
                     onResetPanelSizes = { viewModel.resetPanelSizes() },
                     onSelectUiScale = { viewModel.setUiScalePreset(it) },
+                    onChangeUiScaleFactor = { viewModel.setUiScaleFactor(it) },
                     onSelectLayoutOverride = { viewModel.setLayoutOverrideMode(it) },
                     onOpenOnboardingAndSso = { viewModel.reopenOnboarding() },
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
@@ -687,6 +694,10 @@ fun SunriseCalendarApp(
                             SunriseEventNotificationEngine.triggerAndroidEventStartingToastAndNotification(context, alert)
                             viewModel.reportStatus(alert.toastMessage)
                         }
+                    },
+                    onPurgeAllConnectedAccounts = {
+                        viewModel.purgeAllConnectedAccounts()
+                        onRefreshSystemWidget()
                     },
                     onResetToFreshInstallation = {
                         viewModel.resetToFreshInstallation()
@@ -980,8 +991,9 @@ private fun SunriseAdaptiveWorkspace(
                             }
                             if (state.isOffline) {
                                 Spacer(modifier = Modifier.width(6.dp))
+                                val isDarkBar = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
                                 Surface(
-                                    color = Color(0xFFFFE0B2),
+                                    color = if (isDarkBar) Color(0xFF452707) else Color(0xFFFFE0B2),
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Row(
@@ -989,12 +1001,12 @@ private fun SunriseAdaptiveWorkspace(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(11.dp))
+                                        Icon(Icons.Default.CloudOff, contentDescription = null, tint = if (isDarkBar) Color(0xFFFFCC80) else Color(0xFFE65100), modifier = Modifier.size(11.dp))
                                         Text(
                                             text = "Offline",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFE65100),
+                                            color = if (isDarkBar) Color(0xFFFFCC80) else Color(0xFFE65100),
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -1396,23 +1408,17 @@ private fun SunriseAdaptiveWorkspace(
 
                     state.knownTags.take(8).forEach { tag ->
                         val isTagActive = state.isSearchActive && state.searchQuery.equals(tag, ignoreCase = true)
-                        Surface(
-                            color = if (isTagActive) SunriseCoral else Color(0xFFF3EFEA),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .clickable {
-                                    if (isTagActive) viewModel.toggleSearchActive() else viewModel.searchByTag(tag)
-                                }
-                                .testTag("tag_filter_chip_$tag")
-                        ) {
-                            Text(
-                                text = tag,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isTagActive) Color.White else SunriseTextPrimary,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                        }
+                        SunriseHashtagChip(
+                            tag = tag,
+                            accentColor = activeAccent,
+                            isSelected = isTagActive,
+                            fontSize = 11.sp,
+                            cornerRadiusDp = 10,
+                            onClick = {
+                                if (isTagActive) viewModel.toggleSearchActive() else viewModel.searchByTag(tag)
+                            },
+                            modifier = Modifier.testTag("tag_filter_chip_$tag")
+                        )
                     }
                 }
 
@@ -1603,7 +1609,7 @@ private fun SunriseAdaptiveWorkspace(
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = SunriseCoral,
                                 selectedTextColor = SunriseCoral,
-                                indicatorColor = Color(0xFFFFEFEA)
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         )
                     }
@@ -2105,6 +2111,7 @@ private fun SunriseDualPaneLeftSidebar(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surface)
@@ -2231,16 +2238,39 @@ private fun SunriseDualPaneLeftSidebar(
                                     )
                                 }
 
-                                Text(
-                                    text = "Link",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = brandColor,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { onOpenLoginPrompt(account.platform) }
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Open ↗",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(brandColor.copy(alpha = 0.12f))
+                                            .clickable {
+                                                ExternalEventLinkLauncher.launchPlatform(
+                                                    context = context,
+                                                    platform = account.platform,
+                                                    accountHandle = account.accountHandle
+                                                )
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            .testTag("sidebar_open_platform_${account.platform.name}")
+                                    )
+                                    Text(
+                                        text = "Link",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onOpenLoginPrompt(account.platform) }
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -2362,13 +2392,44 @@ private fun SunriseInlineEventInspector(
             // Auto-magically resolves any Google Maps link (full or maps.app.goo.gl) into a live Mini Map!
             EventMiniMapCard(event = inspectingEvent)
 
+            val resolvedExternalLink = remember(inspectingEvent) {
+                ExternalEventLinkLauncher.resolveEventLink(inspectingEvent)
+            }
+            val platformBrandColor = Color(inspectingEvent.platform.brandColorHex)
+
             if (inspectingEvent.socialHandle.isNotBlank() || inspectingEvent.meetingUrl.isNotBlank()) {
-                Text(
-                    text = "🔗 ${listOf(inspectingEvent.socialHandle, inspectingEvent.meetingUrl).filter { it.isNotBlank() }.joinToString(" · ")}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(inspectingEvent.platform.brandColorHex)
-                )
+                Surface(
+                    color = platformBrandColor.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { ExternalEventLinkLauncher.launchEvent(context, inspectingEvent) }
+                        .testTag("inspector_clickable_event_url")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "🔗 ${listOf(inspectingEvent.socialHandle, inspectingEvent.meetingUrl).filter { it.isNotBlank() }.joinToString(" · ")}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = platformBrandColor,
+                            textDecoration = TextDecoration.Underline,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = resolvedExternalLink.actionLabel,
+                            tint = platformBrandColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
             if (inspectingEvent.description.isNotBlank()) {
                 Text(
@@ -2377,12 +2438,50 @@ private fun SunriseInlineEventInspector(
                     color = SunriseTextSecondary
                 )
             }
+            if (inspectingEvent.tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    inspectingEvent.tags.forEach { tag ->
+                        SunriseHashtagChip(
+                            tag = tag,
+                            accentColor = accentColor,
+                            fontSize = 10.sp,
+                            cornerRadiusDp = 8
+                        )
+                    }
+                }
+            }
             if (inspectingEvent.driveAttachments.isNotEmpty()) {
                 Text(
                     text = "📎 Google Drive: ${inspectingEvent.driveAttachments.joinToString(", ")}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF4285F4)
+                )
+            }
+
+            // Primary Direct Platform Launch Button (opens Facebook / Threads / Instagram / Meet / Teams / Calendar)
+            Button(
+                onClick = { ExternalEventLinkLauncher.launchEvent(context, inspectingEvent) },
+                colors = ButtonDefaults.buttonColors(containerColor = platformBrandColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("inspector_open_external_link_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = resolvedExternalLink.actionLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -2505,6 +2604,7 @@ private fun PlatformIntegrationFilterStrip(
     onCollapsePanel: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US) }
 
     fun eventsForProvider(provider: SsoProvider): List<CalendarEvent> {
@@ -2825,6 +2925,40 @@ private fun PlatformIntegrationFilterStrip(
                                 )
                             }
 
+                            Surface(
+                                color = brandColor.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        ExternalEventLinkLauncher.launchProvider(
+                                            context = context,
+                                            provider = provider,
+                                            accountHandle = session?.accountHandle.orEmpty()
+                                        )
+                                    }
+                                    .testTag("social_panel_open_app_${provider.name}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "Open ${provider.providerName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open ${provider.providerName}",
+                                        tint = brandColor,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+
                             if (provider == SsoProvider.FACEBOOK) {
                                 Surface(
                                     color = brandColor.copy(alpha = 0.14f),
@@ -2909,17 +3043,38 @@ private fun PlatformIntegrationFilterStrip(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        color = brandColor.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(6.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = evt.rsvpStatus.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
+                                        Surface(
                                             color = brandColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { ExternalEventLinkLauncher.launchEvent(context, evt) }
+                                                .testTag("social_panel_open_event_${evt.id}")
+                                        ) {
+                                            Text(
+                                                text = "Open ↗",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            color = brandColor.copy(alpha = 0.18f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = evt.rsvpStatus.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = brandColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3019,7 +3174,7 @@ private fun SunriseMiniMonthScrubber(
                                 color = when {
                                     isSelected -> Color.White
                                     isToday -> SunriseCoral
-                                    !inMonth -> Color(0xFFB8BEC7)
+                                    !inMonth -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                                     else -> SunriseTextPrimary
                                 }
                             )

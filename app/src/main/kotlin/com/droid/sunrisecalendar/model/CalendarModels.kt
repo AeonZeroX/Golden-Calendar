@@ -464,6 +464,7 @@ data class AppCustomizationConfig(
     val showPanelsControlMenu: Boolean = false,
     val thirdPanelPlacement: ThirdPanelPlacement = ThirdPanelPlacement.AUTO,
     val thirdPanelBottomHeightDp: Float = 220f,
+    val uiScaleFactor: Float = 1.00f,
     val wearSyncEnabled: Boolean = true,
     val wearShowWeatherOnTile: Boolean = true,
     val wearHapticReminders: Boolean = true,
@@ -593,7 +594,186 @@ enum class UiScalePreset(val label: String, val scaleFactor: Float) {
     COMPACT_90("90% · High Density (Googlebook / Desktop)", 0.90f),
     STANDARD_100("100% · Standard Display Scale", 1.00f),
     COMFORTABLE_110("110% · Comfortable (Foldable / Tablet)", 1.10f),
-    LARGE_125("125% · Large Text & Touch Targets", 1.25f)
+    LARGE_125("125% · Large Text & Touch Targets", 1.25f);
+
+    companion object {
+        const val MIN_SCALE_FACTOR: Float = 0.75f
+        const val MAX_SCALE_FACTOR: Float = 1.40f
+
+        fun clampAndSnap(rawScale: Float): Float {
+            val clamped = rawScale.coerceIn(MIN_SCALE_FACTOR, MAX_SCALE_FACTOR)
+            return (clamped * 100f).roundToInt() / 100f
+        }
+
+        fun nearestTo(scaleFactor: Float): UiScalePreset =
+            entries.minByOrNull { abs(it.scaleFactor - scaleFactor) } ?: STANDARD_100
+    }
+}
+
+/**
+ * Resolved WCAG-legible color tokens (ARGB 0xAARRGGBB) for a hashtag chip in Light, Dark, or System mode.
+ */
+data class HashtagChipPalette(
+    val containerHex: Long,
+    val contentHex: Long,
+    val borderHex: Long,
+    val isDarkSurface: Boolean,
+    val contrastRatio: Double
+)
+
+/**
+ * Computes theme-mode-representative, guaranteed-legible hashtag chip colors for ANY accent/event color
+ * across Light Mode, Dark Mode, and System Mode using WCAG 2.1 relative luminance & contrast ratios.
+ */
+object HashtagThemePaletteResolver {
+    private const val LIGHT_BASE_BG = 0xFFFFFFFFL
+    private const val LIGHT_INK_TARGET = 0xFF111827L
+    private const val DARK_BASE_BG = 0xFF1C222CL
+    private const val DARK_INK_TARGET = 0xFFF8FAFCL
+
+    fun resolveEffectiveDarkTheme(themeMode: AppThemeMode, systemIsDark: Boolean): Boolean = when (themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> systemIsDark
+    }
+
+    /**
+     * Resolves a mode-aware, high-contrast [HashtagChipPalette] for any base color (event color,
+     * app theme accent, or platform brand color), guaranteeing contrast >= 5.5:1 for unselected chips
+     * and >= 4.5:1 for filled active/selected chips regardless of hue or brightness.
+     */
+    fun resolve(
+        accentHex: Long,
+        themeMode: AppThemeMode,
+        systemIsDark: Boolean,
+        isSelected: Boolean = false
+    ): HashtagChipPalette {
+        val isDark = resolveEffectiveDarkTheme(themeMode, systemIsDark)
+        return resolveForDarkFlag(
+            accentHex = accentHex,
+            isDarkTheme = isDark,
+            isSelected = isSelected
+        )
+    }
+
+    fun resolveForDarkFlag(
+        accentHex: Long,
+        isDarkTheme: Boolean,
+        isSelected: Boolean = false
+    ): HashtagChipPalette {
+        val opaqueAccent = accentHex or 0xFF000000L
+        if (isSelected) {
+            // Start from the accent color (lifting ultra-dark accents slightly in Dark Mode so the pill pops)
+            var fillHex = if (isDarkTheme && relativeLuminance(opaqueAccent) < 0.08) {
+                blendArgb(opaqueAccent, 0xFFFFFFFFL, 0.16f)
+            } else {
+                opaqueAccent
+            }
+            var whiteContrast = contrastRatio(0xFFFFFFFFL, fillHex)
+            var darkInkContrast = contrastRatio(LIGHT_INK_TARGET, fillHex)
+            // For mid-tone hues (e.g. coral/orange/blue) where both white & dark ink fall just below 4.5:1,
+            // shift the fill minimally toward the higher-contrast direction so WCAG AA (>= 4.5:1) is guaranteed.
+            if (maxOf(whiteContrast, darkInkContrast) < 4.5) {
+                val pushLighterForDarkInk = isDarkTheme || darkInkContrast > whiteContrast
+                val shiftTarget = if (pushLighterForDarkInk) 0xFFFFFFFFL else LIGHT_INK_TARGET
+                for (step in 1..20) {
+                    val candidateFill = blendArgb(fillHex, shiftTarget, step * 0.05f)
+                    val wC = contrastRatio(0xFFFFFFFFL, candidateFill)
+                    val dC = contrastRatio(LIGHT_INK_TARGET, candidateFill)
+                    if (maxOf(wC, dC) >= 4.6) {
+                        fillHex = candidateFill
+                        whiteContrast = wC
+                        darkInkContrast = dC
+                        break
+                    }
+                }
+            }
+            val chosenContent = if (whiteContrast >= darkInkContrast) 0xFFFFFFFFL else LIGHT_INK_TARGET
+            val chosenContrast = maxOf(whiteContrast, darkInkContrast)
+            val borderHex = if (isDarkTheme) {
+                blendArgb(fillHex, 0xFFFFFFFFL, 0.30f)
+            } else {
+                blendArgb(fillHex, LIGHT_INK_TARGET, 0.16f)
+            }
+            return HashtagChipPalette(
+                containerHex = fillHex,
+                contentHex = chosenContent,
+                borderHex = borderHex,
+                isDarkSurface = isDarkTheme,
+                contrastRatio = chosenContrast
+            )
+        }
+
+        // Unselected chip: clearly reflects Light vs Dark / System mode surface, while tinting with the accent
+        val containerHex = if (isDarkTheme) {
+            blendArgb(DARK_BASE_BG, opaqueAccent, 0.24f)
+        } else {
+            blendArgb(LIGHT_BASE_BG, opaqueAccent, 0.13f)
+        }
+        val borderHex = if (isDarkTheme) {
+            blendArgb(DARK_BASE_BG, opaqueAccent, 0.56f)
+        } else {
+            blendArgb(LIGHT_BASE_BG, opaqueAccent, 0.42f)
+        }
+        val inkTarget = if (isDarkTheme) DARK_INK_TARGET else LIGHT_INK_TARGET
+        // Start from the accent hue and progressively mix toward inkTarget until contrast >= 5.5:1
+        var contentHex = opaqueAccent
+        var ratio = contrastRatio(contentHex, containerHex)
+        if (ratio < 5.5) {
+            for (step in 1..20) {
+                val fraction = step * 0.05f
+                val candidate = blendArgb(opaqueAccent, inkTarget, fraction)
+                val candidateRatio = contrastRatio(candidate, containerHex)
+                if (candidateRatio >= 5.5) {
+                    contentHex = candidate
+                    ratio = candidateRatio
+                    break
+                }
+                contentHex = candidate
+                ratio = candidateRatio
+            }
+        }
+        return HashtagChipPalette(
+            containerHex = containerHex,
+            contentHex = contentHex,
+            borderHex = borderHex,
+            isDarkSurface = isDarkTheme,
+            contrastRatio = ratio
+        )
+    }
+
+    fun blendArgb(baseHex: Long, overlayHex: Long, ratio: Float): Long {
+        val t = ratio.coerceIn(0f, 1f)
+        val r1 = ((baseHex shr 16) and 0xFF).toInt()
+        val g1 = ((baseHex shr 8) and 0xFF).toInt()
+        val b1 = (baseHex and 0xFF).toInt()
+        val r2 = ((overlayHex shr 16) and 0xFF).toInt()
+        val g2 = ((overlayHex shr 8) and 0xFF).toInt()
+        val b2 = (overlayHex and 0xFF).toInt()
+        val r = (r1 + (r2 - r1) * t).roundToInt().coerceIn(0, 255)
+        val g = (g1 + (g2 - g1) * t).roundToInt().coerceIn(0, 255)
+        val b = (b1 + (b2 - b1) * t).roundToInt().coerceIn(0, 255)
+        return 0xFF000000L or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+    }
+
+    fun relativeLuminance(argbHex: Long): Double {
+        fun linearize(channel: Int): Double {
+            val s = channel / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        val r = linearize(((argbHex shr 16) and 0xFF).toInt())
+        val g = linearize(((argbHex shr 8) and 0xFF).toInt())
+        val b = linearize((argbHex and 0xFF).toInt())
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fun contrastRatio(foregroundHex: Long, backgroundHex: Long): Double {
+        val l1 = relativeLuminance(foregroundHex)
+        val l2 = relativeLuminance(backgroundHex)
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
 }
 
 enum class IntegrationPlatform(

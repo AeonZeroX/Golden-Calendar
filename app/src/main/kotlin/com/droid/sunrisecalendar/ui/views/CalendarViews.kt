@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -55,12 +56,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droid.sunrisecalendar.data.ExternalEventLinkLauncher
 import com.droid.sunrisecalendar.model.AppCustomizationConfig
 import com.droid.sunrisecalendar.model.AppThemeAccent
 import com.droid.sunrisecalendar.model.CalendarDateUtils
@@ -75,6 +78,7 @@ import com.droid.sunrisecalendar.ui.theme.SunriseAmber
 import com.droid.sunrisecalendar.ui.theme.SunriseCardSurface
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseHashtagChip
 import com.droid.sunrisecalendar.ui.theme.SunriseHeaderSurface
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
@@ -204,8 +208,14 @@ fun SunriseEventCard(
     onClick: () -> Unit,
     onToggleTask: () -> Unit
 ) {
+    val context = LocalContext.current
     val accentColor = Color(event.color.hex)
     val platformColor = Color(event.platform.brandColorHex)
+    val resolvedExternalLink = remember(event) { ExternalEventLinkLauncher.resolveEventLink(event) }
+    val isSocialOrExternalLink = event.meetingUrl.isNotBlank() ||
+        event.platform == IntegrationPlatform.FACEBOOK ||
+        event.platform == IntegrationPlatform.THREADS ||
+        ExternalEventLinkLauncher.normalizeUrl(event.socialHandle) != null
 
     Row(
         modifier = Modifier
@@ -266,7 +276,7 @@ fun SunriseEventCard(
 
                 if (event.rsvpStatus != RsvpStatus.GOING) {
                     Surface(
-                        color = Color(0xFFF3EFEA),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
@@ -280,12 +290,22 @@ fun SunriseEventCard(
                 }
 
                 if (event.socialHandle.isNotBlank()) {
+                    val handleClickable = isSocialOrExternalLink
                     Text(
                         text = event.socialHandle,
                         fontSize = 11.sp,
-                        color = SunriseTextSecondary,
+                        fontWeight = if (handleClickable) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (handleClickable) platformColor else SunriseTextSecondary,
+                        textDecoration = if (handleClickable) TextDecoration.Underline else TextDecoration.None,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (handleClickable) {
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { ExternalEventLinkLauncher.launchEvent(context, event) }
+                        } else {
+                            Modifier
+                        }
                     )
                 }
             }
@@ -319,22 +339,22 @@ fun SunriseEventCard(
 
             if (event.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     event.tags.take(4).forEach { tag ->
-                        Surface(color = accentColor.copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)) {
-                            Text(
-                                text = tag,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        SunriseHashtagChip(
+                            tag = tag,
+                            accentColor = accentColor,
+                            fontSize = 10.sp,
+                            cornerRadiusDp = 7
+                        )
                     }
                 }
             }
 
-            if (event.location.isNotBlank() || event.meetingUrl.isNotBlank()) {
+            if (event.location.isNotBlank() || event.meetingUrl.isNotBlank() || isSocialOrExternalLink) {
                 Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -357,21 +377,49 @@ fun SunriseEventCard(
                         }
                     }
 
-                    if (event.meetingUrl.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Videocam,
-                                contentDescription = null,
-                                tint = platformColor,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = event.meetingUrl,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = platformColor
-                            )
+                    if (isSocialOrExternalLink) {
+                        val chipLabel = if (event.meetingUrl.isNotBlank()) {
+                            event.meetingUrl
+                        } else {
+                            resolvedExternalLink.actionLabel
+                        }
+                        Surface(
+                            color = platformColor.copy(alpha = 0.11f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { ExternalEventLinkLauncher.launchEvent(context, event) }
+                                .testTag("agenda_event_open_link_${event.id}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (event.meetingUrl.isNotBlank()) Icons.Default.Videocam else Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = resolvedExternalLink.actionLabel,
+                                    tint = platformColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = chipLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = platformColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (event.meetingUrl.isNotBlank()) {
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = platformColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -470,7 +518,7 @@ fun SunriseDayView(
     ) {
         // Sunrise Daily Header + 3-Part Weather Strip
         Surface(
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 1.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -507,7 +555,7 @@ fun SunriseDayView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFFF5F0))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
@@ -1013,7 +1061,7 @@ fun SunriseMonthView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFFFFF5F0))
+                .background(MaterialTheme.colorScheme.primaryContainer)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically

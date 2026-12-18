@@ -5,9 +5,11 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Fingerprint
@@ -54,6 +59,8 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -65,20 +72,26 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +112,7 @@ import com.droid.sunrisecalendar.model.DailyWeather
 import com.droid.sunrisecalendar.model.GoogleCalendarSyncJournalEntry
 import com.droid.sunrisecalendar.model.GoogleSyncScope
 import com.droid.sunrisecalendar.model.GoogleSyncSummary
+import com.droid.sunrisecalendar.model.HashtagThemePaletteResolver
 import com.droid.sunrisecalendar.model.ICalImportSummary
 import com.droid.sunrisecalendar.model.IntegrationPlatform
 import com.droid.sunrisecalendar.model.LayoutOverrideMode
@@ -118,11 +132,15 @@ import com.droid.sunrisecalendar.model.WidgetCustomizationConfig
 import com.droid.sunrisecalendar.model.WidgetThemeStyle
 import com.droid.sunrisecalendar.model.WidgetViewMode
 import com.droid.sunrisecalendar.ui.onboarding.QrCodeCanvasView
+import com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import com.droid.sunrisecalendar.ui.theme.toComposeFontFamily
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -162,6 +180,7 @@ fun SunriseSettingsMenuDialog(
     onResizeThirdPanelBottomBy: (Float) -> Unit = {},
     onResetPanelSizes: () -> Unit = {},
     onSelectUiScale: (UiScalePreset) -> Unit,
+    onChangeUiScaleFactor: (Float) -> Unit = { onSelectUiScale(UiScalePreset.nearestTo(it)) },
     onSelectLayoutOverride: (LayoutOverrideMode) -> Unit = {},
     onOpenOnboardingAndSso: () -> Unit = {},
     onReplaySplashIntro: () -> Unit = {},
@@ -214,12 +233,17 @@ fun SunriseSettingsMenuDialog(
     subscribedIcsUrls: List<String> = emptyList(),
     onRemoveSubscribedIcsUrl: (String) -> Unit = {},
     onTestStartingEventToast: () -> Unit = {},
+    onPurgeAllConnectedAccounts: () -> Unit = {},
     onResetToFreshInstallation: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val accentPrimary = Color(appCustomization.themeAccent.primaryHex)
     val accentSecondary = Color(appCustomization.themeAccent.secondaryHex)
+    var showPurgeAccountsVerification by remember { mutableStateOf(false) }
+    var purgeVerifyText by remember { mutableStateOf("") }
+    var showResetFreshInstallVerification by remember { mutableStateOf(false) }
+    var resetVerifyText by remember { mutableStateOf("") }
 
     var pgUrlInput by remember(postgresSyncStatus.restBaseUrl) { mutableStateOf(postgresSyncStatus.restBaseUrl) }
     var pgKeyInput by remember(postgresSyncStatus.apiKey) { mutableStateOf(postgresSyncStatus.apiKey) }
@@ -354,14 +378,94 @@ fun SunriseSettingsMenuDialog(
                     }
                 }
 
+                val listState = rememberLazyListState()
+                val activeJumpIndex by remember(listState) {
+                    derivedStateOf { listState.firstVisibleItemIndex }
+                }
+                val coroutineScope = rememberCoroutineScope()
+                val jumpSections = remember {
+                    listOf(
+                        "1 · Theme",
+                        "2 · Weather",
+                        "3 · Timezone",
+                        "4 · Profile",
+                        "5 · Security",
+                        "6 · Accounts",
+                        "7 · Tasks",
+                        "8 · iCal",
+                        "9 · Sync",
+                        "10 · Purge"
+                    )
+                }
+
+                // Quick-Jump Settings Section Bar for instant navigation & clear section discoverability
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_section_jump_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isDark = LocalSunriseDarkTheme.current
+                        val accentHex = accentPrimary.toArgb().toLong() and 0xFFFFFFFFL
+                        val jumpPalette = remember(accentHex, isDark) {
+                            HashtagThemePaletteResolver.resolveForDarkFlag(
+                                accentHex = accentHex,
+                                isDarkTheme = isDark,
+                                isSelected = false
+                            )
+                        }
+                        val selectedJumpPalette = remember(accentHex, isDark) {
+                            HashtagThemePaletteResolver.resolveForDarkFlag(
+                                accentHex = accentHex,
+                                isDarkTheme = isDark,
+                                isSelected = true
+                            )
+                        }
+                        jumpSections.forEachIndexed { idx, label ->
+                            val isActive = activeJumpIndex == idx
+                            val chipPalette = if (isActive) selectedJumpPalette else jumpPalette
+                            Surface(
+                                color = Color(chipPalette.containerHex),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(chipPalette.borderHex)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        coroutineScope.launch { listState.animateScrollToItem(idx) }
+                                    }
+                                    .testTag("settings_jump_section_${idx + 1}")
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    color = Color(chipPalette.contentHex),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                 // Scrollable Settings Sections
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("settings_menu_scroll_list"),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // SECTION 1: DARK MODE, APPEARANCE, FONTS & COLORS
                     item {
@@ -372,33 +476,20 @@ fun SunriseSettingsMenuDialog(
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.DarkMode,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "1. Theme, Display, Fonts & Foldable Layout",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = if (detectedLayoutLabel.isNotBlank()) {
-                                                "Active screen: $detectedLayoutLabel · Unified appearance & display controls"
-                                            } else {
-                                                "Unified Light / Dark / System theme, typography, accent colors, scaling & foldable posture"
-                                            },
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 1,
+                                    categoryLabel = "APPEARANCE & LAYOUT",
+                                    title = "Theme, Display, Fonts & Foldable Layout",
+                                    subtitle = if (detectedLayoutLabel.isNotBlank()) {
+                                        "Active screen: $detectedLayoutLabel · Unified appearance & display controls"
+                                    } else {
+                                        "Unified Light / Dark / System theme, typography, accent colors, scaling & foldable posture"
+                                    },
+                                    icon = Icons.Default.DarkMode,
+                                    accentColor = accentPrimary
+                                )
 
                                 // Dark Mode Switch + Theme Mode Chips
                                 Surface(
@@ -745,16 +836,79 @@ fun SunriseSettingsMenuDialog(
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                                Text(
-                                    text = "Display & Font Scaling",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                val currentScaleFactor = UiScalePreset.clampAndSnap(appCustomization.uiScaleFactor)
+                                val currentScalePercent = (currentScaleFactor * 100f).roundToInt()
+                                val scaleAccent = MaterialTheme.colorScheme.primary
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Display & Font Scaling · $currentScalePercent%",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("settings_ui_scale_readout")
+                                    )
+                                    Text(
+                                        text = "Reset 100%",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scaleAccent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onChangeUiScaleFactor(1.00f) }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .testTag("settings_ui_scale_reset_button")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "75%",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onChangeUiScaleFactor(currentScaleFactor - 0.05f) }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .testTag("settings_ui_scale_decrease_button")
+                                    )
+                                    Slider(
+                                        value = currentScaleFactor,
+                                        onValueChange = { onChangeUiScaleFactor(it) },
+                                        valueRange = UiScalePreset.MIN_SCALE_FACTOR..UiScalePreset.MAX_SCALE_FACTOR,
+                                        steps = 12,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = scaleAccent,
+                                            activeTrackColor = scaleAccent
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_ui_scale_slider")
+                                    )
+                                    Text(
+                                        text = "140%",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { onChangeUiScaleFactor(currentScaleFactor + 0.05f) }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .testTag("settings_ui_scale_increase_button")
+                                    )
+                                }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     UiScalePreset.entries.forEach { preset ->
                                         FilterChip(
-                                            selected = uiScalePreset == preset,
+                                            selected = abs(currentScaleFactor - preset.scaleFactor) < 0.015f ||
+                                                (uiScalePreset == preset && abs(currentScaleFactor - preset.scaleFactor) < 0.03f),
                                             onClick = { onSelectUiScale(preset) },
                                             label = { Text(preset.label, fontSize = 10.sp) },
                                             modifier = Modifier.testTag("settings_ui_scale_${preset.name}")
@@ -922,31 +1076,18 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocationOn,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "2. Live Weather Location (OpenWeather & Free Weather API)",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Active Location: ${appCustomization.weatherLocationName} (${appCustomization.weatherLatitude}, ${appCustomization.weatherLongitude})",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 2,
+                                    categoryLabel = "LIVE WEATHER",
+                                    title = "Live Weather Location & Forecast API",
+                                    subtitle = "Active Location: ${appCustomization.weatherLocationName} (${appCustomization.weatherLatitude}, ${appCustomization.weatherLongitude})",
+                                    icon = Icons.Default.LocationOn,
+                                    accentColor = accentPrimary
+                                )
 
                                 if (currentWeather != null) {
                                     Surface(
-                                        color = Color(0xFFFFF5EB),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -1078,27 +1219,14 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Public,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "3. Timezone Sync Settings",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Active Timezone: ${appCustomization.timeZoneId} · Auto-Sync: ${if (appCustomization.autoSyncTimeZone) "Enabled" else "Manual"}",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 3,
+                                    categoryLabel = "TIME & REGION",
+                                    title = "Timezone Sync Settings",
+                                    subtitle = "Active Timezone: ${appCustomization.timeZoneId} · Auto-Sync: ${if (appCustomization.autoSyncTimeZone) "Enabled" else "Manual"}",
+                                    icon = Icons.Default.Public,
+                                    accentColor = accentPrimary
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1147,27 +1275,14 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountCircle,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "4. User Name & Profile Credentials",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Active user: ${userProfile.displayName} (@${userProfile.username}) · ${userProfile.authMethod.label}",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 4,
+                                    categoryLabel = "IDENTITY",
+                                    title = "User Name & Profile Credentials",
+                                    subtitle = "Active user: ${userProfile.displayName} (@${userProfile.username}) · ${userProfile.authMethod.label}",
+                                    icon = Icons.Default.AccountCircle,
+                                    accentColor = accentPrimary
+                                )
 
                                 OutlinedTextField(
                                     value = usernameInput,
@@ -1244,27 +1359,14 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.QrCode2,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "5. 2-Step Login (2FA QR Code) & Passkey Security",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Scan the authenticator QR Code for 2-Step Verification and register FIDO2/WebAuthn Passkeys for all SSO options",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 5,
+                                    categoryLabel = "SECURITY & PASSKEYS",
+                                    title = "2-Step Login (2FA QR) & Passkeys",
+                                    subtitle = "Scan the authenticator QR Code for 2-Step Verification and register FIDO2/WebAuthn Passkeys for all SSO options",
+                                    icon = Icons.Default.QrCode2,
+                                    accentColor = Color(0xFF00897B)
+                                )
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1442,27 +1544,14 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = googleBlue
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "6. Sign-In & Connected Accounts",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 6,
+                                    categoryLabel = "ACCOUNTS & SOCIAL SSO",
+                                    title = "Sign-In & Connected Accounts",
+                                    subtitle = "Google Sign-In, Microsoft 365 Sign-In, and Facebook / Instagram / Threads Events API",
+                                    icon = Icons.Default.VerifiedUser,
+                                    accentColor = googleBlue
+                                )
 
                                 // 1) GOOGLE SIGN-IN CARD
                                 Surface(
@@ -1718,7 +1807,7 @@ fun SunriseSettingsMenuDialog(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.White)
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                                     .padding(8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
@@ -1811,7 +1900,7 @@ fun SunriseSettingsMenuDialog(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .clip(RoundedCornerShape(8.dp))
-                                                        .background(Color.White)
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically
@@ -2067,27 +2156,14 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.TaskAlt,
-                                        contentDescription = null,
-                                        tint = taskTeal
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "9. Google Calendar Tasks (${googleTasks.size})",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Create and check off synced Google Calendar Tasks with two-way status updates",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 7,
+                                    categoryLabel = "TASKS MANAGER",
+                                    title = "Google Calendar Tasks (${googleTasks.size})",
+                                    subtitle = "Create and check off synced Google Calendar Tasks with two-way status updates",
+                                    icon = Icons.Default.TaskAlt,
+                                    accentColor = taskTeal
+                                )
 
                                 OutlinedTextField(
                                     value = newTaskTitle,
@@ -2148,7 +2224,7 @@ fun SunriseSettingsMenuDialog(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFFFAF8F5))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                             .clickable { onToggleTaskCompleted(task.id) }
                                             .padding(horizontal = 12.dp, vertical = 8.dp)
                                             .testTag("settings_google_task_item_${task.id}"),
@@ -2203,30 +2279,17 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.FileUpload,
-                                        contentDescription = null,
-                                        tint = icalIndigo
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "10. iCal Support & Physical .ics Calendar Imports",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Import physical .ics calendar files into Sunrise Remix or export your calendar to an RFC 5545 .ics file",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 8,
+                                    categoryLabel = "ICAL (.ICS) FEEDS",
+                                    title = "iCal Support & .ics Calendar Imports",
+                                    subtitle = "Import physical .ics calendar files into Sunrise Remix or export your calendar to an RFC 5545 .ics file",
+                                    icon = Icons.Default.FileUpload,
+                                    accentColor = icalIndigo
+                                )
 
                                 Surface(
-                                    color = Color(0xFFEDE7F6),
+                                    color = icalIndigo.copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -2332,30 +2395,18 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.CloudSync,
-                                        contentDescription = null,
-                                        tint = accentPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "11. PostgreSQL Cloud Sync & Event Starting Toasts",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "On-device state is saved in SQLite (${postgresSyncStatus.localPersistedEventsCount} items) and synced with PostgreSQL (PostgREST / Supabase).",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
-                                }
+                                SettingsSectionHeader(
+                                    sectionNumber = 9,
+                                    categoryLabel = "CLOUD SYNC & ALERTS",
+                                    title = "PostgreSQL Sync & Event Toasts",
+                                    subtitle = "On-device state is saved in SQLite (${postgresSyncStatus.localPersistedEventsCount} items) and synced with PostgreSQL (PostgREST / Supabase).",
+                                    icon = Icons.Default.CloudSync,
+                                    accentColor = accentPrimary
+                                )
 
+                                val isDarkDb = LocalSunriseDarkTheme.current
                                 Surface(
-                                    color = Color(0xFFE8F5E9),
+                                    color = if (isDarkDb) Color(0xFF1B3322) else Color(0xFFE8F5E9),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2369,7 +2420,7 @@ fun SunriseSettingsMenuDialog(
                                             text = "Backend Database v${backendDatabaseHealth.schemaVersion} (WAL: ${if (backendDatabaseHealth.walModeEnabled) "Active" else "Standard"}) · ${backendDatabaseHealth.indexedTablesCount} Indexed Tables",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF1B5E20)
+                                            color = if (isDarkDb) Color(0xFFA5D6A7) else Color(0xFF1B5E20)
                                         )
                                         Text(
                                             text = "Events: ${backendDatabaseHealth.totalEventsCount} · Tasks: ${backendDatabaseHealth.totalTasksCount} · Series: ${backendDatabaseHealth.totalSeriesCount} · Social Sessions: ${backendDatabaseHealth.activeSocialSessionsCount} · Sync Journal: ${backendDatabaseHealth.googleSyncJournalEntriesCount}",
@@ -2462,8 +2513,21 @@ fun SunriseSettingsMenuDialog(
                         }
                     }
 
-                    // SECTION 12: FRESH INSTALLATION DATA GUARANTEE
+                    // SECTION 12: ACCOUNT PURGE & FRESH INSTALLATION DATA GUARANTEE
                     item {
+                        val connectedAccountNames = buildList {
+                            if (googleSyncSummary.isGoogleLoggedIn) add("Google (${googleSyncSummary.googleAccountEmail.ifBlank { "Connected" }})")
+                            if (microsoftSyncSummary.isMicrosoftLoggedIn) add("Microsoft 365 (${microsoftSyncSummary.microsoftAccountEmail.ifBlank { "Connected" }})")
+                            socialAuthSessions.filter { it.isConnected }.forEach { sess ->
+                                if (sess.provider != SsoProvider.GOOGLE && sess.provider != SsoProvider.MICROSOFT) {
+                                    add("${sess.provider.providerName} (${sess.accountHandle.ifBlank { "Active" }})")
+                                }
+                            }
+                            if (userProfile.isLoggedIn && isEmpty()) {
+                                add(userProfile.email.ifBlank { userProfile.username.ifBlank { "Sunrise Account" } })
+                            }
+                        }
+
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2473,30 +2537,47 @@ fun SunriseSettingsMenuDialog(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                SettingsSectionHeader(
+                                    sectionNumber = 10,
+                                    categoryLabel = "ACCOUNT SAFETY & RESET",
+                                    title = "Account Purge & Fresh Installation",
+                                    subtitle = if (connectedAccountNames.isNotEmpty()) {
+                                        "Connected accounts (${connectedAccountNames.size}): ${connectedAccountNames.joinToString(", ")}"
+                                    } else {
+                                        "Auto-Backup is disabled (allowBackup=false) and destructive actions require typed verification."
+                                    },
+                                    icon = Icons.Default.Restore,
+                                    accentColor = Color(0xFFD32F2F)
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        purgeVerifyText = ""
+                                        showPurgeAccountsVerification = true
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_purge_all_accounts_button")
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.Restore,
+                                        imageVector = Icons.Default.DeleteForever,
                                         contentDescription = null,
-                                        tint = accentPrimary
+                                        tint = Color(0xFFD32F2F),
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "12. Fresh Installation Data State",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SunriseTextPrimary
-                                        )
-                                        Text(
-                                            text = "Auto-Backup is disabled (allowBackup=false) and package install-timestamp verification ensures every new installation starts with clean data.",
-                                            fontSize = 11.sp,
-                                            color = SunriseTextSecondary
-                                        )
-                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Purge All Connected Accounts",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFD32F2F)
+                                    )
                                 }
 
                                 OutlinedButton(
-                                    onClick = onResetToFreshInstallation,
+                                    onClick = {
+                                        resetVerifyText = ""
+                                        showResetFreshInstallVerification = true
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("settings_reset_fresh_install_button")
@@ -2511,7 +2592,7 @@ fun SunriseSettingsMenuDialog(
                 }
 
                 // Bottom Bar
-                Surface(color = Color.White, shadowElevation = 6.dp) {
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2522,6 +2603,284 @@ fun SunriseSettingsMenuDialog(
                             Text("Done", fontWeight = FontWeight.Bold, color = accentPrimary)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Two-Step Typed Verification Dialog: Purge All Connected Accounts
+    if (showPurgeAccountsVerification) {
+        val activeSessionsList = buildList {
+            if (googleSyncSummary.isGoogleLoggedIn) add("• Google (${googleSyncSummary.googleAccountEmail.ifBlank { "Signed in" }})")
+            if (microsoftSyncSummary.isMicrosoftLoggedIn) add("• Microsoft 365 (${microsoftSyncSummary.microsoftAccountEmail.ifBlank { "Signed in" }})")
+            socialAuthSessions.filter { it.isConnected }.forEach { sess ->
+                if (sess.provider != SsoProvider.GOOGLE && sess.provider != SsoProvider.MICROSOFT) {
+                    add("• ${sess.provider.providerName} (${sess.accountHandle.ifBlank { "Connected" }})")
+                }
+            }
+            if (userProfile.isLoggedIn && isEmpty()) {
+                add("• ${userProfile.email.ifBlank { userProfile.username.ifBlank { "Primary Sunrise Profile" } }}")
+            }
+        }
+        val isPurgeConfirmed = purgeVerifyText.trim().equals("PURGE", ignoreCase = true)
+
+        AlertDialog(
+            onDismissRequest = {
+                showPurgeAccountsVerification = false
+                purgeVerifyText = ""
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Warning",
+                    tint = Color(0xFFD32F2F)
+                )
+            },
+            title = {
+                Text(
+                    text = "Verify Account Purge",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "This will sign out and remove all connected accounts, OAuth tokens, social SSO sessions, passkeys, and 2FA settings from this device. Your theme & display scale preferences will be kept.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (activeSessionsList.isNotEmpty()) {
+                        Surface(
+                            color = Color(0xFFD32F2F).copy(alpha = 0.10f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = activeSessionsList.joinToString("\n"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Type PURGE below to verify:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedTextField(
+                        value = purgeVerifyText,
+                        onValueChange = { purgeVerifyText = it },
+                        placeholder = { Text("Type PURGE") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_purge_verify_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPurgeAccountsVerification = false
+                        purgeVerifyText = ""
+                        onPurgeAllConnectedAccounts()
+                    },
+                    enabled = isPurgeConfirmed,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    modifier = Modifier.testTag("settings_purge_confirm_button")
+                ) {
+                    Text("Purge Accounts", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showPurgeAccountsVerification = false
+                        purgeVerifyText = ""
+                    },
+                    modifier = Modifier.testTag("settings_purge_cancel_button")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            modifier = Modifier.testTag("settings_purge_accounts_verification_dialog")
+        )
+    }
+
+    // Two-Step Typed Verification Dialog: Full Fresh Installation Reset
+    if (showResetFreshInstallVerification) {
+        val isResetConfirmed = resetVerifyText.trim().equals("RESET", ignoreCase = true)
+
+        AlertDialog(
+            onDismissRequest = {
+                showResetFreshInstallVerification = false
+                resetVerifyText = ""
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = "Warning",
+                    tint = Color(0xFFD32F2F)
+                )
+            },
+            title = {
+                Text(
+                    text = "Verify Fresh Installation Reset",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "This will purge ALL connected accounts, OAuth tokens, local events, tasks, and custom settings back to a brand-new installation.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Type RESET below to verify:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedTextField(
+                        value = resetVerifyText,
+                        onValueChange = { resetVerifyText = it },
+                        placeholder = { Text("Type RESET") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_reset_verify_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetFreshInstallVerification = false
+                        resetVerifyText = ""
+                        onResetToFreshInstallation()
+                    },
+                    enabled = isResetConfirmed,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    modifier = Modifier.testTag("settings_reset_confirm_button")
+                ) {
+                    Text("Reset Everything", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showResetFreshInstallVerification = false
+                        resetVerifyText = ""
+                    },
+                    modifier = Modifier.testTag("settings_reset_cancel_button")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            modifier = Modifier.testTag("settings_reset_verification_dialog")
+        )
+    }
+}
+
+/**
+ * High-contrast, mode-aware section header banner for Settings sections so every major group
+ * stands out clearly with a colored accent pillar, rounded icon badge, uppercase section tag,
+ * bold title, and readable subtitle in both Light and Dark modes.
+ */
+@Composable
+private fun SettingsSectionHeader(
+    sectionNumber: Int,
+    categoryLabel: String,
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color
+) {
+    val isDark = LocalSunriseDarkTheme.current
+    val accentHex = accentColor.toArgb().toLong() and 0xFFFFFFFFL
+    val badgePalette = remember(accentHex, isDark) {
+        HashtagThemePaletteResolver.resolveForDarkFlag(
+            accentHex = accentHex,
+            isDarkTheme = isDark,
+            isSelected = false
+        )
+    }
+    val bannerBg = if (isDark) {
+        Color(badgePalette.containerHex).copy(alpha = 0.85f)
+    } else {
+        Color(badgePalette.containerHex)
+    }
+    val badgeLabelColor = Color(badgePalette.contentHex)
+    val borderColor = Color(badgePalette.borderHex)
+    val numText = sectionNumber.toString().padStart(2, '0')
+
+    Surface(
+        color = bannerBg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_section_header_$sectionNumber")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Left Vertical Accent Pillar
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(accentColor)
+            )
+
+            // Icon Badge
+            Surface(
+                color = accentColor.copy(alpha = if (isDark) 0.28f else 0.16f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = badgeLabelColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "SECTION $numText · $categoryLabel",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.9.sp,
+                    color = badgeLabelColor
+                )
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

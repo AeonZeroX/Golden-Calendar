@@ -84,10 +84,11 @@ fun SocialLoginConfirmationDialog(
         emptyList()
     }
 
+    val isDarkConfirm = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -157,11 +158,11 @@ fun SocialLoginConfirmationDialog(
                 ) {
                     // Verified Account Details Card
                     Surface(
-                        color = Color(0xFFE8F8F5),
+                        color = if (isDarkConfirm) Color(0xFF13332F) else Color(0xFFE8F8F5),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, Color(0xFF00897B).copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFF00897B).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -174,7 +175,7 @@ fun SocialLoginConfirmationDialog(
                                 Icon(
                                     imageVector = Icons.Default.VerifiedUser,
                                     contentDescription = null,
-                                    tint = Color(0xFF00897B),
+                                    tint = if (isDarkConfirm) Color(0xFF4DB6AC) else Color(0xFF00897B),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -187,7 +188,7 @@ fun SocialLoginConfirmationDialog(
                                     Text(
                                         text = confirmation.authMethodLabel,
                                         fontSize = 11.sp,
-                                        color = Color(0xFF00796B),
+                                        color = if (isDarkConfirm) Color(0xFF80CBC4) else Color(0xFF00796B),
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -198,20 +199,20 @@ fun SocialLoginConfirmationDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Surface(
-                                    color = Color.White,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
                                         text = "✓ ${confirmation.ssoTokenStatus}",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00897B),
+                                        color = if (isDarkConfirm) Color(0xFF80CBC4) else Color(0xFF00897B),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
                                 if (confirmation.viaExternalBrowser) {
                                     Surface(
-                                        color = Color.White,
+                                        color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
@@ -356,7 +357,7 @@ fun BrowserHandoffReturnDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()

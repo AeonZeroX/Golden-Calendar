@@ -116,7 +116,7 @@ fun InAppWebViewAuthDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.92f)
@@ -218,7 +218,7 @@ fun InAppWebViewAuthDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFF5F8FF))
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -286,7 +286,7 @@ fun InAppWebViewAuthDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFF5F1FF))
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -354,7 +354,7 @@ fun InAppWebViewAuthDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFFFF0F5))
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

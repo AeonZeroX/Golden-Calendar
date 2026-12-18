@@ -1073,6 +1073,35 @@ class CalendarRepository(
         return updated
     }
 
+    /**
+     * Purges all connected cloud & social accounts, OAuth tokens, SSO sessions, passkeys,
+     * 2FA state, and user profile while preserving appearance/display preferences.
+     */
+    fun purgeAllConnectedAccounts(): SunriseUserProfile {
+        SsoProvider.entries.forEach { provider ->
+            dataSource.removeSocialAuthSession(provider)
+            dataSource.saveOAuthAccessToken(provider, "")
+            dataSource.saveOAuthRefreshToken(provider, "")
+        }
+        listOf(
+            IntegrationPlatform.GOOGLE_CALENDAR,
+            IntegrationPlatform.MICROSOFT,
+            IntegrationPlatform.FACEBOOK,
+            IntegrationPlatform.THREADS,
+            IntegrationPlatform.TASKS
+        ).forEach { platform ->
+            dataSource.updatePlatformLogin(platform, "Not connected", isEnabled = false)
+        }
+        val clearedProfile = SunriseUserProfile()
+        dataSource.saveUserProfile(clearedProfile)
+        dataSource.saveGoogleSyncSummary(GoogleSyncSummary())
+        dataSource.saveMicrosoftSyncSummary(MicrosoftSyncSummary())
+        dataSource.savePasskeyCredentials(emptyList())
+        dataSource.saveTwoFactorAuthState(TwoFactorAuthState())
+        refreshState()
+        return clearedProfile
+    }
+
     private fun recordGoogleCalendarMutation(operation: String, event: CalendarEvent) {
         val currentSummary = dataSource.loadGoogleSyncSummary()
         val account = currentSummary.googleAccountEmail.ifBlank {

@@ -76,6 +76,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -357,6 +359,7 @@ fun SunriseOnboardingScreen(
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
     onSelectScale: (UiScalePreset) -> Unit,
+    onChangeScaleFactor: (Float) -> Unit = { onSelectScale(UiScalePreset.nearestTo(it)) },
     onSelectLayoutOverride: (LayoutOverrideMode) -> Unit,
     onSelectWidgetViewMode: (WidgetViewMode) -> Unit,
     onSelectWidgetTheme: (WidgetThemeStyle) -> Unit,
@@ -463,7 +466,7 @@ fun SunriseOnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFFAF8F5))
+            .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
             .testTag("onboarding_screen")
     ) {
         // Clean Google Calendar / Outlook Header & Progress Steps
@@ -710,7 +713,7 @@ private fun OnboardingWelcomeAndAccountsPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -787,7 +790,7 @@ private fun OnboardingWelcomeAndAccountsPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -809,16 +812,18 @@ private fun OnboardingWelcomeAndAccountsPage(
                     )
 
                     // Easy New-User Meta Social SSO Setup Summary & 1-Tap Quick Link
+                    val isDarkOnboarding = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
                     val metaSummary = SocialSsoPlumbingService.metaSocialConnectionSummary(socialAuthSessions)
                     val allMetaConnected = SocialSsoPlumbingService.META_SOCIAL_PROVIDERS.all { p ->
                         p in userProfile.connectedSsoProviders || socialAuthSessions.any { it.provider == p && it.isConnected }
                     }
+                    val metaTextTint = if (isDarkOnboarding) Color(0xFFD1C4E9) else Color(0xFF5E35B1)
                     Surface(
-                        color = Color(0xFFF3EEFF),
+                        color = if (isDarkOnboarding) Color(0xFF281F40) else Color(0xFFF3EEFF),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                             .testTag("onboarding_meta_sso_summary_card")
                     ) {
                         Column(
@@ -829,7 +834,7 @@ private fun OnboardingWelcomeAndAccountsPage(
                                 text = "EASY SOCIAL SSO · FACEBOOK · INSTAGRAM · THREADS",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF5E35B1),
+                                color = metaTextTint,
                                 letterSpacing = 0.6.sp
                             )
                             Text(
@@ -852,7 +857,7 @@ private fun OnboardingWelcomeAndAccountsPage(
                                     Icon(
                                         imageVector = Icons.Default.VerifiedUser,
                                         contentDescription = null,
-                                        tint = Color(0xFF5E35B1),
+                                        tint = metaTextTint,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -860,7 +865,7 @@ private fun OnboardingWelcomeAndAccountsPage(
                                         text = "Quick Connect All 3 Social Apps (Meta SSO)",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF5E35B1)
+                                        color = metaTextTint
                                     )
                                 }
                             }
@@ -1063,7 +1068,7 @@ private fun OnboardingPermissionsAndRemindersPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -1120,7 +1125,7 @@ private fun OnboardingPermissionsAndRemindersPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -1177,7 +1182,7 @@ private fun OnboardingPermissionsAndRemindersPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -1276,7 +1281,7 @@ private fun OnboardingChooseCalendarsPage(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                    colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -1341,7 +1346,7 @@ private fun OnboardingChooseCalendarsPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1419,7 +1424,7 @@ private fun OnboardingChooseCalendarsPage(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
+                colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -1508,10 +1513,11 @@ fun SsoSignOnDialog(
         SsoProvider.INSTAGRAM -> "@your_instagram_handle"
     }
 
+    val isDarkSso = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("sso_dialog_${provider.name}")
@@ -1576,7 +1582,7 @@ fun SsoSignOnDialog(
                 ) {
                     if (activeSession != null && activeSession.isConnected) {
                         Surface(
-                            color = Color(0xFFE6F9F5),
+                            color = if (isDarkSso) Color(0xFF13332F) else Color(0xFFE6F9F5),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1590,7 +1596,7 @@ fun SsoSignOnDialog(
                                         text = "Active Session: ${activeSession.accountHandle}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00796B)
+                                        color = if (isDarkSso) Color(0xFF80CBC4) else Color(0xFF00796B)
                                     )
                                     Text(
                                         text = "${activeSession.authModeLabel} · ${activeSession.authenticatedAtLabel}",
@@ -1774,7 +1780,7 @@ fun SsoSignOnDialog(
 
                     // Prominent Browser Fallback Option right on the Login Splash Screen
                     Surface(
-                        color = Color(0xFFFFF8F2),
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1913,7 +1919,7 @@ fun SsoSignOnDialog(
                         )
 
                         Surface(
-                            color = Color(0xFFF4F6FA),
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -2224,7 +2230,7 @@ fun PlatformLoginPromptDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -2333,6 +2339,7 @@ fun DisplayScalingAndFoldableDialog(
     appCustomization: AppCustomizationConfig,
     detectedModeLabel: String,
     onSelectScale: (UiScalePreset) -> Unit,
+    onChangeScaleFactor: (Float) -> Unit = { onSelectScale(UiScalePreset.nearestTo(it)) },
     onSelectLayoutOverride: (LayoutOverrideMode) -> Unit,
     onSelectAppAccent: (AppThemeAccent) -> Unit,
     onToggleUseCelsius: () -> Unit,
@@ -2344,7 +2351,7 @@ fun DisplayScalingAndFoldableDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -2400,16 +2407,40 @@ fun DisplayScalingAndFoldableDialog(
                     }
                 }
 
+                val currentScaleFactor = UiScalePreset.clampAndSnap(appCustomization.uiScaleFactor)
+                val currentScalePercent = (currentScaleFactor * 100f).toInt()
                 Text(
-                    text = "Display Scale (Foldables, Tablets & Googlebook)",
+                    text = "Display Scale · $currentScalePercent% (Foldables, Tablets & Googlebook)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = SunriseTextSecondary
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("75%", fontSize = 11.sp, color = SunriseTextSecondary)
+                    Slider(
+                        value = currentScaleFactor,
+                        onValueChange = { onChangeScaleFactor(it) },
+                        valueRange = UiScalePreset.MIN_SCALE_FACTOR..UiScalePreset.MAX_SCALE_FACTOR,
+                        steps = 12,
+                        colors = SliderDefaults.colors(
+                            thumbColor = SunriseCoral,
+                            activeTrackColor = SunriseCoral
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("onboarding_ui_scale_slider")
+                    )
+                    Text("140%", fontSize = 11.sp, color = SunriseTextSecondary)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     UiScalePreset.entries.forEach { preset ->
                         FilterChip(
-                            selected = selectedScale == preset,
+                            selected = kotlin.math.abs(currentScaleFactor - preset.scaleFactor) < 0.015f ||
+                                (selectedScale == preset && kotlin.math.abs(currentScaleFactor - preset.scaleFactor) < 0.03f),
                             onClick = { onSelectScale(preset) },
                             label = { Text(preset.label, fontSize = 10.sp) }
                         )

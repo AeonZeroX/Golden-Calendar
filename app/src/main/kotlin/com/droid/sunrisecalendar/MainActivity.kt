@@ -28,6 +28,7 @@ import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var activeRepository: CalendarRepository? = null
     private var activeViewModel: CalendarViewModel? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingWidgetIntent: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +113,13 @@ class MainActivity : ComponentActivity() {
                     )
                 )
                 activeViewModel = calendarViewModel
+
+                LaunchedEffect(calendarViewModel) {
+                    pendingWidgetIntent?.let { pending ->
+                        pendingWidgetIntent = null
+                        dispatchWidgetIntent(calendarViewModel, pending)
+                    }
+                }
 
                 SunriseCalendarApp(
                     viewModel = calendarViewModel,
@@ -266,6 +275,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == SunriseWidgetProvider.ACTION_WIDGET_ADD_EVENT ||
+            intent.action == SunriseWidgetProvider.ACTION_WIDGET_OPEN_EVENT
+        ) {
+            val vm = activeViewModel
+            if (vm != null) {
+                dispatchWidgetIntent(vm, intent)
+            } else {
+                pendingWidgetIntent = Intent(intent)
+            }
+            return
+        }
         val dataUri = intent.data
         if (dataUri != null && (intent.type == "text/calendar" || dataUri.toString().endsWith(".ics", ignoreCase = true))) {
             lifecycleScope.launch {
@@ -285,6 +305,25 @@ class MainActivity : ComponentActivity() {
             return
         }
         handleOAuthRedirectIntent(intent)
+    }
+
+    private fun dispatchWidgetIntent(viewModel: CalendarViewModel, intent: Intent) {
+        val dateExtra = intent.getStringExtra(SunriseWidgetProvider.EXTRA_WIDGET_EVENT_DATE)
+        val targetDate = runCatching { LocalDate.parse(dateExtra) }.getOrElse { LocalDate.now() }
+        when (intent.action) {
+            SunriseWidgetProvider.ACTION_WIDGET_ADD_EVENT -> {
+                viewModel.openCreateEventFromWidget(targetDate)
+            }
+            SunriseWidgetProvider.ACTION_WIDGET_OPEN_EVENT -> {
+                val eventId = intent.getStringExtra(SunriseWidgetProvider.EXTRA_WIDGET_EVENT_ID).orEmpty()
+                if (eventId.isNotBlank()) {
+                    viewModel.openEventFromWidget(eventId, targetDate)
+                } else {
+                    viewModel.selectDate(targetDate)
+                }
+            }
+        }
+        intent.action = null
     }
 
     private fun openAdjacentWindow() {

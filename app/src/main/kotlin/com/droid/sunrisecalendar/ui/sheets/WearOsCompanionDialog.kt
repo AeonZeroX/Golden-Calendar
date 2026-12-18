@@ -553,7 +553,7 @@ fun WearOsCompanionDialog(
 
                     // Install Wear OS Watch App Card
                     Surface(
-                        color = Color(0xFFFFF8F2),
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()

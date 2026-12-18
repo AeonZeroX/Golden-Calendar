@@ -583,6 +583,8 @@ class SqliteCalendarDataSource(
             com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO.name
         )
         val thirdPanelBottomHeightDp = prefs.getFloat(KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP, 220f).coerceIn(140f, 420f)
+        val fallbackScale = loadUiScalePreset().scaleFactor
+        val uiScaleFactor = UiScalePreset.clampAndSnap(prefs.getFloat(KEY_APP_UI_SCALE_FACTOR, fallbackScale))
         val wearSyncEnabled = prefs.getBoolean(KEY_APP_WEAR_SYNC_ENABLED, true)
         val wearShowWeatherOnTile = prefs.getBoolean(KEY_APP_WEAR_SHOW_WEATHER, true)
         val wearHapticReminders = prefs.getBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, true)
@@ -619,6 +621,7 @@ class SqliteCalendarDataSource(
                 )
             }.getOrDefault(com.droid.sunrisecalendar.model.ThirdPanelPlacement.AUTO),
             thirdPanelBottomHeightDp = thirdPanelBottomHeightDp,
+            uiScaleFactor = uiScaleFactor,
             wearSyncEnabled = wearSyncEnabled,
             wearShowWeatherOnTile = wearShowWeatherOnTile,
             wearHapticReminders = wearHapticReminders,
@@ -656,6 +659,7 @@ class SqliteCalendarDataSource(
             .putBoolean(KEY_APP_SHOW_PANELS_MENU, config.showPanelsControlMenu)
             .putString(KEY_APP_THIRD_PANEL_PLACEMENT, config.thirdPanelPlacement.name)
             .putFloat(KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP, config.thirdPanelBottomHeightDp.coerceIn(140f, 420f))
+            .putFloat(KEY_APP_UI_SCALE_FACTOR, UiScalePreset.clampAndSnap(config.uiScaleFactor))
             .putBoolean(KEY_APP_WEAR_SYNC_ENABLED, config.wearSyncEnabled)
             .putBoolean(KEY_APP_WEAR_SHOW_WEATHER, config.wearShowWeatherOnTile)
             .putBoolean(KEY_APP_WEAR_HAPTIC_REMINDERS, config.wearHapticReminders)
@@ -1762,6 +1766,7 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_SHOW_PANELS_MENU = "app_show_panels_menu"
         private const val KEY_APP_THIRD_PANEL_PLACEMENT = "app_third_panel_placement"
         private const val KEY_APP_THIRD_PANEL_BOTTOM_HEIGHT_DP = "app_third_panel_bottom_height_dp"
+        private const val KEY_APP_UI_SCALE_FACTOR = "app_ui_scale_factor"
         private const val KEY_APP_WEAR_SYNC_ENABLED = "app_wear_sync_enabled"
         private const val KEY_APP_WEAR_SHOW_WEATHER = "app_wear_show_weather"
         private const val KEY_APP_WEAR_HAPTIC_REMINDERS = "app_wear_haptic_reminders"

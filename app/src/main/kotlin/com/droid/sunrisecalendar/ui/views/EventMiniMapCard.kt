@@ -149,9 +149,10 @@ fun EventMiniMapCard(
         }
     }
 
+    val isDark = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xFFF6F9F6),
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, SunriseDivider, RoundedCornerShape(14.dp))
@@ -259,7 +260,7 @@ fun EventMiniMapCard(
                 // Top-right Coordinates Pill
                 if (active.hasCoordinates) {
                     Surface(
-                        color = Color(0xD9FFFFFF),
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -310,7 +311,7 @@ fun EventMiniMapCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
-                    color = Color(0xFFE8F0FE),
+                    color = if (isDark) Color(0xFF1E3A5F) else Color(0xFFE8F0FE),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Row(
@@ -322,12 +323,12 @@ fun EventMiniMapCard(
                             text = "Open Map",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1A73E8)
+                            color = if (isDark) Color(0xFF93C5FD) else Color(0xFF1A73E8)
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = "Open in Google Maps",
-                            tint = Color(0xFF1A73E8),
+                            tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF1A73E8),
                             modifier = Modifier.size(12.dp)
                         )
                     }

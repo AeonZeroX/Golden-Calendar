@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -37,7 +38,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,9 +58,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.droid.sunrisecalendar.data.ExternalEventLinkLauncher
 import com.droid.sunrisecalendar.model.CalendarDateUtils
 import com.droid.sunrisecalendar.model.CalendarEvent
 import com.droid.sunrisecalendar.model.CreationEntryType
@@ -75,6 +78,7 @@ import com.droid.sunrisecalendar.model.RecurrenceRule
 import com.droid.sunrisecalendar.model.RsvpStatus
 import com.droid.sunrisecalendar.ui.theme.SunriseCoral
 import com.droid.sunrisecalendar.ui.theme.SunriseDivider
+import com.droid.sunrisecalendar.ui.theme.SunriseHashtagChip
 import com.droid.sunrisecalendar.ui.theme.SunriseTextPrimary
 import com.droid.sunrisecalendar.ui.theme.SunriseTextSecondary
 import com.droid.sunrisecalendar.ui.views.EventMiniMapCard
@@ -270,31 +274,81 @@ fun EventDetailDialog(
                     // Auto-magically resolves any Google Maps link in the event into a live Mini Map
                     EventMiniMapCard(event = event)
 
+                    val resolvedExternalLink = remember(event) {
+                        ExternalEventLinkLauncher.resolveEventLink(event)
+                    }
+                    val platformAccentColor = Color(event.platform.brandColorHex)
+
                     if (event.meetingUrl.isNotBlank() || event.socialHandle.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Videocam,
-                                contentDescription = null,
-                                tint = Color(event.platform.brandColorHex),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = listOf(event.socialHandle, event.meetingUrl)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · "),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(event.platform.brandColorHex)
-                            )
+                        Surface(
+                            color = platformAccentColor.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { ExternalEventLinkLauncher.launchEvent(context, event) }
+                                .testTag("detail_clickable_event_url")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Videocam,
+                                    contentDescription = null,
+                                    tint = platformAccentColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = listOf(event.socialHandle, event.meetingUrl)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = platformAccentColor,
+                                    textDecoration = TextDecoration.Underline,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = resolvedExternalLink.actionLabel,
+                                    tint = platformAccentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
-                    // Threads SSO & FB Event Direct Action Chips
+                    // Direct External Platform & Threads SSO Action Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Button(
+                            onClick = { ExternalEventLinkLauncher.launchEvent(context, event) },
+                            colors = ButtonDefaults.buttonColors(containerColor = platformAccentColor),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("detail_open_external_link_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = resolvedExternalLink.actionLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         OutlinedButton(
                             onClick = {
                                 if (connectedThreadsHandle.isBlank()) {
@@ -318,33 +372,36 @@ fun EventDetailDialog(
                                 .testTag("detail_threads_sso_button")
                         ) {
                             Text(
-                                text = if (connectedThreadsHandle.isBlank()) "Sign in with Threads SSO" else "Share on Threads ($connectedThreadsHandle)",
+                                text = if (connectedThreadsHandle.isBlank()) "Threads SSO" else "Share on Threads",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7C4DFF)
+                                color = Color(0xFF7C4DFF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
+                    val isDarkDetail = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
                     if (event.driveAttachments.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "Google Drive Attachments (${event.driveAttachments.size})",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4285F4)
+                                color = if (isDarkDetail) Color(0xFF93C5FD) else Color(0xFF1967D2)
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 event.driveAttachments.forEach { fileName ->
                                     Surface(
-                                        color = Color(0xFFE8F0FE),
+                                        color = if (isDarkDetail) Color(0xFF1E3A5F) else Color(0xFFE8F0FE),
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
                                             text = "📎 $fileName",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF1967D2),
+                                            color = if (isDarkDetail) Color(0xFFBFDBFE) else Color(0xFF1967D2),
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -355,14 +412,14 @@ fun EventDetailDialog(
 
                     if (event.platform == IntegrationPlatform.TASKS) {
                         Surface(
-                            color = Color(0xFFE0F2F1),
+                            color = if (isDarkDetail) Color(0xFF133B37) else Color(0xFFE0F2F1),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = "Google Calendar Tasks · List: ${event.googleTaskListName} · ${if (event.isCompleted) "Completed ✓" else "Active Task"}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00796B),
+                                color = if (isDarkDetail) Color(0xFF80CBC4) else Color(0xFF00796B),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -411,23 +468,31 @@ fun EventDetailDialog(
                         fontWeight = FontWeight.Bold,
                         color = SunriseTextSecondary
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         editableTags.forEach { tag ->
-                            InputChip(
-                                selected = true,
+                            SunriseHashtagChip(
+                                tag = tag,
+                                accentColor = accentColor,
+                                isSelected = true,
+                                fontSize = 11.sp,
+                                cornerRadiusDp = 10,
                                 onClick = { onTagClick(tag) },
-                                label = { Text(tag, fontSize = 11.sp) },
-                                trailingIcon = {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = "Remove $tag",
-                                        modifier = Modifier.size(14.dp).clickable { editableTags = editableTags - tag }
-                                    )
-                                }
+                                onRemove = { editableTags = editableTags - tag }
                             )
                         }
                         knownTags.filter { it !in editableTags }.take(6).forEach { tag ->
-                            AssistChip(onClick = { editableTags = editableTags + tag }, label = { Text("+ $tag", fontSize = 11.sp) })
+                            SunriseHashtagChip(
+                                tag = tag,
+                                accentColor = accentColor,
+                                isSelected = false,
+                                prefix = "+ ",
+                                fontSize = 11.sp,
+                                cornerRadiusDp = 10,
+                                onClick = { editableTags = editableTags + tag }
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -704,9 +769,10 @@ fun EventEditorDialog(
                     }
 
                     // Contextual Threads SSO / FB Events plumbing right inside the Event Editor
+                    val isDarkEditor = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
                     if (selectedPlatform == IntegrationPlatform.THREADS) {
                         Surface(
-                            color = Color(0xFFF3EEFF),
+                            color = if (isDarkEditor) Color(0xFF2B2145) else Color(0xFFF3EEFF),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -723,7 +789,7 @@ fun EventEditorDialog(
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF5E35B1),
+                                    color = if (isDarkEditor) Color(0xFFD1C4E9) else Color(0xFF5E35B1),
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
@@ -734,14 +800,14 @@ fun EventEditorDialog(
                                         text = if (connectedThreadsHandle.isNotBlank()) "Manage" else "Threads SSO",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF7C4DFF)
+                                        color = if (isDarkEditor) Color(0xFFB388FF) else Color(0xFF7C4DFF)
                                     )
                                 }
                             }
                         }
                     } else if (selectedPlatform == IntegrationPlatform.FACEBOOK) {
                         Surface(
-                            color = Color(0xFFE7F0FE),
+                            color = if (isDarkEditor) Color(0xFF1A2F4F) else Color(0xFFE7F0FE),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -758,7 +824,7 @@ fun EventEditorDialog(
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF1565C0),
+                                    color = if (isDarkEditor) Color(0xFF93C5FD) else Color(0xFF1565C0),
                                     modifier = Modifier.weight(1f)
                                 )
                                 TextButton(
@@ -976,14 +1042,21 @@ fun EventEditorDialog(
 
                 // Tags
                 EditorSectionLabel("Tags")
+                val editorTagAccent = Color(if (isTask) EventColor.EMERALD_TEAL.hex else selectedColor.hex)
                 if (tags.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         tags.forEach { tag ->
-                            InputChip(
-                                selected = true,
+                            SunriseHashtagChip(
+                                tag = tag,
+                                accentColor = editorTagAccent,
+                                isSelected = true,
+                                fontSize = 11.sp,
+                                cornerRadiusDp = 10,
                                 onClick = { tags = tags - tag },
-                                label = { Text(tag, fontSize = 11.sp) },
-                                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove $tag", modifier = Modifier.size(14.dp)) }
+                                onRemove = { tags = tags - tag }
                             )
                         }
                     }
@@ -1002,9 +1075,20 @@ fun EventEditorDialog(
                 }
                 val suggestions = knownTags.filter { it !in tags }.take(10)
                 if (suggestions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         suggestions.forEach { tag ->
-                            AssistChip(onClick = { addTag(tag) }, label = { Text(tag, fontSize = 11.sp) })
+                            SunriseHashtagChip(
+                                tag = tag,
+                                accentColor = editorTagAccent,
+                                isSelected = false,
+                                prefix = "+ ",
+                                fontSize = 11.sp,
+                                cornerRadiusDp = 10,
+                                onClick = { addTag(tag) }
+                            )
                         }
                     }
                 }
@@ -1133,11 +1217,12 @@ fun ConnectedIntegrationsDialog(
     onDismiss: () -> Unit
 ) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = Color.White,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1182,7 +1267,7 @@ fun ConnectedIntegrationsDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFFFAF8F5))
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -1214,14 +1299,41 @@ fun ConnectedIntegrationsDialog(
                                 fontSize = 11.sp,
                                 color = SunriseTextSecondary
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = account.platform.loginButtonLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = brandColor,
-                                modifier = Modifier.clickable { onOpenLoginPrompt(account.platform) }
-                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = account.platform.loginButtonLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = brandColor,
+                                    modifier = Modifier.clickable { onOpenLoginPrompt(account.platform) }
+                                )
+                                Surface(
+                                    color = brandColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            ExternalEventLinkLauncher.launchPlatform(
+                                                context = context,
+                                                platform = account.platform,
+                                                accountHandle = account.accountHandle
+                                            )
+                                        }
+                                        .testTag("connected_hub_open_${account.platform.name}")
+                                ) {
+                                    Text(
+                                        text = "Open ↗",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = brandColor,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
 
                         Switch(

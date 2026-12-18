@@ -19,8 +19,8 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 26
     targetSdk = 36
-    versionCode = 24
-    versionName = "2.12.0"
+    versionCode = 25
+    versionName = "2.13.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")
@@ -81,6 +81,7 @@ android {
       isIncludeAndroidResources = true
       isReturnDefaultValues = true
       all {
+        it.maxHeapSize = "1536m"
         it.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java) {
           isIncludeNoLocationClasses = true
           excludes = listOf("jdk.internal.*")

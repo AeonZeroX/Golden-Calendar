@@ -4,12 +4,17 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.widget.TextView
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.droid.sunrisecalendar.data.CalendarRepository
@@ -506,9 +511,19 @@ class SunriseSqliteAndWidgetIntegrationTest {
         )
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_side_pane_inspector").assertExists()
+        composeTestRule.onNodeWithTag("inspector_open_external_link_button").assertExists()
+        composeTestRule.onNodeWithTag("inspector_clickable_event_url").assertExists()
         composeTestRule.onNodeWithTag("event_mini_map_card").assertExists()
         composeTestRule.onNodeWithTag("event_mini_map_label", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithTag("event_mini_map_coords", useUnmergedTree = true).assertExists()
+
+        // Verify collapsible Social Linking drawer shows real "Open Facebook" & per-event "Open ↗" launchers
+        viewModel.setSocialIntegrationPanelExpanded(true)
+        viewModel.selectActiveSocialPanelProvider(SsoProvider.FACEBOOK)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("social_panel_open_app_FACEBOOK").assertExists()
+        viewModel.setSocialIntegrationPanelExpanded(false)
+        composeTestRule.waitForIdle()
 
         // 8. Exercise Weather Location & One-Click Auto-Detect Live API Dialog
         viewModel.setWeatherLocationDialogOpen(true)
@@ -523,6 +538,10 @@ class SunriseSqliteAndWidgetIntegrationTest {
         viewModel.setDisplaySettingsOpen(true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("sunrise_settings_menu_dialog").assertExists()
+        composeTestRule.onNodeWithTag("settings_section_jump_bar").assertExists()
+        composeTestRule.onNodeWithTag("settings_section_header_1").assertExists()
+        composeTestRule.onNodeWithTag("settings_jump_section_1").assertExists()
+        composeTestRule.onNodeWithTag("settings_jump_section_10").assertExists()
         composeTestRule.onNodeWithTag("settings_dark_mode_switch").assertExists()
         composeTestRule.onNodeWithTag("settings_theme_mode_DARK").assertExists()
         composeTestRule.onNodeWithTag("settings_show_social_panel_switch").assertExists()
@@ -530,7 +549,15 @@ class SunriseSqliteAndWidgetIntegrationTest {
         composeTestRule.onNodeWithTag("settings_panels_section").assertExists()
         composeTestRule.onNodeWithTag("settings_show_panels_bar_switch").assertExists()
         composeTestRule.onNodeWithTag("settings_third_panel_placement_BOTTOM_DOCK").assertExists()
+        composeTestRule.onNodeWithTag("settings_ui_scale_slider").assertExists()
+        composeTestRule.onNodeWithTag("settings_ui_scale_readout").assertExists()
+        composeTestRule.onNodeWithTag("settings_ui_scale_reset_button").assertExists()
         composeTestRule.onNodeWithTag("settings_ui_scale_STANDARD_100").assertExists()
+        viewModel.setUiScaleFactor(1.15f)
+        composeTestRule.waitForIdle()
+        assertEquals(1.15f, viewModel.uiState.value.appCustomization.uiScaleFactor, 0.001f)
+        viewModel.setUiScaleFactor(1.00f)
+        composeTestRule.waitForIdle()
         viewModel.setAppThemeMode(com.droid.sunrisecalendar.model.AppThemeMode.DARK)
         composeTestRule.waitForIdle()
         viewModel.setAppFontFamily(AppFontFamily.TECH_MONO)
@@ -818,7 +845,8 @@ class SunriseSqliteAndWidgetIntegrationTest {
                 inspectorPanelWidthDp = 344f,
                 mainEventsPanelWeight = 1.45f,
                 compactCalendarHeightDp = 250f,
-                compactEventDescriptorHeightFraction = 0.85f
+                compactEventDescriptorHeightFraction = 0.85f,
+                uiScaleFactor = 1.20f
             )
         )
         dataSource7.close()
@@ -833,6 +861,7 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertEquals(1.45f, reloadedV26Config.mainEventsPanelWeight, 0.01f)
         assertEquals(250f, reloadedV26Config.compactCalendarHeightDp, 0.01f)
         assertEquals(0.85f, reloadedV26Config.compactEventDescriptorHeightFraction, 0.01f)
+        assertEquals(1.20f, reloadedV26Config.uiScaleFactor, 0.01f)
         assertFalse(
             SunriseWidgetProvider.resolveWidgetIsDark(
                 context = context,
@@ -856,6 +885,72 @@ class SunriseSqliteAndWidgetIntegrationTest {
         assertTrue(weatherSubtitle.text.toString().contains("Austin, TX"))
         val summaryBar = renderedView.findViewById<TextView>(R.id.widget_mode_summary_bar)
         assertTrue(summaryBar.text.toString().contains("LIGHT"))
+
+        // Verify clicking the widget '+' button fires ACTION_WIDGET_ADD_EVENT to open the New Event editor
+        val addButton = renderedView.findViewById<android.view.View>(R.id.widget_add_button)
+        assertNotNull(addButton)
+        addButton.performClick()
+        val startedByWidgetAdd = Shadows.shadowOf(context as android.app.Application).nextStartedActivity
+        assertNotNull(startedByWidgetAdd)
+        assertEquals(SunriseWidgetProvider.ACTION_WIDGET_ADD_EVENT, startedByWidgetAdd.action)
+        assertEquals(MainActivity::class.java.name, startedByWidgetAdd.component?.className)
+
+        // Verify ExternalEventLinkLauncher actually fires ACTION_VIEW for Facebook & Threads links
+        val fbEvent = com.droid.sunrisecalendar.model.CalendarEvent(
+            id = "fb-launch-1",
+            title = "Sunset Vinyl Social",
+            date = anchorDate,
+            startTime = LocalTime.of(18, 0),
+            endTime = LocalTime.of(20, 0),
+            platform = IntegrationPlatform.FACEBOOK,
+            socialHandle = "fb.com/events/sunset-vinyl"
+        )
+        val launchResult = com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.launchEvent(context, fbEvent)
+        assertTrue(launchResult.launched)
+        assertEquals("https://fb.com/events/sunset-vinyl", launchResult.resolvedUrl)
+        val startedExternal = Shadows.shadowOf(context as android.app.Application).nextStartedActivity
+        assertNotNull(startedExternal)
+        assertEquals(android.content.Intent.ACTION_VIEW, startedExternal.action)
+        assertEquals("https://fb.com/events/sunset-vinyl", startedExternal.dataString)
         dataSource8.close()
+    }
+
+    @Test
+    fun settingsPurgeAllAccounts_requiresTypedVerificationBeforePurging() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val viewModel = CalendarViewModel(repo, initialDate = anchorDate)
+        viewModel.completeOnboarding()
+        viewModel.loginAndSyncGoogleAccount("verify.user@gmail.com", "token-g")
+        viewModel.authenticateSocialMediaAccount(SsoProvider.FACEBOOK, "verify.fb")
+        viewModel.setSettingsMenuOpen(true)
+
+        composeTestRule.setContent {
+            SunriseCalendarTheme {
+                SunriseCalendarApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Scroll to Section 12 and tap "Purge All Connected Accounts"
+        composeTestRule.onNodeWithTag("settings_menu_scroll_list")
+            .performScrollToNode(hasTestTag("settings_purge_all_accounts_button"))
+        composeTestRule.onNodeWithTag("settings_purge_all_accounts_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Verification dialog must appear and accounts must NOT be purged yet
+        composeTestRule.onNodeWithTag("settings_purge_accounts_verification_dialog").assertExists()
+        assertTrue(viewModel.uiState.value.googleSyncSummary.isGoogleLoggedIn)
+        composeTestRule.onNodeWithTag("settings_purge_confirm_button").assertIsNotEnabled()
+
+        // Typing PURGE unlocks the confirm button and completes the purge
+        composeTestRule.onNodeWithTag("settings_purge_verify_input").performTextInput("PURGE")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_purge_confirm_button").assertIsEnabled()
+        composeTestRule.onNodeWithTag("settings_purge_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_purge_accounts_verification_dialog").assertDoesNotExist()
+        assertFalse(viewModel.uiState.value.googleSyncSummary.isGoogleLoggedIn)
+        assertTrue(viewModel.uiState.value.socialAuthSessions.none { it.isConnected })
     }
 }
