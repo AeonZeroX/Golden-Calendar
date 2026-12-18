@@ -11,10 +11,14 @@ final class CalendarStore: ObservableObject {
     @Published var events: [GoldenEvent] = []
     @Published var enabledPlatforms: Set<GoldenPlatform> = Set(GoldenPlatform.allCases)
     @Published var weather: DailyWeather = .placeholder
+    @Published var dailyForecastByIsoDate: [String: DailyWeather] = [:]
     @Published var useCelsius: Bool = false
     @Published var themeMode: AppThemeMode = .system
     @Published var uiScaleFactor: Double = 1.0
+    @Published var layoutOverride: AppleLayoutOverride = .autoDetect
+    @Published var foldableThirdPanelDock: AppleFoldableThirdPanelDock = .bottomDock
 
+    @Published var userProfile: UserProfileData = UserProfileData()
     @Published var googleEmail: String = ""
     @Published var microsoftEmail: String = ""
     @Published var appleEmail: String = ""
@@ -39,11 +43,44 @@ final class CalendarStore: ObservableObject {
     }
 
     var primaryAccountDisplay: PrimaryAccountDisplay {
-        PrimaryAccountDisplay.resolve(
-            googleEmail: googleEmail,
+        let profileEmail = userProfile.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveGoogle = googleEmail.isEmpty && profileEmail.lowercased().hasSuffix("@gmail.com")
+            ? profileEmail
+            : googleEmail
+        let resolved = PrimaryAccountDisplay.resolve(
+            googleEmail: effectiveGoogle,
             microsoftEmail: microsoftEmail,
             appleEmail: appleEmail
         )
+        if resolved.hasAccount { return resolved }
+        if !profileEmail.isEmpty && profileEmail.contains("@") {
+            return PrimaryAccountDisplay(
+                email: profileEmail,
+                providerBadge: "Primary Email",
+                isGoogleGmail: false,
+                hasAccount: true
+            )
+        }
+        return resolved
+    }
+
+    var selectedDateWeather: DailyWeather {
+        weather(for: selectedDate)
+    }
+
+    func weather(for date: Date, referenceToday: Date = Date()) -> DailyWeather {
+        guard LiveWeatherService.isWithinSevenDayWindow(date, referenceToday: referenceToday) else {
+            return DailyWeather.beyondHorizon(
+                for: date,
+                referenceToday: referenceToday,
+                locationName: weather.locationName
+            )
+        }
+        let key = LiveWeatherService.isoDayKey(for: date)
+        if let exact = dailyForecastByIsoDate[key] {
+            return exact
+        }
+        return weather
     }
 
     var filteredEvents: [GoldenEvent] {
@@ -70,6 +107,15 @@ final class CalendarStore: ObservableObject {
     func selectDate(_ date: Date) {
         selectedDate = date
         dateNavigationNonce += 1
+    }
+
+    func updateUserProfile(_ updated: UserProfileData) {
+        userProfile = updated
+        if updated.email.lowercased().hasSuffix("@gmail.com") && googleEmail.isEmpty {
+            googleEmail = updated.email
+        }
+        persist()
+        statusBanner = "Saved profile\(updated.displayName.isEmpty ? "" : " for \(updated.displayName)") ✓"
     }
 
     func saveEvent(_ event: GoldenEvent, alsoSaveToAppleCalendar: Bool = false) {
@@ -126,11 +172,18 @@ final class CalendarStore: ObservableObject {
 
     func refreshLiveWeather(force: Bool = false) async {
         let age = Date().timeIntervalSince(weather.fetchedAt)
-        guard force || age >= LiveWeatherService.hourlyRefreshInterval else { return }
-        weather = await LiveWeatherService.fetchWeather(locationName: weather.locationName)
-        publishWidgetSnapshot()
-        if force {
-            statusBanner = "Live weather updated: \(weather.locationName)"
+        guard force || dailyForecastByIsoDate.isEmpty || age >= LiveWeatherService.hourlyRefreshInterval else { return }
+        let fetchedMap = await LiveWeatherService.fetchSevenDayForecast(locationName: weather.locationName)
+        if !fetchedMap.isEmpty {
+            dailyForecastByIsoDate = fetchedMap
+            let todayKey = LiveWeatherService.isoDayKey(for: Date())
+            if let todayW = fetchedMap[todayKey] ?? fetchedMap.values.first {
+                weather = todayW
+            }
+            publishWidgetSnapshot()
+            if force {
+                statusBanner = "7-day live forecast updated: \(weather.locationName)"
+            }
         }
     }
 
@@ -174,6 +227,9 @@ final class CalendarStore: ObservableObject {
         if let data = try? JSONEncoder().encode(events) {
             defaults.set(data, forKey: eventsStorageKey)
         }
+        if let profileData = try? JSONEncoder().encode(userProfile) {
+            defaults.set(profileData, forKey: "gc_user_profile_v1")
+        }
         defaults.set(googleEmail, forKey: "gc_google_email")
         defaults.set(microsoftEmail, forKey: "gc_msft_email")
         defaults.set(appleEmail, forKey: "gc_apple_email")
@@ -183,6 +239,8 @@ final class CalendarStore: ObservableObject {
         defaults.set(useCelsius, forKey: "gc_use_celsius")
         defaults.set(themeMode.rawValue, forKey: "gc_theme_mode")
         defaults.set(uiScaleFactor, forKey: "gc_ui_scale")
+        defaults.set(layoutOverride.rawValue, forKey: "gc_layout_override")
+        defaults.set(foldableThirdPanelDock.rawValue, forKey: "gc_foldable_dock")
         if let pkData = try? JSONEncoder().encode(passkeys) {
             defaults.set(pkData, forKey: "gc_passkeys_v1")
         }
@@ -192,6 +250,10 @@ final class CalendarStore: ObservableObject {
         if let data = defaults.data(forKey: eventsStorageKey),
            let decoded = try? JSONDecoder().decode([GoldenEvent].self, from: data) {
             events = decoded
+        }
+        if let profileData = defaults.data(forKey: "gc_user_profile_v1"),
+           let decodedProfile = try? JSONDecoder().decode(UserProfileData.self, from: profileData) {
+            userProfile = decodedProfile
         }
         googleEmail = defaults.string(forKey: "gc_google_email") ?? ""
         microsoftEmail = defaults.string(forKey: "gc_msft_email") ?? ""
@@ -203,6 +265,14 @@ final class CalendarStore: ObservableObject {
         if let rawTheme = defaults.string(forKey: "gc_theme_mode"),
            let mode = AppThemeMode(rawValue: rawTheme) {
             themeMode = mode
+        }
+        if let rawLayout = defaults.string(forKey: "gc_layout_override"),
+           let ov = AppleLayoutOverride(rawValue: rawLayout) {
+            layoutOverride = ov
+        }
+        if let rawDock = defaults.string(forKey: "gc_foldable_dock"),
+           let dk = AppleFoldableThirdPanelDock(rawValue: rawDock) {
+            foldableThirdPanelDock = dk
         }
         let savedScale = defaults.double(forKey: "gc_ui_scale")
         uiScaleFactor = savedScale > 0 ? savedScale : 1.0
@@ -238,7 +308,7 @@ final class CalendarStore: ObservableObject {
                 endDate: today930.addingTimeInterval(2700),
                 platform: .googleCalendar,
                 location: "San Francisco, CA",
-                notes: "Unified across Golden Calendar iOS, Android, Pixel Watch & Web PWA.",
+                notes: "Unified across Golden Calendar iPhone, Apple Foldable, iPad, Android, Pixel Watch & Web PWA.",
                 meetingURL: "https://calendar.google.com/",
                 tags: ["#work", "#focus"]
             ),

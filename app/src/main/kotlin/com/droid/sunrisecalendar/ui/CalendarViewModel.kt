@@ -227,6 +227,33 @@ class CalendarViewModel(
         recomputeState()
     }
 
+    fun updateUserProfileDetails(
+        displayName: String,
+        username: String,
+        email: String,
+        bio: String,
+        phoneNumber: String,
+        location: String,
+        avatarUri: String,
+        avatarPreset: String
+    ) {
+        val updatedProfile = repository.updateUserProfileDetails(
+            displayName = displayName,
+            username = username,
+            email = email,
+            bio = bio,
+            phoneNumber = phoneNumber,
+            location = location,
+            avatarUri = avatarUri,
+            avatarPreset = avatarPreset
+        )
+        _uiState.value = _uiState.value.copy(
+            userProfile = updatedProfile,
+            lastSyncStatus = "Updated profile${updatedProfile.displayName.takeIf { it.isNotBlank() }?.let { " for $it" }.orEmpty()} ✓"
+        )
+        recomputeState()
+    }
+
     fun openSsoPrompt(provider: SsoProvider?) {
         _uiState.value = _uiState.value.copy(
             ssoPromptProvider = provider,
@@ -1954,7 +1981,8 @@ class CalendarViewModel(
                 longitude = appConfig.weatherLongitude,
                 useCelsius = appConfig.useCelsius,
                 openWeatherApiKey = appConfig.openWeatherApiKey,
-                allowNetwork = false
+                allowNetwork = false,
+                referenceToday = current.today
             ),
             monthGridDates = monthDates,
             weekDates = weekDates

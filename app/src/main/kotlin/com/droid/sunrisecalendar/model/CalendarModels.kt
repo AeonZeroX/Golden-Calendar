@@ -697,6 +697,11 @@ data class SunriseUserProfile(
     val username: String = "",
     val displayName: String = "",
     val email: String = "",
+    val bio: String = "",
+    val phoneNumber: String = "",
+    val location: String = "",
+    val avatarUri: String = "",
+    val avatarPreset: String = "GOLDEN_SUN",
     val isLoggedIn: Boolean = false,
     val authMethod: AuthMethod = AuthMethod.USERNAME_PASSWORD,
     val connectedSsoProviders: Set<SsoProvider> = emptySet(),
@@ -704,7 +709,19 @@ data class SunriseUserProfile(
     val twoFactorVerified: Boolean = false,
     val passkeyEnabledProviders: Set<SsoProvider> = emptySet(),
     val hasPrimaryPasskey: Boolean = false
-)
+) {
+    val initials: String
+        get() {
+            val source = displayName.trim().ifBlank { username.trim() }.ifBlank { email.substringBefore("@").trim() }
+            if (source.isBlank()) return "GC"
+            val parts = source.split(" ", ".", "_", "-").filter { it.isNotBlank() }
+            return if (parts.size >= 2) {
+                "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+            } else {
+                source.take(2).uppercase()
+            }
+        }
+}
 
 enum class AdaptiveLayoutMode(val label: String, val description: String) {
     COMPACT("Phone (Single Pane)", "Compact vertical layout with collapsible mini-month header"),
@@ -1034,9 +1051,11 @@ data class DailyWeather(
     val humidityPercent: Int = 62,
     val windMph: Int = 9,
     val apiSourceLabel: String = "OpenWeather / Free Weather Live API",
-    val isLiveSynced: Boolean = true
+    val isLiveSynced: Boolean = true,
+    val isForecastAvailable: Boolean = true,
+    val forecastHorizonNote: String = ""
 ) {
-    val icon: String get() = condition.symbol
+    val icon: String get() = if (isForecastAvailable) condition.symbol else "📅"
 }
 
 data class PlatformAccount(

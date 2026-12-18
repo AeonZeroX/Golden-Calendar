@@ -121,7 +121,14 @@ fun SunriseAgendaView(
     ) {
         items(agendaDates, key = { it.toString() }) { date ->
             val dayEvents = eventsByDate[date].orEmpty()
-            val weather = CalendarDateUtils.getWeatherForDate(date)
+            val weather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+                date = date,
+                locationName = "Current Location",
+                latitude = 37.7749,
+                longitude = -122.4194,
+                allowNetwork = false,
+                referenceToday = today
+            )
             val isToday = date == today
             val isSelected = date == selectedDate
 
@@ -169,7 +176,11 @@ fun SunriseAgendaView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "${weather.condition.symbol} ${weather.morningTempF}° / ${weather.afternoonTempF}°F",
+                            text = if (weather.isForecastAvailable) {
+                                "${weather.condition.symbol} ${weather.morningTempF}° / ${weather.afternoonTempF}°F"
+                            } else {
+                                "📅 Forecast within 7 days"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = SunriseTextSecondary
@@ -1130,8 +1141,16 @@ fun SunriseMonthView(
                 color = SunriseCoral,
                 modifier = Modifier.testTag("month_selected_day_header")
             )
+            val monthDayWeather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+                date = selectedDate,
+                locationName = "Current Location",
+                latitude = 37.7749,
+                longitude = -122.4194,
+                allowNetwork = false,
+                referenceToday = today
+            )
             Text(
-                text = CalendarDateUtils.getWeatherForDate(selectedDate).summary,
+                text = if (monthDayWeather.isForecastAvailable) monthDayWeather.summary else "📅 Forecast updates within 7 days",
                 fontSize = 12.sp,
                 color = SunriseTextSecondary
             )

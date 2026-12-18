@@ -472,6 +472,11 @@ class SqliteCalendarDataSource(
         val username = prefs.getString(KEY_PROFILE_USERNAME, "") ?: ""
         val displayName = prefs.getString(KEY_PROFILE_DISPLAY_NAME, "") ?: ""
         val email = prefs.getString(KEY_PROFILE_EMAIL, "") ?: ""
+        val bio = prefs.getString(KEY_PROFILE_BIO, "") ?: ""
+        val phoneNumber = prefs.getString(KEY_PROFILE_PHONE, "") ?: ""
+        val location = prefs.getString(KEY_PROFILE_LOCATION, "") ?: ""
+        val avatarUri = prefs.getString(KEY_PROFILE_AVATAR_URI, "") ?: ""
+        val avatarPreset = prefs.getString(KEY_PROFILE_AVATAR_PRESET, "GOLDEN_SUN") ?: "GOLDEN_SUN"
         val loggedIn = prefs.getBoolean(KEY_PROFILE_LOGGED_IN, false)
         val authRaw = prefs.getString(KEY_PROFILE_AUTH_METHOD, AuthMethod.USERNAME_PASSWORD.name)
         val authMethod = runCatching { AuthMethod.valueOf(authRaw ?: AuthMethod.USERNAME_PASSWORD.name) }
@@ -495,6 +500,11 @@ class SqliteCalendarDataSource(
             username = username,
             displayName = displayName,
             email = email,
+            bio = bio,
+            phoneNumber = phoneNumber,
+            location = location,
+            avatarUri = avatarUri,
+            avatarPreset = avatarPreset,
             isLoggedIn = loggedIn,
             authMethod = authMethod,
             connectedSsoProviders = ssoProviders,
@@ -510,6 +520,11 @@ class SqliteCalendarDataSource(
             .putString(KEY_PROFILE_USERNAME, profile.username)
             .putString(KEY_PROFILE_DISPLAY_NAME, profile.displayName)
             .putString(KEY_PROFILE_EMAIL, profile.email)
+            .putString(KEY_PROFILE_BIO, profile.bio)
+            .putString(KEY_PROFILE_PHONE, profile.phoneNumber)
+            .putString(KEY_PROFILE_LOCATION, profile.location)
+            .putString(KEY_PROFILE_AVATAR_URI, profile.avatarUri)
+            .putString(KEY_PROFILE_AVATAR_PRESET, profile.avatarPreset)
             .putBoolean(KEY_PROFILE_LOGGED_IN, profile.isLoggedIn)
             .putString(KEY_PROFILE_AUTH_METHOD, profile.authMethod.name)
             .putString(KEY_PROFILE_SSO_CSV, profile.connectedSsoProviders.joinToString("|") { it.name })
@@ -1718,6 +1733,11 @@ class SqliteCalendarDataSource(
         private const val KEY_PROFILE_USERNAME = "profile_username"
         private const val KEY_PROFILE_DISPLAY_NAME = "profile_display_name"
         private const val KEY_PROFILE_EMAIL = "profile_email"
+        private const val KEY_PROFILE_BIO = "profile_bio"
+        private const val KEY_PROFILE_PHONE = "profile_phone"
+        private const val KEY_PROFILE_LOCATION = "profile_location"
+        private const val KEY_PROFILE_AVATAR_URI = "profile_avatar_uri"
+        private const val KEY_PROFILE_AVATAR_PRESET = "profile_avatar_preset"
         private const val KEY_PROFILE_LOGGED_IN = "profile_logged_in"
         private const val KEY_PROFILE_AUTH_METHOD = "profile_auth_method"
         private const val KEY_PROFILE_SSO_CSV = "profile_sso_csv"

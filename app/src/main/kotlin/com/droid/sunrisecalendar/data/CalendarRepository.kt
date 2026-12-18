@@ -423,13 +423,41 @@ class CalendarRepository(
         val current = dataSource.loadUserProfile()
         val cleanUsername = username.trim().ifBlank { "user" }
         val cleanName = displayName.trim().ifBlank { "Calendar Organizer" }
-        val cleanEmail = email.trim().ifBlank { "$cleanUsername@sunrise.app" }
+        val cleanEmail = email.trim().ifBlank { "$cleanUsername@goldencalendar.app" }
         val updated = current.copy(
             username = cleanUsername,
             displayName = cleanName,
             email = cleanEmail,
             isLoggedIn = password.isNotBlank() || true,
             authMethod = AuthMethod.USERNAME_PASSWORD
+        )
+        dataSource.saveUserProfile(updated)
+        return updated
+    }
+
+    fun updateUserProfileDetails(
+        displayName: String,
+        username: String,
+        email: String,
+        bio: String,
+        phoneNumber: String,
+        location: String,
+        avatarUri: String,
+        avatarPreset: String
+    ): SunriseUserProfile {
+        val current = dataSource.loadUserProfile()
+        val cleanEmail = email.trim()
+        val cleanUsername = username.trim().removePrefix("@")
+        val updated = current.copy(
+            displayName = displayName.trim(),
+            username = cleanUsername,
+            email = cleanEmail,
+            bio = bio.trim(),
+            phoneNumber = phoneNumber.trim(),
+            location = location.trim(),
+            avatarUri = avatarUri.trim(),
+            avatarPreset = avatarPreset.trim().ifBlank { "GOLDEN_SUN" },
+            isLoggedIn = current.isLoggedIn || cleanEmail.isNotBlank() || displayName.isNotBlank() || cleanUsername.isNotBlank()
         )
         dataSource.saveUserProfile(updated)
         return updated

@@ -5,9 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -202,6 +207,7 @@ fun SunriseSettingsMenuDialog(
     onToggleUseCelsius: () -> Unit,
     onToggleStartWeekOnMonday: () -> Unit,
     onUpdateUserProfile: (String, String, String, String) -> Unit,
+    onUpdateUserProfileDetails: (String, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onOpenSsoLogin: (SsoProvider) -> Unit,
     onOpenPlatformLogin: (IntegrationPlatform) -> Unit,
     onLoginWithGoogleLoginApi: (String) -> Unit = {},
@@ -282,7 +288,32 @@ fun SunriseSettingsMenuDialog(
     var usernameInput by remember(userProfile.username) { mutableStateOf(userProfile.username) }
     var displayNameInput by remember(userProfile.displayName) { mutableStateOf(userProfile.displayName) }
     var emailInput by remember(userProfile.email) { mutableStateOf(userProfile.email) }
+    var bioInput by remember(userProfile.bio) { mutableStateOf(userProfile.bio) }
+    var phoneInput by remember(userProfile.phoneNumber) { mutableStateOf(userProfile.phoneNumber) }
+    var locationInput by remember(userProfile.location) { mutableStateOf(userProfile.location) }
+    var avatarUriInput by remember(userProfile.avatarUri) { mutableStateOf(userProfile.avatarUri) }
+    var avatarPresetInput by remember(userProfile.avatarPreset) { mutableStateOf(userProfile.avatarPreset.ifBlank { "GOLDEN_SUN" }) }
+    var activeSettingsTab by remember { mutableStateOf("ALL") } // "ALL" | "PROFILE"
+    var profileSavedBanner by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
+
+    val profilePhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = runCatching {
+                val outFile = File(context.filesDir, "golden_profile_avatar.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                outFile.absolutePath
+            }.getOrNull()
+            if (!savedPath.isNullOrBlank()) {
+                avatarUriInput = savedPath
+                profileSavedBanner = "Profile picture selected · tap Save Profile to apply"
+            }
+        }
+    }
     var msftIcsUrlInput by remember { mutableStateOf("") }
     var msftTaskTitleInput by remember { mutableStateOf("") }
     var fbIcsUrlInput by remember { mutableStateOf("") }
@@ -409,6 +440,345 @@ fun SunriseSettingsMenuDialog(
                     }
                 }
 
+                // Top-Level Settings Tabs: All Settings vs Dedicated User Profile Tab
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_top_tabs_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val allSelected = activeSettingsTab == "ALL"
+                        val profileSelected = activeSettingsTab == "PROFILE"
+                        Surface(
+                            color = if (allSelected) accentPrimary else MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { activeSettingsTab = "ALL" }
+                                .testTag("settings_tab_all")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = null,
+                                    tint = if (allSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "All Settings",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (allSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (profileSelected) accentPrimary else MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { activeSettingsTab = "PROFILE" }
+                                .testTag("settings_tab_profile")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountCircle,
+                                    contentDescription = null,
+                                    tint = if (profileSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Profile",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (profileSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                if (activeSettingsTab == "PROFILE") {
+                    val avatarBitmap = remember(avatarUriInput) {
+                        if (avatarUriInput.isNotBlank() && File(avatarUriInput).exists()) {
+                            runCatching { BitmapFactory.decodeFile(avatarUriInput)?.asImageBitmap() }.getOrNull()
+                        } else null
+                    }
+                    val avatarPresets = remember {
+                        listOf(
+                            "GOLDEN_SUN" to Pair("Golden Sun", listOf(Color(0xFFFFE066), Color(0xFFFF9800))),
+                            "INITIALS_GOLD" to Pair("Gold Initials", listOf(Color(0xFFF59E0B), Color(0xFFFF6D00))),
+                            "INITIALS_BLUE" to Pair("Ocean Blue", listOf(Color(0xFF4285F4), Color(0xFF1D4ED8))),
+                            "INITIALS_TEAL" to Pair("Emerald Teal", listOf(Color(0xFF00897B), Color(0xFF0D9488))),
+                            "INITIALS_VIOLET" to Pair("Royal Violet", listOf(Color(0xFF7C3AED), Color(0xFFEC4899))),
+                            "INITIALS_CORAL" to Pair("Sunrise Coral", listOf(Color(0xFFFF5A36), Color(0xFFFFB340)))
+                        )
+                    }
+                    val selectedGradient = avatarPresets.firstOrNull { it.first == avatarPresetInput }?.second?.second
+                        ?: listOf(Color(0xFFFFE066), Color(0xFFFF9800))
+                    val previewInitials = remember(displayNameInput, usernameInput, emailInput) {
+                        val src = displayNameInput.trim().ifBlank { usernameInput.trim() }.ifBlank { emailInput.substringBefore("@").trim() }
+                        val parts = src.split(" ", ".", "_", "-").filter { it.isNotBlank() }
+                        when {
+                            parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+                            src.isNotBlank() -> src.take(2).uppercase()
+                            else -> "GC"
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                            .testTag("settings_profile_tab_content"),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SettingsSectionHeader(
+                                    sectionNumber = 1,
+                                    categoryLabel = "YOUR GOLDEN CALENDAR PROFILE",
+                                    title = "Profile Picture, Email & Account Info",
+                                    subtitle = "Customize how your avatar, name, primary email, and contact info appear across Golden Calendar",
+                                    icon = Icons.Default.AccountCircle,
+                                    accentColor = accentPrimary
+                                )
+
+                                // Avatar Preview & Gallery Picker
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(74.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(selectedGradient))
+                                            .border(2.dp, accentPrimary.copy(alpha = 0.5f), CircleShape)
+                                            .testTag("settings_profile_avatar_preview")
+                                    ) {
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap,
+                                                contentDescription = "User Profile Picture",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else if (avatarPresetInput == "GOLDEN_SUN") {
+                                            Icon(
+                                                imageVector = Icons.Default.Person,
+                                                contentDescription = "Golden Profile",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = previewInitials,
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = displayNameInput.ifBlank { "Golden Calendar User" },
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = emailInput.ifBlank { "Add your primary email below" },
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    runCatching { profilePhotoPickerLauncher.launch("image/*") }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                                modifier = Modifier.testTag("settings_profile_pick_photo_button")
+                                            ) {
+                                                Text("Choose Photo", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            if (avatarUriInput.isNotBlank()) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        avatarUriInput = ""
+                                                        profileSavedBanner = "Reverted to avatar preset"
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.testTag("settings_profile_clear_photo_button")
+                                                ) {
+                                                    Text("Clear", fontSize = 11.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = "Avatar Style Presets",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    avatarPresets.forEach { (presetKey, pair) ->
+                                        FilterChip(
+                                            selected = avatarPresetInput == presetKey && avatarUriInput.isBlank(),
+                                            onClick = {
+                                                avatarPresetInput = presetKey
+                                                avatarUriInput = ""
+                                            },
+                                            label = { Text(pair.first, fontSize = 11.sp) },
+                                            modifier = Modifier.testTag("settings_profile_preset_$presetKey")
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = displayNameInput,
+                                    onValueChange = { displayNameInput = it },
+                                    label = { Text("Display Name") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_profile_display_name_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = usernameInput,
+                                    onValueChange = { usernameInput = it },
+                                    label = { Text("Username / Handle") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_profile_username_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = emailInput,
+                                    onValueChange = { emailInput = it },
+                                    label = { Text("Primary Email (shown in sidebar menu)") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_profile_email_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = bioInput,
+                                    onValueChange = { bioInput = it },
+                                    label = { Text("Bio / Role / Title") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_profile_bio_input")
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = phoneInput,
+                                        onValueChange = { phoneInput = it },
+                                        label = { Text("Phone Number") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_profile_phone_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = locationInput,
+                                        onValueChange = { locationInput = it },
+                                        label = { Text("Home City / Location") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_profile_location_input")
+                                    )
+                                }
+
+                                if (profileSavedBanner.isNotBlank()) {
+                                    Text(
+                                        text = profileSavedBanner,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF00897B),
+                                        modifier = Modifier.testTag("settings_profile_saved_banner")
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onUpdateUserProfileDetails(
+                                            displayNameInput,
+                                            usernameInput,
+                                            emailInput,
+                                            bioInput,
+                                            phoneInput,
+                                            locationInput,
+                                            avatarUriInput,
+                                            avatarPresetInput
+                                        )
+                                        profileSavedBanner = "Profile saved & updated across Golden Calendar ✓"
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = accentPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_profile_save_button")
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Save Profile Changes", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                } else {
                 val listState = rememberLazyListState()
                 val activeJumpIndex by remember(listState) {
                     derivedStateOf { listState.firstVisibleItemIndex }
@@ -3357,6 +3727,7 @@ fun SunriseSettingsMenuDialog(
                             }
                         }
                     }
+                }
                 }
 
                 // Bottom Bar

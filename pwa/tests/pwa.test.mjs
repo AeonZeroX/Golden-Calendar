@@ -11,7 +11,14 @@ import {
 } from '../src/models.js';
 import { exportEventsToIcs, importEventsFromIcs } from '../src/ics.js';
 import { PASSKEY_PROVIDERS, buildWebAuthnCreationOptions, buildWebAuthnRequestOptions } from '../src/passkey.js';
-import { HOURLY_REFRESH_MS, formatTemp, isWeatherRefreshDue } from '../src/weather.js';
+import {
+  HOURLY_REFRESH_MS,
+  formatTemp,
+  isWeatherRefreshDue,
+  isWithinSevenDayWindow,
+  parseSevenDayOpenMeteoPayload,
+  resolveWeatherForDate
+} from '../src/weather.js';
 import { createDefaultState, loadPersistedState, savePersistedState } from '../src/storage.js';
 
 test('resolvePrimaryAccountDisplay prioritizes Google/Gmail over Outlook and blank profile', () => {
@@ -142,8 +149,44 @@ test('weather hourly cadence, tag normalization, external URLs, maps & local sto
   };
   const def = createDefaultState('2026-12-17');
   def.accounts.googleEmail = 'aeon@gmail.com';
+  def.profile.displayName = 'AeonZeroX';
+  def.profile.bio = 'Calendar Architect';
+  def.profile.avatarPreset = 'INITIALS_BLUE';
   savePersistedState(def, fakeStorage);
   const reloaded = loadPersistedState(fakeStorage, '2026-12-17');
   assert.equal(reloaded.accounts.googleEmail, 'aeon@gmail.com');
+  assert.equal(reloaded.profile.displayName, 'AeonZeroX');
+  assert.equal(reloaded.profile.bio, 'Calendar Architect');
+  assert.equal(reloaded.profile.avatarPreset, 'INITIALS_BLUE');
   assert.equal(reloaded.events.length, 5);
+});
+
+test('7-day weather forecast returns accurate day-specific predictions for days 0..6 and blocks fabricated temps beyond 7 days', () => {
+  const today = '2026-12-17';
+  assert.equal(isWithinSevenDayWindow('2026-12-17', today), true);
+  assert.equal(isWithinSevenDayWindow('2026-12-23', today), true);  // +6 days (7th day)
+  assert.equal(isWithinSevenDayWindow('2026-12-24', today), false); // +7 days (beyond 7-day window)
+  assert.equal(isWithinSevenDayWindow('2026-12-16', today), false); // past date
+
+  const samplePayload = {
+    current: { temperature_2m: 67, weather_code: 0 },
+    daily: {
+      time: ['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'],
+      temperature_2m_max: [70, 64, 58, 61, 66, 72, 74],
+      temperature_2m_min: [54, 50, 48, 49, 52, 55, 57],
+      weather_code: [0, 2, 61, 3, 1, 0, 0]
+    }
+  };
+  const dailyByDate = parseSevenDayOpenMeteoPayload(samplePayload, 'San Francisco, CA', today);
+  assert.equal(Object.keys(dailyByDate).length, 7);
+
+  const weatherState = { locationName: 'San Francisco, CA', dailyByDate };
+  const rainySat = resolveWeatherForDate(weatherState, '2026-12-19', today, false);
+  assert.equal(rainySat.isForecastAvailable, true);
+  assert.equal(rainySat.afternoonTempF, 58);
+  assert.equal(rainySat.condition, 'Rain');
+
+  const futureBeyond = resolveWeatherForDate(weatherState, '2026-12-26', today, false);
+  assert.equal(futureBeyond.isForecastAvailable, false);
+  assert.ok(futureBeyond.summary.includes('7 days'));
 });

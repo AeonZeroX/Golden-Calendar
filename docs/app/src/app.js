@@ -28,6 +28,7 @@ import {
   fetchLiveWeather,
   formatTemp,
   isWeatherRefreshDue,
+  resolveWeatherForDate,
   searchCityCoordinates
 } from './weather.js';
 import {
@@ -41,6 +42,7 @@ const todayIso = toIsoDate(new Date());
 let state = loadPersistedState(globalThis.localStorage, todayIso);
 let selectedEventId = state.events[0]?.id || null;
 let activePasskeyProvider = 'GOOGLE_PASSKEY';
+let activeSettingsTab = 'ALL'; // 'ALL' | 'PROFILE'
 let passkeyStatusText = '';
 let deferredInstallPrompt = null;
 let toastTimer = null;
@@ -111,11 +113,37 @@ function getFilteredEvents() {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.isAllDay ? -1 : 1) - (b.isAllDay ? -1 : 1) || a.startTime.localeCompare(b.startTime));
 }
 
+function getUserInitials() {
+  const src = (state.profile.displayName || state.profile.username || state.profile.email?.split('@')[0] || 'GC').trim();
+  const parts = src.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return src.slice(0, 2).toUpperCase() || 'GC';
+}
+
 function renderSidebarAccount() {
   const primary = resolvePrimaryAccountDisplay(state.accounts, state.profile);
   const emailEl = $('sidebarPrimaryEmail');
   const badgeEl = $('sidebarPrimaryBadge');
-  if (!emailEl || !badgeEl) return;
+  const card = $('sidebarAccountCard');
+  if (!emailEl || !badgeEl || !card) return;
+
+  const brandEl = card.querySelector('.sidebar-brand-label');
+  if (brandEl) {
+    brandEl.textContent = (state.profile.displayName && state.profile.displayName !== 'Golden Calendar User')
+      ? state.profile.displayName
+      : 'Golden Calendar';
+  }
+  const iconEl = card.querySelector('.sidebar-account-icon');
+  if (iconEl) {
+    if (state.profile.avatarDataUrl) {
+      iconEl.src = state.profile.avatarDataUrl;
+      iconEl.style.objectFit = 'cover';
+      iconEl.style.borderRadius = '999px';
+    } else {
+      iconEl.src = '../golden-calendar-icon.svg';
+      iconEl.style.borderRadius = '9px';
+    }
+  }
 
   if (primary.hasAccount && primary.email) {
     emailEl.textContent = primary.email;
@@ -160,17 +188,24 @@ function renderMiniMonth(events) {
 }
 
 function renderWeatherUi() {
-  const w = state.weather;
   const c = state.settings.useCelsius;
-  const summary = `${w.emoji || '☀️'} ${formatTemp(w.currentTempF ?? 68, c)} · ${w.condition || 'Clear'}`;
-  $('weatherPillText').textContent = `${w.emoji || '☀️'} ${formatTemp(w.currentTempF ?? 68, c)}`;
-  $('sidebarWeatherLocation').textContent = w.locationName || state.settings.weatherLocationName;
-  $('sidebarWeatherSummary').textContent = summary;
-  $('sidebarWeatherParts').innerHTML = `
-    <span>🌅 ${formatTemp(w.morningTempF ?? 61, c)}</span>
-    <span>☀️ ${formatTemp(w.afternoonTempF ?? 72, c)}</span>
-    <span>🌙 ${formatTemp(w.eveningTempF ?? 64, c)}</span>
-  `;
+  const todayW = resolveWeatherForDate(state.weather, todayIso, todayIso, c);
+  const selW = resolveWeatherForDate(state.weather, state.selectedDate, todayIso, c);
+
+  $('weatherPillText').textContent = todayW.isForecastAvailable
+    ? `${todayW.emoji} ${formatTemp(todayW.currentTempF, c)}`
+    : '☀️ Weather';
+  $('sidebarWeatherLocation').textContent = `${selW.locationName} · ${selW.horizonNote || ''}`;
+  $('sidebarWeatherSummary').textContent = selW.summary;
+  if (selW.isForecastAvailable) {
+    $('sidebarWeatherParts').innerHTML = `
+      <span>🌅 ${formatTemp(selW.morningTempF, c)}</span>
+      <span>☀️ ${formatTemp(selW.afternoonTempF, c)}</span>
+      <span>🌙 ${formatTemp(selW.eveningTempF, c)}</span>
+    `;
+  } else {
+    $('sidebarWeatherParts').innerHTML = `<span>${escapeHtml(selW.horizonNote)}</span>`;
+  }
 }
 
 function renderPlatformFilters(allVisibleCount) {
@@ -289,6 +324,10 @@ function renderMainStage(events) {
           day: 'numeric'
         });
         const isToday = iso === todayIso;
+        const dayWeather = resolveWeatherForDate(state.weather, iso, todayIso, state.settings.useCelsius);
+        const weatherChip = dayWeather.isForecastAvailable
+          ? `${dayWeather.emoji} ${formatTemp(dayWeather.afternoonTempF, state.settings.useCelsius)}`
+          : '📅 7-day forecast window';
         const body = list.length
           ? list.map(renderEventCardHtml).join('')
           : `<div class="muted" style="padding:8px 12px;">No events scheduled — <button class="link-btn" data-quick-add="${iso}" type="button">+ Add event for this day</button></div>`;
@@ -296,7 +335,7 @@ function renderMainStage(events) {
           <section class="agenda-group" id="agenda-${iso}">
             <div class="agenda-date-header ${isToday ? 'is-today' : ''}">
               <span>${escapeHtml(label)}${isToday ? ' · TODAY' : ''}</span>
-              <span>${list.length} item${list.length === 1 ? '' : 's'}</span>
+              <span class="muted">${escapeHtml(weatherChip)} · ${list.length} item${list.length === 1 ? '' : 's'}</span>
             </div>
             ${body}
           </section>
@@ -544,6 +583,137 @@ function closeEventModal() {
 
 async function renderSettingsModal() {
   const body = $('settingsBody');
+  $('settingsTabAllBtn')?.classList.toggle('active', activeSettingsTab === 'ALL');
+  $('settingsTabProfileBtn')?.classList.toggle('active', activeSettingsTab === 'PROFILE');
+
+  if (activeSettingsTab === 'PROFILE') {
+    const avatarPresets = [
+      { id: 'GOLDEN_SUN', label: 'Golden Sun' },
+      { id: 'INITIALS_GOLD', label: 'Gold Initials' },
+      { id: 'INITIALS_BLUE', label: 'Ocean Blue' },
+      { id: 'INITIALS_TEAL', label: 'Emerald Teal' },
+      { id: 'INITIALS_VIOLET', label: 'Royal Violet' }
+    ];
+    const initials = getUserInitials();
+    const avatarPreviewHtml = state.profile.avatarDataUrl
+      ? `<img src="${escapeHtml(state.profile.avatarDataUrl)}" alt="Profile Picture" style="width:72px;height:72px;border-radius:999px;object-fit:cover;border:2px solid var(--accent);" />`
+      : state.profile.avatarPreset === 'GOLDEN_SUN'
+        ? `<img src="../golden-calendar-icon.svg" alt="Golden Sun" style="width:72px;height:72px;border-radius:18px;" />`
+        : `<div style="width:72px;height:72px;border-radius:999px;background:var(--accent-grad);color:#fff;font-weight:900;font-size:1.5rem;display:grid;place-items:center;">${escapeHtml(initials)}</div>`;
+
+    body.innerHTML = `
+      <section class="settings-section">
+        <div class="settings-sec-head"><span class="sec-num">👤</span><strong>Your Golden Calendar Profile</strong></div>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          ${avatarPreviewHtml}
+          <div style="flex:1;min-width:180px;display:flex;flex-direction:column;gap:6px;">
+            <strong>${escapeHtml(state.profile.displayName || 'Golden Calendar User')}</strong>
+            <div class="muted">${escapeHtml(state.profile.email || state.accounts.googleEmail || 'Add your primary email below')}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                📷 Upload Profile Photo
+                <input id="profilePhotoInput" type="file" accept="image/*" hidden />
+              </label>
+              ${state.profile.avatarDataUrl ? '<button id="clearProfilePhotoBtn" class="btn btn-outline btn-sm" type="button">Clear Photo</button>' : ''}
+            </div>
+          </div>
+        </div>
+        <div class="chip-row">
+          ${avatarPresets.map((p) => `<button class="chip-btn ${state.profile.avatarPreset === p.id && !state.profile.avatarDataUrl ? 'active' : ''}" data-avatar-preset="${p.id}" type="button">${escapeHtml(p.label)}</button>`).join('')}
+        </div>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Display Name</span>
+            <input id="profDisplayName" type="text" value="${escapeHtml(state.profile.displayName || '')}" placeholder="Your name" />
+          </label>
+          <label class="field">
+            <span>Username / Handle</span>
+            <input id="profUsername" type="text" value="${escapeHtml(state.profile.username || '')}" placeholder="@aeonzerox" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Primary Email (shown under Golden Calendar in sidebar)</span>
+          <input id="profEmail" type="email" value="${escapeHtml(state.profile.email || state.accounts.googleEmail || '')}" placeholder="you@gmail.com" />
+        </label>
+        <label class="field">
+          <span>Bio / Role / Title</span>
+          <textarea id="profBio" rows="2" placeholder="Product builder, designer, organizer...">${escapeHtml(state.profile.bio || '')}</textarea>
+        </label>
+        <div class="form-row-2">
+          <label class="field">
+            <span>Phone Number</span>
+            <input id="profPhone" type="tel" value="${escapeHtml(state.profile.phone || '')}" placeholder="+1 (555) 000-0000" />
+          </label>
+          <label class="field">
+            <span>Home City / Location</span>
+            <input id="profLocation" type="text" value="${escapeHtml(state.profile.location || '')}" placeholder="San Francisco, CA" />
+          </label>
+        </div>
+        <button id="saveProfileTabBtn" class="btn btn-primary btn-sm" type="button">✓ Save Profile Changes</button>
+      </section>
+    `;
+
+    $('profilePhotoInput')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 160;
+          canvas.height = 160;
+          const ctx = canvas.getContext('2d');
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, 160, 160);
+          state.profile.avatarDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          persist();
+          renderAll();
+          renderSettingsModal();
+          showToast('Updated profile picture ✓');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    $('clearProfilePhotoBtn')?.addEventListener('click', () => {
+      state.profile.avatarDataUrl = '';
+      persist();
+      renderAll();
+      renderSettingsModal();
+    });
+
+    body.querySelectorAll('[data-avatar-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.profile.avatarPreset = btn.dataset.avatarPreset;
+        state.profile.avatarDataUrl = '';
+        persist();
+        renderAll();
+        renderSettingsModal();
+      });
+    });
+
+    $('saveProfileTabBtn')?.addEventListener('click', () => {
+      state.profile.displayName = $('profDisplayName').value.trim();
+      state.profile.username = $('profUsername').value.trim().replace(/^@+/, '');
+      state.profile.email = $('profEmail').value.trim();
+      state.profile.bio = $('profBio').value.trim();
+      state.profile.phone = $('profPhone').value.trim();
+      state.profile.location = $('profLocation').value.trim();
+      if (state.profile.email.toLowerCase().endsWith('@gmail.com') && !state.accounts.googleEmail) {
+        state.accounts.googleEmail = state.profile.email;
+      }
+      persist();
+      renderAll();
+      renderSettingsModal();
+      showToast('Profile saved & updated across Golden Calendar ✓');
+    });
+    return;
+  }
+
   const caps = await detectWebAuthnCapabilities();
   const provider = PASSKEY_PROVIDERS[activePasskeyProvider] || PASSKEY_PROVIDERS.GOOGLE_PASSKEY;
 
@@ -911,7 +1081,18 @@ function wireEvents() {
     closeMobileDrawer();
   };
   $('settingsBtn')?.addEventListener('click', openSettings);
-  $('sidebarAccountCard')?.addEventListener('click', openSettings);
+  $('sidebarAccountCard')?.addEventListener('click', () => {
+    activeSettingsTab = 'PROFILE';
+    openSettings();
+  });
+  $('settingsTabAllBtn')?.addEventListener('click', () => {
+    activeSettingsTab = 'ALL';
+    renderSettingsModal();
+  });
+  $('settingsTabProfileBtn')?.addEventListener('click', () => {
+    activeSettingsTab = 'PROFILE';
+    renderSettingsModal();
+  });
   $('closeSettingsBtn')?.addEventListener('click', () => $('settingsModal').classList.add('hidden'));
   $('closeEventModalBtn')?.addEventListener('click', closeEventModal);
   $('cancelEventBtn')?.addEventListener('click', closeEventModal);

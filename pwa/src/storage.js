@@ -8,7 +8,7 @@ export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
 
 export function createDefaultState(todayIso = toIsoDate(new Date())) {
   return {
-    version: '2.16.0',
+    version: '2.17.0',
     selectedDate: todayIso,
     viewMode: 'AGENDA',
     searchQuery: '',
@@ -32,7 +32,13 @@ export function createDefaultState(todayIso = toIsoDate(new Date())) {
     },
     profile: {
       displayName: 'Golden Calendar User',
-      email: ''
+      username: '',
+      email: '',
+      bio: '',
+      phone: '',
+      location: '',
+      avatarDataUrl: '',
+      avatarPreset: 'GOLDEN_SUN'
     },
     passkeys: [],
     settings: {
@@ -57,6 +63,7 @@ export function createDefaultState(todayIso = toIsoDate(new Date())) {
       condition: 'Clear Sky',
       emoji: '☀️',
       summary: '☀️ 68°F · Clear Sky',
+      dailyByDate: {},
       isLiveSynced: false,
       fetchedAtMs: 0
     }

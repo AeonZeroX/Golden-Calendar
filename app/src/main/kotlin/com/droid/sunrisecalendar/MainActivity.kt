@@ -462,16 +462,30 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             val liveWeather = withContext(Dispatchers.IO) {
-                LiveWeatherService.fetchLiveWeather(
-                    date = date,
+                // Always populate the 7-day window anchored at today first so every day in the upcoming week has accurate data
+                val queryDate = if (LiveWeatherService.isWithinSevenDayForecastWindow(date, state.today)) date else state.today
+                val fetched = LiveWeatherService.fetchLiveWeather(
+                    date = queryDate,
                     locationName = appConfig.weatherLocationName,
                     latitude = appConfig.weatherLatitude,
                     longitude = appConfig.weatherLongitude,
                     useCelsius = appConfig.useCelsius,
                     openWeatherApiKey = appConfig.openWeatherApiKey,
                     allowNetwork = true,
-                    forceRefresh = forceRefresh
+                    forceRefresh = forceRefresh,
+                    referenceToday = state.today
                 )
+                if (queryDate == date) {
+                    fetched
+                } else {
+                    LiveWeatherService.buildBeyondForecastHorizonWeather(
+                        date = date,
+                        referenceToday = state.today,
+                        locationName = appConfig.weatherLocationName,
+                        latitude = appConfig.weatherLatitude,
+                        longitude = appConfig.weatherLongitude
+                    )
+                }
             }
             viewModel.applyFetchedLiveWeather(
                 liveWeather = liveWeather,

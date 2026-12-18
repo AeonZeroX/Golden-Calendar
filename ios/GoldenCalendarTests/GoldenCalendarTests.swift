@@ -50,16 +50,73 @@ final class GoldenCalendarTests: XCTestCase {
         XCTAssertEqual(parsed.first?.location, "Cupertino, CA")
     }
 
+    func testAppleDeviceLayoutResolverSupportsPhoneFoldableAndTablet() {
+        // iPhone Pro compact
+        XCTAssertEqual(
+            AppleDeviceLayoutResolver.resolve(width: 402, height: 874, isRegularHorizontal: false),
+            .iphoneCompact
+        )
+        // Apple Foldable unfolded near-square inner display (e.g., 740x820)
+        XCTAssertEqual(
+            AppleDeviceLayoutResolver.resolve(width: 740, height: 820, isRegularHorizontal: true),
+            .appleFoldable
+        )
+        // iPad Pro / Air wide tablet display
+        XCTAssertEqual(
+            AppleDeviceLayoutResolver.resolve(width: 1194, height: 834, isRegularHorizontal: true),
+            .ipadTablet
+        )
+        // Explicit override works on any device
+        XCTAssertEqual(
+            AppleDeviceLayoutResolver.resolve(width: 402, height: 874, isRegularHorizontal: false, overrideMode: .appleFoldable),
+            .appleFoldable
+        )
+    }
+
+    func testSevenDayWeatherWindowAndUserProfileInitials() {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let day6 = cal.date(byAdding: .day, value: 6, to: today)!
+        let day7 = cal.date(byAdding: .day, value: 7, to: today)!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
+
+        XCTAssertTrue(LiveWeatherService.isWithinSevenDayWindow(today, referenceToday: today))
+        XCTAssertTrue(LiveWeatherService.isWithinSevenDayWindow(day6, referenceToday: today))
+        XCTAssertFalse(LiveWeatherService.isWithinSevenDayWindow(day7, referenceToday: today))
+        XCTAssertFalse(LiveWeatherService.isWithinSevenDayWindow(yesterday, referenceToday: today))
+
+        let beyond = DailyWeather.beyondHorizon(for: day7, referenceToday: today, locationName: "San Francisco, CA")
+        XCTAssertFalse(beyond.isForecastAvailable)
+        XCTAssertTrue(beyond.condition.contains("7 days"))
+
+        let profile = UserProfileData(displayName: "Aeon Zero", username: "aeonzerox", email: "aeon@gmail.com")
+        XCTAssertEqual(profile.initials, "AZ")
+    }
+
     @MainActor
-    func testJumpToTodayUpdatesSelectedDateAndIncrementsNonce() {
+    func testJumpToTodayAndProfileUpdatePersist() {
         let store = CalendarStore()
         let farFuture = Calendar.current.date(byAdding: .month, value: 3, to: Date())!
         store.selectDate(farFuture)
+        XCTAssertFalse(store.selectedDateWeather.isForecastAvailable)
+
         let nonceBefore = store.dateNavigationNonce
-
         store.jumpToToday()
-
         XCTAssertTrue(Calendar.current.isDateInToday(store.selectedDate))
         XCTAssertGreaterThan(store.dateNavigationNonce, nonceBefore)
+        XCTAssertTrue(store.selectedDateWeather.isForecastAvailable)
+
+        store.updateUserProfile(
+            UserProfileData(
+                displayName: "AeonZeroX",
+                username: "aeonzerox",
+                email: "aeon.profile@gmail.com",
+                bio: "Golden Calendar Creator",
+                avatarPreset: "INITIALS_BLUE"
+            )
+        )
+        XCTAssertEqual(store.userProfile.displayName, "AeonZeroX")
+        XCTAssertEqual(store.userProfile.bio, "Golden Calendar Creator")
+        XCTAssertEqual(store.primaryAccountDisplay.email, "aeon.profile@gmail.com")
     }
 }

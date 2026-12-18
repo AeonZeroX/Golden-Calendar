@@ -165,6 +165,107 @@ public struct GoldenEvent: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public enum AppleDeviceFormFactor: String, CaseIterable, Codable, Identifiable, Sendable {
+    case iphoneCompact = "iPhone Compact"
+    case appleFoldable = "Apple Foldable (Unfolded)"
+    case ipadTablet = "iPad Tablet (3-Column)"
+
+    public var id: String { rawValue }
+}
+
+public enum AppleLayoutOverride: String, CaseIterable, Codable, Identifiable, Sendable {
+    case autoDetect = "Auto-Detect"
+    case iphoneCompact = "iPhone View"
+    case appleFoldable = "Apple Foldable UI"
+    case ipadTablet = "iPad Tablet View"
+
+    public var id: String { rawValue }
+}
+
+public enum AppleFoldableThirdPanelDock: String, CaseIterable, Codable, Identifiable, Sendable {
+    case bottomDock = "Bottom Dock"
+    case underCalendar = "Under Calendar"
+    case rightSide = "Right Side"
+    case hidden = "Hidden"
+
+    public var id: String { rawValue }
+}
+
+public enum AppleDeviceLayoutResolver {
+    /// Resolves whether the active iOS window should render iPhone Compact, Apple Foldable (hinge-aware
+    /// dual-pane with dockable 3rd panel), or iPad Tablet (full 3-column desktop/tablet workspace).
+    public static func resolve(
+        width: CGFloat,
+        height: CGFloat,
+        isRegularHorizontal: Bool,
+        overrideMode: AppleLayoutOverride = .autoDetect
+    ) -> AppleDeviceFormFactor {
+        switch overrideMode {
+        case .iphoneCompact: return .iphoneCompact
+        case .appleFoldable: return .appleFoldable
+        case .ipadTablet: return .ipadTablet
+        case .autoDetect:
+            let safeHeight = max(height, 1)
+            let aspect = width / safeHeight
+            if width >= 960 {
+                return .ipadTablet
+            }
+            // Apple Foldable unfolded inner screen: near-square 600..959pt width (0.76..1.32 aspect)
+            if width >= 600 && aspect >= 0.76 && aspect <= 1.32 {
+                return .appleFoldable
+            }
+            if isRegularHorizontal && width >= 740 {
+                return .ipadTablet
+            }
+            return .iphoneCompact
+        }
+    }
+}
+
+public struct UserProfileData: Codable, Equatable, Sendable {
+    public var displayName: String = ""
+    public var username: String = ""
+    public var email: String = ""
+    public var bio: String = ""
+    public var phoneNumber: String = ""
+    public var location: String = ""
+    public var avatarPreset: String = "GOLDEN_SUN"
+    public var avatarImageData: Data? = nil
+
+    public init(
+        displayName: String = "",
+        username: String = "",
+        email: String = "",
+        bio: String = "",
+        phoneNumber: String = "",
+        location: String = "",
+        avatarPreset: String = "GOLDEN_SUN",
+        avatarImageData: Data? = nil
+    ) {
+        self.displayName = displayName
+        self.username = username
+        self.email = email
+        self.bio = bio
+        self.phoneNumber = phoneNumber
+        self.location = location
+        self.avatarPreset = avatarPreset
+        self.avatarImageData = avatarImageData
+    }
+
+    public var initials: String {
+        let src = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty ? (username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? String(email.split(separator: "@").first ?? "")
+                : username)
+            : displayName
+        let parts = src.split { $0 == " " || $0 == "." || $0 == "_" || $0 == "-" }.filter { !$0.isEmpty }
+        if parts.count >= 2, let f1 = parts[0].first, let f2 = parts[1].first {
+            return "\(f1)\(f2)".uppercased()
+        }
+        return src.isEmpty ? "GC" : String(src.prefix(2)).uppercased()
+    }
+}
+
 public struct DailyWeather: Codable, Equatable, Sendable {
     public var locationName: String
     public var currentTempF: Int
@@ -174,6 +275,32 @@ public struct DailyWeather: Codable, Equatable, Sendable {
     public var condition: String
     public var symbolName: String
     public var fetchedAt: Date
+    public var isForecastAvailable: Bool
+    public var horizonNote: String
+
+    public init(
+        locationName: String,
+        currentTempF: Int,
+        morningTempF: Int,
+        afternoonTempF: Int,
+        eveningTempF: Int,
+        condition: String,
+        symbolName: String,
+        fetchedAt: Date,
+        isForecastAvailable: Bool = true,
+        horizonNote: String = ""
+    ) {
+        self.locationName = locationName
+        self.currentTempF = currentTempF
+        self.morningTempF = morningTempF
+        self.afternoonTempF = afternoonTempF
+        self.eveningTempF = eveningTempF
+        self.condition = condition
+        self.symbolName = symbolName
+        self.fetchedAt = fetchedAt
+        self.isForecastAvailable = isForecastAvailable
+        self.horizonNote = horizonNote
+    }
 
     public static let placeholder = DailyWeather(
         locationName: "San Francisco, CA",
@@ -183,8 +310,43 @@ public struct DailyWeather: Codable, Equatable, Sendable {
         eveningTempF: 64,
         condition: "Clear Sky",
         symbolName: "sun.max.fill",
-        fetchedAt: .distantPast
+        fetchedAt: .distantPast,
+        isForecastAvailable: true,
+        horizonNote: "Live 7-day forecast"
     )
+
+    public static func beyondHorizon(
+        for date: Date,
+        referenceToday: Date = Date(),
+        locationName: String
+    ) -> DailyWeather {
+        let cal = Calendar.current
+        let startToday = cal.startOfDay(for: referenceToday)
+        let startTarget = cal.startOfDay(for: date)
+        let daysAhead = cal.dateComponents([.day], from: startToday, to: startTarget).day ?? 0
+        let note: String
+        let cond: String
+        if daysAhead >= 7 {
+            let unlocksIn = max(1, daysAhead - 6)
+            cond = "Forecast available within 7 days"
+            note = "Updates automatically in \(unlocksIn)d when within the 7-day forecast window."
+        } else {
+            cond = "Past date (7-day forecast only)"
+            note = "Live weather predictions cover today through the next 6 days."
+        }
+        return DailyWeather(
+            locationName: locationName,
+            currentTempF: 0,
+            morningTempF: 0,
+            afternoonTempF: 0,
+            eveningTempF: 0,
+            condition: cond,
+            symbolName: "calendar.badge.clock",
+            fetchedAt: Date(),
+            isForecastAvailable: false,
+            horizonNote: note
+        )
+    }
 
     public func formattedTemp(_ tempF: Int, useCelsius: Bool) -> String {
         if useCelsius {

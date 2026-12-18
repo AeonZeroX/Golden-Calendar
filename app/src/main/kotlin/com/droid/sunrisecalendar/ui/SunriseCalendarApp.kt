@@ -1,10 +1,15 @@
 package com.droid.sunrisecalendar.ui
 
 import android.Manifest
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.io.File
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -554,6 +559,9 @@ fun SunriseCalendarApp(
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
                     onUpdateUserProfile = { user, name, email, pass ->
                         viewModel.loginWithUsernamePassword(user, name, email, pass)
+                    },
+                    onUpdateUserProfileDetails = { name, user, email, bio, phone, loc, avatarUri, avatarPreset ->
+                        viewModel.updateUserProfileDetails(name, user, email, bio, phone, loc, avatarUri, avatarPreset)
                     },
                     onOpenSsoLogin = { provider ->
                         viewModel.setSettingsMenuOpen(false)
@@ -1641,6 +1649,7 @@ private fun SunriseAdaptiveWorkspace(
                         .testTag("resizable_calendar_panel")
                 ) {
                     SunriseDualPaneLeftSidebar(
+                        userProfile = state.userProfile,
                         primaryAccountDisplay = state.primaryAccountDisplay,
                         monthGridDates = state.monthGridDates,
                         selectedDate = state.selectedDate,
@@ -2120,7 +2129,59 @@ private fun ActiveCalendarViewContent(
 }
 
 @Composable
+private fun GoldenUserAvatarBadge(
+    userProfile: com.droid.sunrisecalendar.model.SunriseUserProfile,
+    sizeDp: Int = 34
+) {
+    val avatarBitmap = remember(userProfile.avatarUri) {
+        if (userProfile.avatarUri.isNotBlank() && File(userProfile.avatarUri).exists()) {
+            runCatching { BitmapFactory.decodeFile(userProfile.avatarUri)?.asImageBitmap() }.getOrNull()
+        } else null
+    }
+    val gradientColors = when (userProfile.avatarPreset) {
+        "INITIALS_BLUE" -> listOf(Color(0xFF4285F4), Color(0xFF1D4ED8))
+        "INITIALS_TEAL" -> listOf(Color(0xFF00897B), Color(0xFF0D9488))
+        "INITIALS_VIOLET" -> listOf(Color(0xFF7C3AED), Color(0xFFEC4899))
+        "INITIALS_CORAL" -> listOf(Color(0xFFFF5A36), Color(0xFFFFB340))
+        "INITIALS_GOLD" -> listOf(Color(0xFFF59E0B), Color(0xFFFF6D00))
+        else -> listOf(Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF6D00))
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(gradientColors))
+            .testTag("sidebar_user_avatar_badge")
+    ) {
+        if (avatarBitmap != null) {
+            Image(
+                bitmap = avatarBitmap,
+                contentDescription = "User Profile Picture",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (userProfile.avatarPreset != "GOLDEN_SUN") {
+            Text(
+                text = userProfile.initials,
+                fontSize = (sizeDp * 0.4f).sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.WbSunny,
+                contentDescription = "Golden Calendar",
+                tint = Color.White,
+                modifier = Modifier.size((sizeDp * 0.56f).dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun SunriseDualPaneLeftSidebar(
+    userProfile: com.droid.sunrisecalendar.model.SunriseUserProfile = com.droid.sunrisecalendar.model.SunriseUserProfile(),
     primaryAccountDisplay: PrimaryAccountDisplay,
     monthGridDates: List<LocalDate>,
     selectedDate: LocalDate,
@@ -2165,27 +2226,10 @@ private fun SunriseDualPaneLeftSidebar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF6D00))
-                            )
-                        )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.WbSunny,
-                        contentDescription = "Golden Calendar",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                GoldenUserAvatarBadge(userProfile = userProfile, sizeDp = 30)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Golden Calendar",
+                        text = userProfile.displayName.ifBlank { "Golden Calendar" },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -2251,13 +2295,22 @@ private fun SunriseDualPaneLeftSidebar(
                     color = SunriseTextPrimary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("🌅 Morn ${weather.morningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
-                    Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
-                    Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                if (weather.isForecastAvailable) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("🌅 Morn ${weather.morningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                        Text("☀️ Noon ${weather.afternoonTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                        Text("🌙 Eve ${weather.eveningTempF}°", fontSize = 11.sp, color = SunriseTextSecondary)
+                    }
+                } else {
+                    Text(
+                        text = weather.forecastHorizonNote.ifBlank { "Weather predictions cover up to 7 days ahead and update automatically." },
+                        fontSize = 11.sp,
+                        color = SunriseTextSecondary,
+                        modifier = Modifier.testTag("sidebar_weather_horizon_note")
+                    )
                 }
             }
         }
@@ -3658,27 +3711,10 @@ private fun SunriseNavigationDrawerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFFFFE066), Color(0xFFFFB300), Color(0xFFFF6D00))
-                                )
-                            )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.WbSunny,
-                            contentDescription = "Golden Calendar",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    GoldenUserAvatarBadge(userProfile = state.userProfile, sizeDp = 38)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Golden Calendar",
+                            text = state.userProfile.displayName.ifBlank { "Golden Calendar" },
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface

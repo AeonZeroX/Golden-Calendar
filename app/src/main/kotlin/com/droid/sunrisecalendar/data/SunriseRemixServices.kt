@@ -53,6 +53,55 @@ object LiveWeatherService {
     /** Minimum interval between automatic live weather network pulls (1 hour). */
     const val HOURLY_REFRESH_INTERVAL_MS: Long = 60L * 60L * 1000L
 
+    /** Maximum number of days (inclusive: today .. today + 6) with live weather predictions. */
+    const val MAX_FORECAST_DAYS: Int = 7
+
+    fun isWithinSevenDayForecastWindow(
+        date: LocalDate,
+        referenceToday: LocalDate = LocalDate.now()
+    ): Boolean {
+        val deltaDays = java.time.temporal.ChronoUnit.DAYS.between(referenceToday, date)
+        return deltaDays in 0L until MAX_FORECAST_DAYS.toLong()
+    }
+
+    fun buildBeyondForecastHorizonWeather(
+        date: LocalDate,
+        referenceToday: LocalDate = LocalDate.now(),
+        locationName: String = "San Francisco, CA",
+        latitude: Double = 37.7749,
+        longitude: Double = -122.4194
+    ): DailyWeather {
+        val deltaDays = java.time.temporal.ChronoUnit.DAYS.between(referenceToday, date)
+        val note = if (deltaDays >= MAX_FORECAST_DAYS) {
+            val unlocksIn = (deltaDays - (MAX_FORECAST_DAYS - 1)).coerceAtLeast(1)
+            "Forecast unlocks in ${unlocksIn}d · Predictions cover up to 7 days ahead and update automatically"
+        } else {
+            "Past date · Live weather predictions cover the upcoming 7 days"
+        }
+        val shortSummary = if (deltaDays >= MAX_FORECAST_DAYS) {
+            "📅 Forecast available within 7 days · $locationName"
+        } else {
+            "📅 Past date (7-day live forecast only) · $locationName"
+        }
+        return DailyWeather(
+            date = date,
+            morningTempF = 0,
+            afternoonTempF = 0,
+            eveningTempF = 0,
+            condition = WeatherCondition.CLEAR_SKY,
+            summary = shortSummary,
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            humidityPercent = 0,
+            windMph = 0,
+            apiSourceLabel = "7-Day Forecast Window ($locationName)",
+            isLiveSynced = false,
+            isForecastAvailable = false,
+            forecastHorizonNote = note
+        )
+    }
+
     data class CachedLiveWeather(
         val weather: DailyWeather,
         val fetchedAtEpochMs: Long
@@ -324,6 +373,76 @@ object LiveWeatherService {
         )
     }
 
+    /**
+     * Parses a real 7-day daily forecast response from Open-Meteo (`forecast_days=7`) into
+     * per-date `DailyWeather` entries so each day in the current 7-day week receives its exact
+     * meteorological prediction (high, low, morning/afternoon/evening temps & weather condition).
+     */
+    fun parseSevenDayOpenMeteoForecast(
+        json: String,
+        locationName: String = "San Francisco, CA",
+        latitude: Double = 37.7749,
+        longitude: Double = -122.4194,
+        useCelsius: Boolean = false,
+        referenceToday: LocalDate = LocalDate.now()
+    ): Map<LocalDate, DailyWeather> {
+        val rootObj = runCatching { JSONObject(json) }.getOrNull() ?: return emptyMap()
+        val currentObj = rootObj.optJSONObject("current")
+        val dailyObj = rootObj.optJSONObject("daily") ?: return emptyMap()
+        val datesArr = dailyObj.optJSONArray("time") ?: return emptyMap()
+        val maxArr = dailyObj.optJSONArray("temperature_2m_max")
+        val minArr = dailyObj.optJSONArray("temperature_2m_min")
+        val codeArr = dailyObj.optJSONArray("weather_code")
+
+        val currentTempF = currentObj?.takeIf { it.has("temperature_2m") }
+            ?.optDouble("temperature_2m", Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt()
+        val currentHumidity = currentObj?.takeIf { it.has("relative_humidity_2m") }
+            ?.optDouble("relative_humidity_2m", Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt() ?: 60
+        val currentWind = currentObj?.takeIf { it.has("wind_speed_10m") }
+            ?.optDouble("wind_speed_10m", Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt() ?: 8
+        val currentCode = currentObj?.takeIf { it.has("weather_code") }
+            ?.optInt("weather_code", -1)?.takeIf { it >= 0 }
+
+        val result = linkedMapOf<LocalDate, DailyWeather>()
+        val count = minOf(datesArr.length(), MAX_FORECAST_DAYS)
+        for (i in 0 until count) {
+            val dateStr = datesArr.optString(i, "")
+            val parsedDate = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: continue
+            if (!isWithinSevenDayForecastWindow(parsedDate, referenceToday)) continue
+            val isToday = parsedDate == referenceToday
+            val maxF = maxArr?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt()
+                ?: currentTempF ?: 68
+            val minF = minArr?.optDouble(i, Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt()
+                ?: (maxF - 10)
+            val displayTempF = if (isToday && currentTempF != null) currentTempF else maxF
+            val code = if (isToday && currentCode != null) {
+                currentCode
+            } else {
+                codeArr?.optInt(i, -1)?.takeIf { it >= 0 } ?: 1
+            }
+            val condition = mapWmoCodeToCondition(code)
+            val formattedTemp = CalendarDateUtils.formatTemperature(displayTempF, useCelsius)
+            result[parsedDate] = DailyWeather(
+                date = parsedDate,
+                morningTempF = minF,
+                afternoonTempF = maxF,
+                eveningTempF = ((minF + maxF) / 2),
+                condition = condition,
+                summary = "${condition.symbol} $formattedTemp · ${condition.label} · $locationName",
+                locationName = locationName,
+                latitude = latitude,
+                longitude = longitude,
+                humidityPercent = currentHumidity,
+                windMph = currentWind,
+                apiSourceLabel = "Open-Meteo 7-Day Live Forecast ($locationName)",
+                isLiveSynced = true,
+                isForecastAvailable = true,
+                forecastHorizonNote = if (isToday) "Live today" else "7-day forecast (${parsedDate.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }})"
+            )
+        }
+        return result
+    }
+
     fun parseFreeWeatherJson(
         json: String,
         date: LocalDate,
@@ -332,6 +451,16 @@ object LiveWeatherService {
         longitude: Double = -122.4194,
         useCelsius: Boolean = false
     ): DailyWeather {
+        val sevenDay = parseSevenDayOpenMeteoForecast(
+            json = json,
+            locationName = locationName,
+            latitude = latitude,
+            longitude = longitude,
+            useCelsius = useCelsius,
+            referenceToday = date
+        )
+        sevenDay[date]?.let { return it }
+
         val rootObj = runCatching { JSONObject(json) }.getOrNull()
         val currentObj = rootObj?.optJSONObject("current")
         val dailyObj = rootObj?.optJSONObject("daily")
@@ -365,7 +494,8 @@ object LiveWeatherService {
             humidityPercent = humidity,
             windMph = windSpeed,
             apiSourceLabel = "OpenWeather / Open-Meteo Live ($locationName)",
-            isLiveSynced = true
+            isLiveSynced = true,
+            isForecastAvailable = true
         )
     }
 
@@ -378,8 +508,20 @@ object LiveWeatherService {
         openWeatherApiKey: String = "",
         allowNetwork: Boolean = false,
         forceRefresh: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        referenceToday: LocalDate = LocalDate.now()
     ): DailyWeather {
+        // Strict 7-day forecast horizon: dates beyond today + 6 (or in the past) do not fabricate predictions.
+        if (!isWithinSevenDayForecastWindow(date, referenceToday)) {
+            return buildBeyondForecastHorizonWeather(
+                date = date,
+                referenceToday = referenceToday,
+                locationName = locationName,
+                latitude = latitude,
+                longitude = longitude
+            )
+        }
+
         val cached = getCachedLiveWeather(date, latitude, longitude, useCelsius)
         val isFresh = cached != null && (nowMs - cached.fetchedAtEpochMs) < HOURLY_REFRESH_INTERVAL_MS
         if (!forceRefresh && isFresh) {
@@ -387,7 +529,29 @@ object LiveWeatherService {
         }
 
         if (allowNetwork && (forceRefresh || !isFresh)) {
-            if (openWeatherApiKey.isNotBlank()) {
+            val freeSevenDay = runCatching {
+                val endpoint =
+                    "https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=$MAX_FORECAST_DAYS"
+                val body = httpGet(endpoint)
+                val parsedMap = parseSevenDayOpenMeteoForecast(
+                    json = body,
+                    locationName = locationName,
+                    latitude = latitude,
+                    longitude = longitude,
+                    useCelsius = useCelsius,
+                    referenceToday = referenceToday
+                )
+                parsedMap.values.forEach { dayWeather ->
+                    cacheLiveWeather(dayWeather, useCelsius, nowMs)
+                }
+                parsedMap[date] ?: parseFreeWeatherJson(body, date, locationName, latitude, longitude, useCelsius)
+            }.getOrNull()
+            if (freeSevenDay != null) {
+                cacheLiveWeather(freeSevenDay, useCelsius, nowMs)
+                return freeSevenDay
+            }
+
+            if (openWeatherApiKey.isNotBlank() && date == referenceToday) {
                 val openWeatherResult = runCatching {
                     val endpoint =
                         "https://api.openweathermap.org/data/2.5/weather?lat=$latitude&lon=$longitude&units=imperial&appid=${openWeatherApiKey.trim()}"
@@ -400,17 +564,6 @@ object LiveWeatherService {
                     return openWeatherResult
                 }
             }
-
-            val freeApiResult = runCatching {
-                val endpoint =
-                    "https://api.open-meteo.com/v1/forecast?latitude=$latitude&longitude=$longitude&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto"
-                val body = httpGet(endpoint)
-                parseFreeWeatherJson(body, date, locationName, latitude, longitude, useCelsius)
-            }.getOrNull()
-            if (freeApiResult != null) {
-                cacheLiveWeather(freeApiResult, useCelsius, nowMs)
-                return freeApiResult
-            }
         }
 
         if (cached != null) {
@@ -420,7 +573,7 @@ object LiveWeatherService {
         val sourceLabel = if (openWeatherApiKey.isNotBlank()) {
             "OpenWeather API (${locationName})"
         } else {
-            "OpenWeather / Free Weather API (${locationName})"
+            "Open-Meteo 7-Day Forecast (${locationName})"
         }
         return CalendarDateUtils.getWeatherForDate(
             date = date,
@@ -438,7 +591,7 @@ object LiveWeatherService {
             connectTimeout = timeoutMs
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "GoldenCalendar/2.16.0 (Android Weather)")
+            setRequestProperty("User-Agent", "GoldenCalendar/2.17.0 (Android Weather)")
         }
         return try {
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -899,7 +1052,7 @@ object ICalParserAndExporter {
         val sb = StringBuilder()
         sb.appendLine("BEGIN:VCALENDAR")
         sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.16.0//EN")
+        sb.appendLine("PRODID:-//Golden Calendar//Calendar v2.17.0//EN")
         sb.appendLine("CALSCALE:GREGORIAN")
         sb.appendLine("METHOD:PUBLISH")
         sb.appendLine("X-WR-CALNAME:$calendarName")
@@ -1742,7 +1895,7 @@ object SunriseCalendarShareService {
     const val APK_DOWNLOAD_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest/download/Golden-Calendar-release.apk"
     const val RELEASES_URL = "https://github.com/AeonZeroX/Golden-Calendar/releases/latest"
 
-    fun buildAppShareMessage(versionLabel: String = "v2.16.0"): String = buildString {
+    fun buildAppShareMessage(versionLabel: String = "v2.17.0"): String = buildString {
         appendLine("Check out Golden Calendar ($versionLabel) for Android, Pixel, Foldables, Pixel Watch & Googlebook!")
         appendLine("Unified Google Calendar, Microsoft 365 Outlook, Facebook Events, Instagram & Threads SSO, Google Maps mini-maps, hourly live weather & resizable panels.")
         appendLine()

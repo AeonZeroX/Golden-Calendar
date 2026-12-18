@@ -1946,7 +1946,8 @@ class SunriseCalendarTest {
             longitude = -97.7431,
             useCelsius = false,
             allowNetwork = false,
-            nowMs = t0 + 30L * 60L * 1000L
+            nowMs = t0 + 30L * 60L * 1000L,
+            referenceToday = anchorDate
         )
         assertTrue(cachedHit.isLiveSynced)
         assertTrue(cachedHit.summary.contains("74°F"))
@@ -2597,5 +2598,55 @@ class SunriseCalendarTest {
         assertTrue(vm.uiState.value.userProfile.hasPrimaryPasskey)
         assertTrue(vm.uiState.value.passkeyCredentials.any { it.credentialId == "webauthn-google-1234" })
         assertTrue(vm.uiState.value.lastPasskeyStatusMessage.contains("Google Passkeys"))
+    }
+
+    @Test
+    fun sevenDayWeatherForecastWindow_andUserProfileCustomizationWorkAccurately() {
+        // 1. Strict 7-day forecast horizon: days 0..6 available, day 7+ and past dates unavailable
+        assertTrue(com.droid.sunrisecalendar.data.LiveWeatherService.isWithinSevenDayForecastWindow(anchorDate, anchorDate))
+        assertTrue(com.droid.sunrisecalendar.data.LiveWeatherService.isWithinSevenDayForecastWindow(anchorDate.plusDays(6), anchorDate))
+        assertFalse(com.droid.sunrisecalendar.data.LiveWeatherService.isWithinSevenDayForecastWindow(anchorDate.plusDays(7), anchorDate))
+        assertFalse(com.droid.sunrisecalendar.data.LiveWeatherService.isWithinSevenDayForecastWindow(anchorDate.minusDays(1), anchorDate))
+
+        val beyondWeather = com.droid.sunrisecalendar.data.LiveWeatherService.fetchLiveWeather(
+            date = anchorDate.plusDays(12),
+            locationName = "San Francisco, CA",
+            latitude = 37.7749,
+            longitude = -122.4194,
+            allowNetwork = false,
+            referenceToday = anchorDate
+        )
+        assertFalse(beyondWeather.isForecastAvailable)
+        assertTrue(beyondWeather.summary.contains("7 days"))
+        assertTrue(beyondWeather.forecastHorizonNote.contains("7 days"))
+
+        // 2. ViewModel user profile customization updates profile picture preset, bio, phone, location & sidebar email
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        vm.updateUserProfileDetails(
+            displayName = "Aeon Zero",
+            username = "@aeonzerox",
+            email = "aeon.zero@gmail.com",
+            bio = "Golden Calendar Architect",
+            phoneNumber = "+1-555-0199",
+            location = "San Francisco, CA",
+            avatarUri = "",
+            avatarPreset = "INITIALS_BLUE"
+        )
+        val profile = vm.uiState.value.userProfile
+        assertEquals("Aeon Zero", profile.displayName)
+        assertEquals("aeonzerox", profile.username)
+        assertEquals("aeon.zero@gmail.com", profile.email)
+        assertEquals("Golden Calendar Architect", profile.bio)
+        assertEquals("AZ", profile.initials)
+        assertEquals("INITIALS_BLUE", profile.avatarPreset)
+        assertEquals("aeon.zero@gmail.com", vm.uiState.value.primaryAccountDisplay.email)
+        assertTrue(vm.uiState.value.primaryAccountDisplay.isGoogleGmail)
+
+        // Selecting a date beyond 7 days updates selectedDateWeather to unavailable rather than fabricating temps
+        vm.selectDate(anchorDate.plusDays(10))
+        assertFalse(vm.uiState.value.selectedDateWeather.isForecastAvailable)
+        vm.jumpToToday()
+        assertTrue(vm.uiState.value.selectedDateWeather.isForecastAvailable)
     }
 }

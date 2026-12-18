@@ -1192,4 +1192,70 @@ class SunriseSqliteAndWidgetIntegrationTest {
             triggeredProviders
         )
     }
+
+    @Test
+    fun settingsProfileTab_customizesUserAccountAndSevenDayOpenMeteoForecastMapsExactDates() {
+        // 1. Parse real 7-day Open-Meteo JSON and verify each day in the week gets its exact forecast
+        val sampleJson = """
+            {
+              "current": { "temperature_2m": 67.2, "relative_humidity_2m": 58, "wind_speed_10m": 8.4, "weather_code": 0 },
+              "daily": {
+                "time": [
+                  "$anchorDate",
+                  "${anchorDate.plusDays(1)}",
+                  "${anchorDate.plusDays(2)}",
+                  "${anchorDate.plusDays(3)}",
+                  "${anchorDate.plusDays(4)}",
+                  "${anchorDate.plusDays(5)}",
+                  "${anchorDate.plusDays(6)}"
+                ],
+                "temperature_2m_max": [70.0, 64.0, 57.0, 61.0, 66.0, 72.0, 75.0],
+                "temperature_2m_min": [54.0, 50.0, 47.0, 49.0, 52.0, 55.0, 58.0],
+                "weather_code": [0, 2, 61, 3, 1, 0, 0]
+              }
+            }
+        """.trimIndent()
+        val parsedMap = com.droid.sunrisecalendar.data.LiveWeatherService.parseSevenDayOpenMeteoForecast(
+            json = sampleJson,
+            locationName = "San Francisco, CA",
+            referenceToday = anchorDate
+        )
+        assertEquals(7, parsedMap.size)
+        val day2 = parsedMap[anchorDate.plusDays(2)]
+        assertNotNull(day2)
+        assertEquals(57, day2!!.afternoonTempF)
+        assertEquals(com.droid.sunrisecalendar.model.WeatherCondition.LIGHT_RAIN, day2.condition)
+        assertTrue(day2.isForecastAvailable)
+
+        // 2. Verify Settings Profile Tab UI lets the user customize name, email, bio, preset & persists to state
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val viewModel = CalendarViewModel(repo, initialDate = anchorDate)
+        viewModel.completeOnboarding()
+        viewModel.setSettingsMenuOpen(true)
+
+        composeTestRule.setContent {
+            SunriseCalendarTheme {
+                SunriseCalendarApp(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_tab_profile").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_profile_tab_content").assertExists()
+        composeTestRule.onNodeWithTag("settings_profile_pick_photo_button").assertExists()
+
+        composeTestRule.onNodeWithTag("settings_profile_preset_INITIALS_TEAL").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("settings_profile_display_name_input").performScrollTo().performTextInput("AeonZeroX")
+        composeTestRule.onNodeWithTag("settings_profile_email_input").performScrollTo().performTextInput("aeon.tab@gmail.com")
+        composeTestRule.onNodeWithTag("settings_profile_bio_input").performScrollTo().performTextInput("Lead Mobile Engineer")
+        composeTestRule.onNodeWithTag("settings_profile_save_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_profile_saved_banner").assertExists()
+        assertEquals("AeonZeroX", viewModel.uiState.value.userProfile.displayName)
+        assertEquals("aeon.tab@gmail.com", viewModel.uiState.value.userProfile.email)
+        assertEquals("Lead Mobile Engineer", viewModel.uiState.value.userProfile.bio)
+        assertEquals("INITIALS_TEAL", viewModel.uiState.value.userProfile.avatarPreset)
+    }
 }
