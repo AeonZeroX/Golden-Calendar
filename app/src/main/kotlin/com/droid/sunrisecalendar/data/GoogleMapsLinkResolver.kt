@@ -62,6 +62,95 @@ object GoogleMapsLinkResolver {
     private val LAT_LNG_PAIR_REGEX = Regex("""^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$""")
     private val GEO_URI_REGEX = Regex("""^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\?q=(.+))?$""", RegexOption.IGNORE_CASE)
 
+    private val VIRTUAL_LOCATION_KEYWORDS = listOf(
+        "zoom.us",
+        "meet.google.com",
+        "teams.microsoft.com",
+        "webex.com",
+        "facetime",
+        "slack huddle",
+        "discord",
+        "google meet",
+        "microsoft teams",
+        "zoom meeting",
+        "zoom call",
+        "video call",
+        "phone call",
+        "online only",
+        "virtual event",
+        "online event",
+        "remote"
+    )
+
+    /** True when [text] represents a map link (`http(s)` Google Maps URL or `geo:` URI). */
+    fun isMapUrl(text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isBlank()) return false
+        return MAPS_URL_REGEX.find(clean)?.value?.length == cleanExtractedUrl(clean).length ||
+            clean.startsWith("geo:", ignoreCase = true) ||
+            clean.contains("google.com/maps", ignoreCase = true) ||
+            clean.contains("maps.google.", ignoreCase = true) ||
+            clean.contains("maps.app.goo.gl/", ignoreCase = true) ||
+            clean.contains("goo.gl/maps/", ignoreCase = true) ||
+            clean.contains("g.co/maps/", ignoreCase = true)
+    }
+
+    /** True when [text] looks like a purely virtual/online location with no physical street address. */
+    fun isVirtualLocation(text: String): Boolean {
+        val lower = text.trim().lowercase()
+        if (lower.isBlank()) return false
+        if (MAPS_URL_REGEX.containsMatchIn(lower)) return false
+        if (lower == "online" || lower == "virtual" || lower == "zoom" || lower == "tbd" || lower == "n/a") {
+            return true
+        }
+        return VIRTUAL_LOCATION_KEYWORDS.any { kw -> kw in lower }
+    }
+
+    /**
+     * Scans an event for either an explicit Google Maps / `geo:` link OR a plain physical location/address.
+     * Returns null only when the event has no location or a virtual-only location (e.g. Zoom / Teams / Online).
+     */
+    fun extractMapLocationFromEvent(event: CalendarEvent): String? {
+        extractGoogleMapsUrlFromEvent(event)?.let { return it }
+        val plain = event.location.trim()
+        if (plain.isNotBlank() && !isVirtualLocation(plain)) {
+            return plain
+        }
+        return null
+    }
+
+    /**
+     * Builds a standard Android `geo:` intent URI that automatically opens Google Maps or any other
+     * mapping app installed on the user's device (e.g., Waze, OsmAnd, Magic Earth, Organic Maps).
+     */
+    fun buildGeoUri(location: ResolvedMapLocation): String {
+        val label = location.placeLabel.trim().ifBlank { "Event Location" }
+        val encodedLabel = runCatching { URLEncoder.encode(label, "UTF-8") }.getOrDefault(label.replace(" ", "+"))
+        return if (location.hasCoordinates) {
+            val lat = location.latitude!!
+            val lng = location.longitude!!
+            "geo:$lat,$lng?q=$lat,$lng($encodedLabel)"
+        } else {
+            "geo:0,0?q=$encodedLabel"
+        }
+    }
+
+    /** Builds a web fallback Google Maps HTTPS URL when no `geo:` handler app is installed. */
+    fun buildBrowserMapsUrl(location: ResolvedMapLocation): String {
+        if (location.resolvedUrl.startsWith("https://", ignoreCase = true) ||
+            location.resolvedUrl.startsWith("http://", ignoreCase = true)
+        ) {
+            return location.resolvedUrl
+        }
+        return if (location.hasCoordinates) {
+            "https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}"
+        } else {
+            val encoded = runCatching { URLEncoder.encode(location.placeLabel, "UTF-8") }
+                .getOrDefault(location.placeLabel.replace(" ", "+"))
+            "https://www.google.com/maps/search/?api=1&query=$encoded"
+        }
+    }
+
     /** Scans an event's location, meeting URL, description, and custom notes for a Google Maps link. */
     fun extractGoogleMapsUrlFromEvent(event: CalendarEvent): String? {
         val candidates = listOf(
@@ -92,6 +181,23 @@ object GoogleMapsLinkResolver {
     fun parseGoogleMapsUrl(url: String, originalUrl: String = url): ResolvedMapLocation? {
         val clean = cleanExtractedUrl(url)
         if (clean.isBlank()) return null
+
+        // If this is a plain text address / venue (not a URL), wrap it as a query-based map location
+        if (!clean.startsWith("http://", ignoreCase = true) &&
+            !clean.startsWith("https://", ignoreCase = true) &&
+            !clean.startsWith("geo:", ignoreCase = true)
+        ) {
+            val encoded = runCatching { URLEncoder.encode(clean, "UTF-8") }.getOrDefault(clean.replace(" ", "+"))
+            return ResolvedMapLocation(
+                originalUrl = originalUrl,
+                resolvedUrl = "https://www.google.com/maps/search/?api=1&query=$encoded",
+                placeLabel = clean,
+                latitude = null,
+                longitude = null,
+                zoom = 15,
+                wasShortLinkResolved = false
+            )
+        }
 
         // Handle geo:lat,lng?q=Label
         val geoMatch = GEO_URI_REGEX.find(clean)
@@ -244,7 +350,7 @@ object GoogleMapsLinkResolver {
                 instanceFollowRedirects = false
                 connectTimeout = 6000
                 readTimeout = 6000
-                setRequestProperty("User-Agent", "GoldenCalendar/2.15.0")
+                setRequestProperty("User-Agent", "GoldenCalendar/2.22.0")
             }
             try {
                 val code = conn.responseCode
@@ -268,7 +374,7 @@ object GoogleMapsLinkResolver {
         val resp = HttpJson.request(
             url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=$encoded",
             method = "GET",
-            extraHeaders = mapOf("User-Agent" to "GoldenCalendar/2.15.0 (Android Calendar App)"),
+            extraHeaders = mapOf("User-Agent" to "GoldenCalendar/2.22.0 (Android Calendar App)"),
             timeoutMs = 7000
         )
         if (resp.code !in 200..299 || resp.body.isBlank()) return null

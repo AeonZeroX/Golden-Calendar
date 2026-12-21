@@ -583,6 +583,14 @@ private struct EventInspectorContent: View {
                 if !event.notes.isEmpty { Text(event.notes).font(.body) }
             }
 
+            if event.hasMapLocation {
+                Section("Location & Mini Map") {
+                    EventMiniMapView(event: event)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
+                }
+            }
+
             Section("RSVP") {
                 Picker("RSVP", selection: Binding(
                     get: { event.rsvpStatus },
@@ -599,9 +607,21 @@ private struct EventInspectorContent: View {
                 Link(destination: event.resolvedExternalURL) {
                     Label("Open in \(event.platform.shortLabel)", systemImage: "arrow.up.right.square")
                 }
-                if let mapsUrl = event.resolvedMapsURL {
-                    Link(destination: mapsUrl) {
-                        Label("Directions in Apple Maps (\(event.location))", systemImage: "map.fill")
+                if event.hasMapLocation {
+                    Button {
+                        openInPreferredMapsApp(for: event)
+                    } label: {
+                        Label("Open in Google Maps / Maps", systemImage: "map.fill")
+                    }
+                    if let appleURL = event.appleMapsURL {
+                        Link(destination: appleURL) {
+                            Label("Open in Apple Maps", systemImage: "location.fill")
+                        }
+                    }
+                    if let gmapsWeb = event.googleMapsWebURL {
+                        Link(destination: gmapsWeb) {
+                            Label("Open in Google Maps (Web)", systemImage: "globe")
+                        }
                     }
                 }
                 Button("Edit Event", action: onEdit)

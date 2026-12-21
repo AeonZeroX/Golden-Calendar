@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "2.19.0"
-    CURRENT_PROJECT_VERSION: "31"
+    MARKETING_VERSION: "2.22.0"
+    CURRENT_PROJECT_VERSION: "34"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
 
@@ -28,6 +28,13 @@ targets:
         embed: true
       - target: GoldenCalendarWatch
         embed: true
+    info:
+      path: GoldenCalendar/Info.plist
+      properties:
+        LSApplicationQueriesSchemes:
+          - comgooglemaps
+          - waze
+          - geo
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.droid.sunrisecalendar.ios

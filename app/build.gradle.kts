@@ -19,8 +19,8 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 26
     targetSdk = 36
-    versionCode = 33
-    versionName = "2.21.0"
+    versionCode = 34
+    versionName = "2.22.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")

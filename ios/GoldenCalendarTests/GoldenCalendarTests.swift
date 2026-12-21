@@ -197,4 +197,41 @@ final class GoldenCalendarTests: XCTestCase {
         )
         XCTAssertTrue(snoozeMsg.contains("10 min"))
     }
+
+    func testEventMiniMapAndExternalMapsAppURLs() {
+        let now = Date()
+        let plainAddress = GoldenEvent(
+            title: "Coffee Meetup",
+            startDate: now,
+            endDate: now.addingTimeInterval(3600),
+            location: "Ferry Building, San Francisco, CA"
+        )
+        XCTAssertTrue(plainAddress.hasMapLocation)
+        XCTAssertFalse(plainAddress.isVirtualLocation)
+        XCTAssertTrue(plainAddress.googleMapsAppURL?.absoluteString.hasPrefix("comgooglemaps://?q=") == true)
+        XCTAssertTrue(plainAddress.wazeAppURL?.absoluteString.hasPrefix("waze://?q=") == true)
+        XCTAssertTrue(plainAddress.appleMapsURL?.absoluteString.hasPrefix("https://maps.apple.com/?q=") == true)
+        XCTAssertTrue(plainAddress.googleMapsWebURL?.absoluteString.contains("google.com/maps/search") == true)
+
+        let coordsEvent = GoldenEvent(
+            title: "Park Picnic",
+            startDate: now,
+            endDate: now.addingTimeInterval(3600),
+            location: "https://www.google.com/maps/place/Golden+Gate+Park/@37.7694,-122.4862,15z"
+        )
+        XCTAssertTrue(coordsEvent.hasMapLocation)
+        XCTAssertEqual(coordsEvent.embeddedMapCoordinates?.latitude ?? 0, 37.7694, accuracy: 0.0001)
+        XCTAssertEqual(coordsEvent.embeddedMapCoordinates?.longitude ?? 0, -122.4862, accuracy: 0.0001)
+        XCTAssertTrue(coordsEvent.googleMapsAppURL?.absoluteString.contains("37.7694,-122.4862") == true)
+
+        let virtualEvent = GoldenEvent(
+            title: "Remote Standup",
+            startDate: now,
+            endDate: now.addingTimeInterval(1800),
+            location: "Microsoft Teams Meeting"
+        )
+        XCTAssertTrue(virtualEvent.isVirtualLocation)
+        XCTAssertFalse(virtualEvent.hasMapLocation)
+        XCTAssertNil(virtualEvent.resolvedMapsURL)
+    }
 }

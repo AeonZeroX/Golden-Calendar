@@ -154,14 +154,150 @@ public struct GoldenEvent: Identifiable, Codable, Equatable, Sendable {
     }
 
     public var resolvedMapsURL: URL? {
+        guard let query = mapSearchQuery else { return nil }
+        if let extracted = extractedMapsURL,
+           extracted.scheme?.lowercased() == "http" || extracted.scheme?.lowercased() == "https" {
+            return extracted
+        }
+        if let coords = embeddedMapCoordinates {
+            return URL(string: "https://maps.apple.com/?ll=\(coords.latitude),\(coords.longitude)&q=\(Self.percentEncode(query))")
+        }
+        return URL(string: "https://maps.apple.com/?q=\(Self.percentEncode(query))")
+    }
+
+    public var isVirtualLocation: Bool {
+        let lower = location.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+        if Self.firstMapsURL(in: lower) != nil { return false }
+        let virtualExact = ["online", "virtual", "zoom", "tbd", "n/a"]
+        if virtualExact.contains(lower) { return true }
+        let virtualKeywords = [
+            "zoom.us", "meet.google.com", "teams.microsoft.com", "webex.com",
+            "facetime", "slack huddle", "discord", "google meet",
+            "microsoft teams", "zoom meeting", "zoom call", "video call",
+            "phone call", "online only", "virtual event", "online event", "remote"
+        ]
+        return virtualKeywords.contains { lower.contains($0) }
+    }
+
+    public var extractedMapsURL: URL? {
+        for text in [location, meetingURL, notes] {
+            if let found = Self.firstMapsURL(in: text), let url = URL(string: found) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    public var hasMapLocation: Bool {
+        return mapSearchQuery != nil
+    }
+
+    public var mapSearchQuery: String? {
         let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !loc.isEmpty else { return nil }
-        let lower = loc.lowercased()
-        if lower.contains("zoom") || lower.contains("teams") || lower.contains("online") {
+        if !loc.isEmpty && !isVirtualLocation {
+            if let coords = embeddedMapCoordinates, Self.firstMapsURL(in: loc) != nil {
+                return String(format: "%.5f,%.5f", coords.latitude, coords.longitude)
+            }
+            return loc
+        }
+        if let url = extractedMapsURL {
+            return Self.extractPlaceLabel(from: url) ?? url.absoluteString
+        }
+        return nil
+    }
+
+    public var embeddedMapCoordinates: (latitude: Double, longitude: Double)? {
+        guard let url = extractedMapsURL else { return nil }
+        return Self.extractCoordinates(from: url.absoluteString)
+    }
+
+    public var googleMapsAppURL: URL? {
+        if let coords = embeddedMapCoordinates {
+            return URL(string: "comgooglemaps://?q=\(coords.latitude),\(coords.longitude)&center=\(coords.latitude),\(coords.longitude)&zoom=15")
+        }
+        guard let query = mapSearchQuery else { return nil }
+        return URL(string: "comgooglemaps://?q=\(Self.percentEncode(query))")
+    }
+
+    public var googleMapsWebURL: URL? {
+        if let coords = embeddedMapCoordinates {
+            return URL(string: "https://www.google.com/maps/search/?api=1&query=\(coords.latitude),\(coords.longitude)")
+        }
+        guard let query = mapSearchQuery else { return nil }
+        return URL(string: "https://www.google.com/maps/search/?api=1&query=\(Self.percentEncode(query))")
+    }
+
+    public var wazeAppURL: URL? {
+        if let coords = embeddedMapCoordinates {
+            return URL(string: "waze://?ll=\(coords.latitude),\(coords.longitude)&navigate=yes")
+        }
+        guard let query = mapSearchQuery else { return nil }
+        return URL(string: "waze://?q=\(Self.percentEncode(query))&navigate=yes")
+    }
+
+    public var appleMapsURL: URL? {
+        if let coords = embeddedMapCoordinates {
+            let label = Self.percentEncode(mapSearchQuery ?? "Event Location")
+            return URL(string: "https://maps.apple.com/?ll=\(coords.latitude),\(coords.longitude)&q=\(label)")
+        }
+        guard let query = mapSearchQuery else { return nil }
+        return URL(string: "https://maps.apple.com/?q=\(Self.percentEncode(query))")
+    }
+
+    private static func percentEncode(_ raw: String) -> String {
+        raw.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? raw
+    }
+
+    private static func firstMapsURL(in text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        let pattern = #"(?:https?://(?:www\.|m\.)?(?:google\.[a-z.]+/maps[^\s<>"'\)]*|maps\.google\.[a-z.]+/[^\s<>"'\)]*|maps\.app\.goo\.gl/[^\s<>"'\)]*|goo\.gl/maps/[^\s<>"'\)]*|maps\.apple\.com/[^\s<>"'\)]*)|geo:[-+]?\d+(?:\.\d+)?,[-+]?\d+(?:\.\d+)?[^\s<>"'\)]*)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
         }
-        let encoded = loc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? loc
-        return URL(string: "https://maps.apple.com/?q=\(encoded)")
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range),
+              let matchRange = Range(match.range, in: text) else {
+            return nil
+        }
+        return String(text[matchRange]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;)]>\"'"))
+    }
+
+    private static func extractCoordinates(from raw: String) -> (latitude: Double, longitude: Double)? {
+        let patterns = [
+            #"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)"#,
+            #"@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"#,
+            #"^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"#,
+            #"[?&](?:q|query|ll|center|destination|daddr)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let range = NSRange(raw.startIndex..., in: raw)
+            if let match = regex.firstMatch(in: raw, options: [], range: range),
+               let latRange = Range(match.range(at: 1), in: raw),
+               let lngRange = Range(match.range(at: 2), in: raw),
+               let lat = Double(raw[latRange]),
+               let lng = Double(raw[lngRange]),
+               (-85.0511...85.0511).contains(lat),
+               (-180.0...180.0).contains(lng) {
+                return (lat, lng)
+            }
+        }
+        return nil
+    }
+
+    private static func extractPlaceLabel(from url: URL) -> String? {
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let q = components.queryItems?.first(where: { ["q", "query", "destination", "daddr"].contains($0.name.lowercased()) })?.value,
+           !q.isEmpty {
+            return q.replacingOccurrences(of: "+", with: " ")
+        }
+        let path = url.path
+        if let range = path.range(of: #"/maps/(?:place|search)/([^/?#@]+)"#, options: [.regularExpression, .caseInsensitive]) {
+            let segment = String(path[range]).split(separator: "/").last.map(String.init) ?? ""
+            return segment.removingPercentEncoding?.replacingOccurrences(of: "+", with: " ")
+        }
+        return nil
     }
 }
 

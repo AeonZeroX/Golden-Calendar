@@ -2902,4 +2902,43 @@ class SunriseCalendarTest {
         assertFalse(vm.uiState.value.appCustomization.contactsBirthdaysLinked)
         assertEquals(0, repo.rawEvents.value.count { it.id.startsWith(bdaySvc.ID_PREFIX) })
     }
+
+    @Test
+    fun miniMap_showsForPlainLocations_skipsVirtual_andBuildsGeoIntents() {
+        val resolver = com.droid.sunrisecalendar.data.GoogleMapsLinkResolver
+
+        val plainAddressEvent = CalendarEvent(
+            id = "loc-plain-1",
+            title = "Coffee Meetup",
+            date = anchorDate,
+            startTime = LocalTime.of(10, 0),
+            endTime = LocalTime.of(11, 0),
+            location = "Ferry Building, San Francisco, CA"
+        )
+        val extracted = resolver.extractMapLocationFromEvent(plainAddressEvent)
+        assertEquals("Ferry Building, San Francisco, CA", extracted)
+        val parsedPlain = resolver.parseGoogleMapsUrl(extracted!!)
+        assertNotNull(parsedPlain)
+        val geoPlain = resolver.buildGeoUri(parsedPlain!!)
+        assertTrue(geoPlain.startsWith("geo:0,0?q="))
+        assertTrue(geoPlain.contains("Ferry"))
+        assertTrue(resolver.buildBrowserMapsUrl(parsedPlain).contains("google.com/maps/search"))
+
+        val coordsLoc = resolver.parseGoogleMapsUrl("https://www.google.com/maps/@37.7749,-122.4194,15z")!!
+        val geoCoords = resolver.buildGeoUri(coordsLoc)
+        assertTrue(geoCoords.startsWith("geo:37.7749,-122.4194?q=37.7749,-122.4194("))
+
+        val virtualEvent = plainAddressEvent.copy(id = "loc-virtual-1", location = "Zoom Meeting")
+        assertTrue(resolver.isVirtualLocation(virtualEvent.location))
+        assertNull(resolver.extractMapLocationFromEvent(virtualEvent))
+        val teamsEvent = plainAddressEvent.copy(id = "loc-teams-1", location = "Microsoft Teams")
+        assertNull(resolver.extractMapLocationFromEvent(teamsEvent))
+
+        // If an event has a virtual location label PLUS an explicit Maps URL in description, still show the map!
+        val hybridEvent = virtualEvent.copy(
+            id = "loc-hybrid-1",
+            description = "Join in person: https://maps.app.goo.gl/AbCdEf12345"
+        )
+        assertEquals("https://maps.app.goo.gl/AbCdEf12345", resolver.extractMapLocationFromEvent(hybridEvent))
+    }
 }

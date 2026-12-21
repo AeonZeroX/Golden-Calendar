@@ -77,35 +77,38 @@ private object MiniMapBitmapCache {
 }
 
 /**
- * Automatically detects any Google Maps link inside [event] (`location`, `meetingUrl`,
- * `description`, or `customUserNotes`), resolves short links (`maps.app.goo.gl`) and place
- * queries in the background, and renders an interactive Mini Map directly inside the
+ * Automatically detects any physical location, address, or Google Maps / `geo:` link inside [event]
+ * (`location`, `meetingUrl`, `description`, or `customUserNotes`), resolves short links (`maps.app.goo.gl`)
+ * and place queries in the background, and renders an interactive Mini Map directly inside the
  * Side Pane Inspector and Event Details dialog.
+ *
+ * Tapping the card fires a standard Android `geo:` intent so Google Maps or any mapping app
+ * installed on the user's device opens automatically (falling back to the browser URL if needed).
  */
 @Composable
 fun EventMiniMapCard(
     event: CalendarEvent,
     modifier: Modifier = Modifier
 ) {
-    val rawMapsUrl = remember(event.id, event.location, event.meetingUrl, event.description, event.customUserNotes) {
-        GoogleMapsLinkResolver.extractGoogleMapsUrlFromEvent(event)
+    val rawMapQuery = remember(event.id, event.location, event.meetingUrl, event.description, event.customUserNotes) {
+        GoogleMapsLinkResolver.extractMapLocationFromEvent(event)
     } ?: return
 
     val context = LocalContext.current
-    var resolvedLocation by remember(rawMapsUrl) {
-        mutableStateOf(GoogleMapsLinkResolver.parseGoogleMapsUrl(rawMapsUrl))
+    var resolvedLocation by remember(rawMapQuery) {
+        mutableStateOf(GoogleMapsLinkResolver.parseGoogleMapsUrl(rawMapQuery))
     }
-    var isResolving by remember(rawMapsUrl) {
+    var isResolving by remember(rawMapQuery) {
         mutableStateOf(
-            GoogleMapsLinkResolver.isShortGoogleMapsUrl(rawMapsUrl) ||
+            GoogleMapsLinkResolver.isShortGoogleMapsUrl(rawMapQuery) ||
                 resolvedLocation?.hasCoordinates != true
         )
     }
-    var tileMosaic by remember(rawMapsUrl) { mutableStateOf<ImageBitmap?>(null) }
+    var tileMosaic by remember(rawMapQuery) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(rawMapsUrl) {
+    LaunchedEffect(rawMapQuery) {
         val resolved = withContext(Dispatchers.IO) {
-            runCatching { GoogleMapsLinkResolver.resolveGoogleMapsLink(rawMapsUrl, allowNetwork = true) }.getOrNull()
+            runCatching { GoogleMapsLinkResolver.resolveGoogleMapsLink(rawMapQuery, allowNetwork = true) }.getOrNull()
         }
         if (resolved != null) {
             resolvedLocation = resolved
@@ -133,19 +136,27 @@ fun EventMiniMapCard(
     }
 
     val active = resolvedLocation ?: ResolvedMapLocation(
-        originalUrl = rawMapsUrl,
-        resolvedUrl = rawMapsUrl,
-        placeLabel = "Google Maps Location",
+        originalUrl = rawMapQuery,
+        resolvedUrl = rawMapQuery,
+        placeLabel = rawMapQuery,
         latitude = null,
         longitude = null
     )
 
     val openInMaps: () -> Unit = {
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(active.resolvedUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val geoUri = GoogleMapsLinkResolver.buildGeoUri(active)
+        val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val openedGeo = runCatching { context.startActivity(geoIntent) }.isSuccess
+        if (!openedGeo) {
+            val webUrl = GoogleMapsLinkResolver.buildBrowserMapsUrl(active)
+            runCatching {
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(webIntent)
             }
-            context.startActivity(intent)
         }
     }
 
@@ -299,9 +310,9 @@ fun EventMiniMapCard(
                     )
                     Text(
                         text = if (active.wasShortLinkResolved) {
-                            "Auto-resolved Google Maps link"
+                            "Auto-resolved · tap to open in Maps"
                         } else {
-                            "Tap to open in Google Maps"
+                            "Tap to open in Google Maps or Maps app"
                         },
                         fontSize = 10.sp,
                         color = SunriseTextSecondary,
@@ -449,7 +460,7 @@ private fun downloadTileBitmap(urlStr: String): Bitmap? = runCatching {
         requestMethod = "GET"
         connectTimeout = 5000
         readTimeout = 5000
-        setRequestProperty("User-Agent", "GoldenCalendar/2.15.0 (Android Calendar MiniMap)")
+        setRequestProperty("User-Agent", "GoldenCalendar/2.22.0 (Android Calendar MiniMap)")
     }
     try {
         if (conn.responseCode in 200..299) {
