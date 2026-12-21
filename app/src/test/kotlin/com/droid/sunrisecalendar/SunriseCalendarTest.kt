@@ -2941,4 +2941,35 @@ class SunriseCalendarTest {
         )
         assertEquals("https://maps.app.goo.gl/AbCdEf12345", resolver.extractMapLocationFromEvent(hybridEvent))
     }
+
+    @Test
+    fun miniCalendar_startsOnSundayAndAlignsEveryDateToItsTrueWeekday() {
+        // December 2026: Dec 1 is a Tuesday, Dec 21 is a Monday, Dec 25 is a Friday
+        val dec2026 = CalendarDateUtils.getMonthGridDates(YearMonth.of(2026, 12), startWeekOnMonday = false)
+        assertEquals(42, dec2026.size)
+        assertEquals(DayOfWeek.SUNDAY, dec2026.first().dayOfWeek)
+        assertEquals(LocalDate.of(2026, 11, 29), dec2026.first())
+        val expectedWeekOrder = listOf(
+            DayOfWeek.SUNDAY,
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY,
+            DayOfWeek.SATURDAY
+        )
+        dec2026.chunked(7).forEach { week ->
+            assertEquals(expectedWeekOrder, week.map { it.dayOfWeek })
+        }
+        // Verify exact column index for Dec 1 (Tuesday -> col 2) and Dec 21 (Monday -> col 1)
+        assertEquals(2, dec2026.indexOf(LocalDate.of(2026, 12, 1)) % 7)
+        assertEquals(1, dec2026.indexOf(LocalDate.of(2026, 12, 21)) % 7)
+        assertEquals(5, dec2026.indexOf(LocalDate.of(2026, 12, 25)) % 7)
+        assertEquals(0, dec2026.indexOf(LocalDate.of(2026, 12, 27)) % 7)
+
+        // February 2026: Feb 1 is a Sunday -> cell 0 must be Feb 1
+        val feb2026 = CalendarDateUtils.getMonthGridDates(YearMonth.of(2026, 2), startWeekOnMonday = false)
+        assertEquals(LocalDate.of(2026, 2, 1), feb2026.first())
+        assertEquals(DayOfWeek.SUNDAY, feb2026.first().dayOfWeek)
+    }
 }

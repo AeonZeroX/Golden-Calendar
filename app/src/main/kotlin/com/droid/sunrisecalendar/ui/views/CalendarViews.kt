@@ -1042,7 +1042,19 @@ fun SunriseMonthView(
 ) {
     val activeMonth = YearMonth.from(selectedDate)
     val selectedDayEvents = eventsByDate[selectedDate].orEmpty()
-    val dayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+    // Derive column headers directly from the grid dates so every date aligns with its real day of week.
+    val resolvedGrid = remember(activeMonth, monthGridDates) {
+        if (monthGridDates.size >= 7 && monthGridDates.contains(activeMonth.atDay(1))) {
+            monthGridDates
+        } else {
+            CalendarDateUtils.getMonthGridDates(activeMonth, startWeekOnMonday = false)
+        }
+    }
+    val dayNames = remember(resolvedGrid) {
+        resolvedGrid.take(7).map { date ->
+            date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US).uppercase(Locale.US)
+        }
+    }
     val eventsListState = rememberLazyListState()
 
     LaunchedEffect(selectedDate, dateNavigationNonce) {
@@ -1079,7 +1091,7 @@ fun SunriseMonthView(
                 .fillMaxWidth()
                 .background(SunriseCardSurface)
         ) {
-            monthGridDates.chunked(7).forEach { week ->
+            resolvedGrid.chunked(7).forEach { week ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2004,6 +2016,13 @@ private fun WidgetMonthGridBody(
     onEventClick: (CalendarEvent) -> Unit
 ) {
     val activeMonth = YearMonth.from(today)
+    val sundayAlignedGrid = remember(activeMonth, monthGridDates) {
+        if (monthGridDates.size >= 7 && monthGridDates.first().dayOfWeek == java.time.DayOfWeek.SUNDAY) {
+            monthGridDates
+        } else {
+            CalendarDateUtils.getMonthGridDates(activeMonth, startWeekOnMonday = false)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2011,8 +2030,20 @@ private fun WidgetMonthGridBody(
             .testTag("widget_body_MONTH"),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            sundayAlignedGrid.take(7).forEachIndexed { idx, d ->
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.US),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (idx == 0) SunriseCoral else secondaryTextColor
+                    )
+                }
+            }
+        }
         // Month Calendar Grid inside Widget
-        monthGridDates.chunked(7).take(5).forEach { week ->
+        sundayAlignedGrid.chunked(7).take(6).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEach { date ->
                     val isToday = date == today

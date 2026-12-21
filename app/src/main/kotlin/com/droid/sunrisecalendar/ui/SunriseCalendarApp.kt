@@ -3311,9 +3311,24 @@ private fun SunriseMiniMonthScrubber(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val activeMonth = YearMonth.from(selectedDate)
-    val dayHeaders = listOf("S", "M", "T", "W", "T", "F", "S")
+    // Always align the mini calendar grid to start on Sunday so every date sits under its true day of week.
+    val sundayAlignedGrid = remember(activeMonth, monthGridDates) {
+        if (monthGridDates.size >= 7 &&
+            monthGridDates.first().dayOfWeek == java.time.DayOfWeek.SUNDAY &&
+            monthGridDates.contains(activeMonth.atDay(1))
+        ) {
+            monthGridDates
+        } else {
+            CalendarDateUtils.getMonthGridDates(activeMonth, startWeekOnMonday = false)
+        }
+    }
+    val dayHeaders = remember(sundayAlignedGrid) {
+        sundayAlignedGrid.take(7).map { date ->
+            date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.US)
+        }
+    }
 
-    val weeks = monthGridDates.chunked(7)
+    val weeks = sundayAlignedGrid.chunked(7)
     val visibleWeeks = if (showAllSixWeeks) {
         weeks
     } else {
@@ -3326,15 +3341,21 @@ private fun SunriseMiniMonthScrubber(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("mini_month_calendar")
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            dayHeaders.forEach { d ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("mini_month_weekday_headers")
+        ) {
+            dayHeaders.forEachIndexed { index, d ->
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(
                         text = d,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = SunriseTextSecondary
+                        color = if (index == 0) SunriseCoral else SunriseTextSecondary,
+                        modifier = Modifier.testTag("mini_month_header_$index")
                     )
                 }
             }

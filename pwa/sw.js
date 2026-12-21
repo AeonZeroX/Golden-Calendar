@@ -1,4 +1,4 @@
-const CACHE_NAME = 'golden-calendar-pwa-v2.22.0';
+const CACHE_NAME = 'golden-calendar-pwa-v2.23.0';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
