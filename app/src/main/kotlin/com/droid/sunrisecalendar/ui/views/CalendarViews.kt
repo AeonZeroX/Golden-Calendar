@@ -472,47 +472,31 @@ fun SunriseEventCard(
             }
 
             if (event.attendees.isNotEmpty()) {
+                val isCorporateEvent = event.tags.contains("#work") || event.tags.contains("#exchange")
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    event.attendees.take(4).forEachIndexed { idx, person ->
-                        val avatarColors = listOf(
-                            Color(0xFFFF5A36),
-                            Color(0xFF4285F4),
-                            Color(0xFF7C4DFF),
-                            Color(0xFF00BFA5)
-                        )
-                        val initials = person.removePrefix("@")
-                            .split(" ", ".")
-                            .filter { it.isNotBlank() }
-                            .take(2)
-                            .joinToString("") { it.first().uppercase() }
-                            .ifBlank { "U" }
-
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(avatarColors[idx % avatarColors.size].copy(alpha = 0.16f))
-                                .border(1.dp, avatarColors[idx % avatarColors.size], CircleShape),
-                            contentAlignment = Alignment.Center
+                    com.droid.sunrisecalendar.ui.components.PersonAvatarStack(
+                        people = event.attendees,
+                        maxVisible = 4,
+                        sizeDp = 24,
+                        isWorkProfile = isCorporateEvent
+                    )
+                    if (isCorporateEvent) {
+                        Surface(
+                            color = Color(0xFF0078D4).copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = initials,
+                                text = "WORK",
                                 fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = avatarColors[idx % avatarColors.size]
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0078D4),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                    }
-                    if (event.attendees.size > 4) {
-                        Text(
-                            text = "+${event.attendees.size - 4}",
-                            fontSize = 11.sp,
-                            color = SunriseTextSecondary
-                        )
                     }
                 }
             }

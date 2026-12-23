@@ -8,7 +8,7 @@ export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
 
 export function createDefaultState(todayIso = toIsoDate(new Date())) {
   return {
-    version: '2.26.0',
+    version: '2.27.0',
     selectedDate: todayIso,
     viewMode: 'AGENDA',
     searchQuery: '',
@@ -45,12 +45,21 @@ export function createDefaultState(todayIso = toIsoDate(new Date())) {
       avatarPreset: 'GOLDEN_SUN'
     },
     passkeys: [],
+    exchangeConfig: {
+      isConnected: false,
+      email: '',
+      domain: '',
+      serverUrl: '',
+      protocol: 'ActiveSync',
+      useWorkProfile: false
+    },
     settings: {
       themeMode: 'SYSTEM', // LIGHT | DARK | SYSTEM
       accentId: 'GOLDEN_SUN',
       scalePercent: 100,
       useCelsius: false,
       use24HourTime: false,
+      useWorkProfile: false,
       startWeekOnMonday: false,
       weatherLocationName: 'San Francisco, CA',
       weatherZipCode: '',

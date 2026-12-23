@@ -268,6 +268,11 @@ function renderEventCardHtml(evt) {
         </div>
         ${evt.location ? `<div class="event-meta">📍 ${escapeHtml(evt.location)}</div>` : ''}
         ${evt.description ? `<div class="event-meta">${escapeHtml(evt.description.slice(0, 120))}</div>` : ''}
+        ${Array.isArray(evt.attendees) && evt.attendees.length ? `<div style="display:flex;align-items:center;gap:4px;margin-top:6px;">${evt.attendees.slice(0, 4).map((p) => {
+          const clean = String(p).trim().replace(/^@/, '').split('@')[0];
+          const init = clean.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((s) => s[0].toUpperCase()).join('') || 'U';
+          return `<span title="${escapeHtml(p)}" style="width:22px;height:22px;border-radius:99px;background:rgba(0,120,212,0.16);border:1px solid #0078D4;color:#0078D4;font-size:0.62rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">${escapeHtml(init)}</span>`;
+        }).join('')}${evt.attendees.length > 4 ? `<span class="muted" style="font-size:0.68rem;">+${evt.attendees.length - 4}</span>` : ''}</div>` : ''}
         ${tagsHtml ? `<div class="tag-row">${tagsHtml}</div>` : ''}
       </div>
     </article>

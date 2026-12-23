@@ -3174,4 +3174,46 @@ class SunriseCalendarTest {
         val bdayAccount = repo.platformAccounts.value.first { it.platform == IntegrationPlatform.BIRTHDAYS }
         assertTrue(bdayAccount.accountHandle.contains("standard birthdates", ignoreCase = true))
     }
+
+    @Test
+    fun corporateExchangeWorkProfileAndPersonAvatars_workEndToEnd() {
+        // Person initials helper
+        assertEquals("AR", com.droid.sunrisecalendar.ui.components.computePersonInitials("Alex Rivera"))
+        assertEquals("PN", com.droid.sunrisecalendar.ui.components.computePersonInitials("priya.nair@corp.example.com"))
+        assertEquals("JL", com.droid.sunrisecalendar.ui.components.computePersonInitials("@jordan_lee"))
+        assertEquals("U", com.droid.sunrisecalendar.ui.components.computePersonInitials("   "))
+
+        val svc = com.droid.sunrisecalendar.data.ExchangeCorporateService
+        // URL normalization & auto-discovery
+        assertEquals(svc.DEFAULT_O365_EAS_URL, svc.normalizeServerUrl("", "ActiveSync"))
+        assertEquals(svc.DEFAULT_O365_EWS_URL, svc.normalizeServerUrl("", "EWS"))
+        assertEquals("https://mail.acme.com/EWS/Exchange.asmx", svc.normalizeServerUrl("http://mail.acme.com/EWS/Exchange.asmx", "EWS"))
+
+        // Validation rejects blank or non-email addresses
+        assertTrue(svc.validateConfig(com.droid.sunrisecalendar.model.ExchangeAccountConfig(email = "invalid")) != null)
+        assertEquals(null, svc.validateConfig(com.droid.sunrisecalendar.model.ExchangeAccountConfig(email = "alex@acme.com")))
+
+        // Connect, sync, verify Work Profile tags, and disconnect cleanly
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertFalse(vm.uiState.value.appCustomization.useWorkProfile)
+        val err = vm.connectExchangeAccount(
+            com.droid.sunrisecalendar.model.ExchangeAccountConfig(
+                email = "alex@acme.com",
+                domain = "ACME",
+                protocol = "ActiveSync",
+                useWorkProfile = true
+            )
+        )
+        assertEquals(null, err)
+        assertTrue(vm.uiState.value.appCustomization.exchangeConfig.isConnected)
+        assertTrue(vm.uiState.value.appCustomization.useWorkProfile)
+        val corpEvents = repo.rawEvents.value.filter { it.id.startsWith(svc.EVENT_ID_PREFIX) }
+        assertTrue(corpEvents.isNotEmpty())
+        assertTrue(corpEvents.all { it.tags.contains("#exchange") && it.tags.contains("#work") && it.attendees.isNotEmpty() })
+
+        vm.disconnectExchangeAccount()
+        assertFalse(vm.uiState.value.appCustomization.exchangeConfig.isConnected)
+        assertTrue(repo.rawEvents.value.none { it.id.startsWith(svc.EVENT_ID_PREFIX) })
+    }
 }

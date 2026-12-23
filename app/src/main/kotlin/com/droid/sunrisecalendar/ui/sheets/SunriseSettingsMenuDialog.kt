@@ -206,6 +206,10 @@ fun SunriseSettingsMenuDialog(
     onReplaySplashIntro: () -> Unit = {},
     onToggleUseCelsius: () -> Unit,
     onToggleUse24HourTime: () -> Unit = {},
+    onToggleWorkProfile: () -> Unit = {},
+    onConnectExchange: (com.droid.sunrisecalendar.model.ExchangeAccountConfig) -> String? = { null },
+    onSyncExchange: () -> Unit = {},
+    onDisconnectExchange: () -> Unit = {},
     onToggleStartWeekOnMonday: () -> Unit,
     onUpdateUserProfile: (String, String, String, String) -> Unit,
     onUpdateUserProfileDetails: (String, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
@@ -3379,6 +3383,16 @@ fun SunriseSettingsMenuDialog(
                                     onUnlinkContacts = onUnlinkContactsBirthdays,
                                     onToggleHolidays = onToggleShowNationalHolidays,
                                     onSelectCountry = onSelectHolidayCountry
+                                )
+
+                                // Corporate Exchange (ActiveSync / EWS / Hybrid M365) & Work Profile
+                                ExchangeWorkProfileCard(
+                                    exchangeConfig = appCustomization.exchangeConfig,
+                                    useWorkProfile = appCustomization.useWorkProfile,
+                                    onToggleWorkProfile = onToggleWorkProfile,
+                                    onConnectExchange = onConnectExchange,
+                                    onSyncExchange = onSyncExchange,
+                                    onDisconnectExchange = onDisconnectExchange
                                 )
 
                                 Surface(

@@ -148,6 +148,21 @@ data class OutlookContactItem(
     val birthdayIso: String = ""
 )
 
+data class ExchangeAccountConfig(
+    val isConnected: Boolean = false,
+    val email: String = "",
+    val username: String = "",
+    val domain: String = "",
+    val serverUrl: String = "",
+    val tenantId: String = "",
+    val protocol: String = "ActiveSync",
+    val useModernAuth: Boolean = true,
+    val useWorkProfile: Boolean = false,
+    val lastSyncedTimestamp: String = "Not connected",
+    val syncedEventsCount: Int = 0,
+    val syncedContactsCount: Int = 0
+)
+
 data class MicrosoftSyncSummary(
     val microsoftAccountEmail: String = "",
     val isMicrosoftLoggedIn: Boolean = false,
@@ -573,6 +588,9 @@ data class AppCustomizationConfig(
     val useCelsius: Boolean = false,
     val use24HourTime: Boolean = false,
     val startWeekOnMonday: Boolean = false,
+    val useWorkProfile: Boolean = false,
+    val workProfileLabel: String = "Work",
+    val exchangeConfig: ExchangeAccountConfig = ExchangeAccountConfig(),
     val showWeatherBanner: Boolean = true,
     val timeZoneId: String = "America/Los_Angeles",
     val autoSyncTimeZone: Boolean = true,

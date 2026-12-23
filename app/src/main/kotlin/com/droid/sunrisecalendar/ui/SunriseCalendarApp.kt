@@ -572,6 +572,20 @@ fun SunriseCalendarApp(
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
                     onToggleUse24HourTime = { viewModel.toggleUse24HourTime() },
+                    onToggleWorkProfile = { viewModel.toggleWorkProfile() },
+                    onConnectExchange = { cfg ->
+                        val err = viewModel.connectExchangeAccount(cfg)
+                        if (err == null) onRefreshSystemWidget()
+                        err
+                    },
+                    onSyncExchange = {
+                        viewModel.syncExchangeAccount()
+                        onRefreshSystemWidget()
+                    },
+                    onDisconnectExchange = {
+                        viewModel.disconnectExchangeAccount()
+                        onRefreshSystemWidget()
+                    },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
                     onUpdateUserProfile = { user, name, email, pass ->
                         viewModel.loginWithUsernamePassword(user, name, email, pass)

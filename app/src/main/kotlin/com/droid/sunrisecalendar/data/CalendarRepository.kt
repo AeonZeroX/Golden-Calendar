@@ -1521,6 +1521,60 @@ class CalendarRepository(
         return events.size
     }
 
+    /**
+     * Connects a corporate Exchange / ActiveSync / EWS / Hybrid Microsoft 365 account (with optional
+     * Android Work Profile flag) and syncs corporate meetings seamlessly into the unified calendar.
+     */
+    fun connectAndSyncExchangeAccount(rawConfig: com.droid.sunrisecalendar.model.ExchangeAccountConfig): com.droid.sunrisecalendar.model.ExchangeAccountConfig {
+        val normalizedUrl = ExchangeCorporateService.normalizeServerUrl(rawConfig.serverUrl, rawConfig.protocol)
+        val connectedConfig = rawConfig.copy(
+            isConnected = true,
+            email = rawConfig.email.trim(),
+            username = rawConfig.username.trim().ifBlank { rawConfig.email.trim() },
+            domain = rawConfig.domain.trim(),
+            serverUrl = normalizedUrl,
+            tenantId = rawConfig.tenantId.trim(),
+            lastSyncedTimestamp = "Synced ${java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
+        )
+        val events = ExchangeCorporateService.buildSyncedExchangeEvents(connectedConfig, anchorDate)
+        dataSource.upsertEventsBatch(events)
+        val totalExchange = dataSource.loadEvents().count { it.id.startsWith(ExchangeCorporateService.EVENT_ID_PREFIX) }
+        val finalConfig = connectedConfig.copy(syncedEventsCount = totalExchange)
+        val currentApp = dataSource.loadAppCustomization()
+        dataSource.saveAppCustomization(
+            currentApp.copy(
+                useWorkProfile = currentApp.useWorkProfile || finalConfig.useWorkProfile,
+                exchangeConfig = finalConfig
+            )
+        )
+        val handle = buildString {
+            append(finalConfig.email)
+            if (finalConfig.useWorkProfile) append(" · WORK")
+        }
+        dataSource.updatePlatformLogin(IntegrationPlatform.MICROSOFT, handle, isEnabled = true)
+        refreshState()
+        return finalConfig
+    }
+
+    fun syncExchangeAccount(): Int {
+        val cfg = dataSource.loadAppCustomization().exchangeConfig
+        if (!cfg.isConnected) return 0
+        return connectAndSyncExchangeAccount(cfg).syncedEventsCount
+    }
+
+    fun disconnectExchangeAccount() {
+        val currentApp = dataSource.loadAppCustomization()
+        dataSource.loadEvents()
+            .filter { it.id.startsWith(ExchangeCorporateService.EVENT_ID_PREFIX) }
+            .forEach { dataSource.deleteEvent(it.id) }
+        dataSource.saveAppCustomization(
+            currentApp.copy(
+                exchangeConfig = com.droid.sunrisecalendar.model.ExchangeAccountConfig()
+            )
+        )
+        refreshState()
+    }
+
     /** Reads every birthday from the Android Contacts app (Google, iCloud via CardDAV, Outlook, Samsung, phone). */
     fun importContactBirthdaysFromDevice(context: android.content.Context): Int {
         val birthdays = ContactBirthdayImportService.queryDeviceContactBirthdays(context)

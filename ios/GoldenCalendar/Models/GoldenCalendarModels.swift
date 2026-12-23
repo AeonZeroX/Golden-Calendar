@@ -610,6 +610,16 @@ public enum PasskeyProviderSystem: String, CaseIterable, Codable, Identifiable, 
     }
 }
 
+public struct ExchangeAccountConfig: Codable, Equatable, Sendable {
+    public var isConnected: Bool = false
+    public var email: String = ""
+    public var domain: String = ""
+    public var serverUrl: String = ""
+    public var protocolName: String = "ActiveSync"
+    public var useWorkProfile: Bool = false
+    public var lastSyncedTimestamp: String = "Not connected"
+}
+
 public struct StoredPasskey: Identifiable, Codable, Equatable, Sendable {
     public var id: String
     public var provider: PasskeyProviderSystem

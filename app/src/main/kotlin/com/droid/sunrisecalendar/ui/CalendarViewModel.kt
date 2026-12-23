@@ -1507,6 +1507,58 @@ class CalendarViewModel(
         setUse24HourTime(!_uiState.value.appCustomization.use24HourTime)
     }
 
+    fun toggleWorkProfile() {
+        val current = _uiState.value.appCustomization
+        val next = !current.useWorkProfile
+        val updated = current.copy(
+            useWorkProfile = next,
+            exchangeConfig = current.exchangeConfig.copy(useWorkProfile = next)
+        )
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (next) "Work Profile mode enabled (corporate badge active)" else "Switched back to Personal Profile mode"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun connectExchangeAccount(config: com.droid.sunrisecalendar.model.ExchangeAccountConfig): String? {
+        val error = com.droid.sunrisecalendar.data.ExchangeCorporateService.validateConfig(config)
+        if (error != null) return error
+        val saved = repository.connectAndSyncExchangeAccount(config)
+        val refreshedApp = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            appCustomization = refreshedApp,
+            lastSyncStatus = "Exchange (${saved.protocol}) connected for ${saved.email} · ${saved.syncedEventsCount} corporate events synced"
+        )
+        recomputeState()
+        onWidgetChanged()
+        return null
+    }
+
+    fun syncExchangeAccount() {
+        val count = repository.syncExchangeAccount()
+        val refreshedApp = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            appCustomization = refreshedApp,
+            lastSyncStatus = "Exchange re-synced · $count corporate events up to date"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun disconnectExchangeAccount() {
+        repository.disconnectExchangeAccount()
+        val refreshedApp = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            appCustomization = refreshedApp,
+            lastSyncStatus = "Corporate Exchange account disconnected"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
     fun toggleShowWeatherBanner() {
         val current = _uiState.value.appCustomization
         val updated = current.copy(showWeatherBanner = !current.showWeatherBanner)

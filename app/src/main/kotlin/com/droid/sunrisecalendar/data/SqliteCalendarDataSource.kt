@@ -576,6 +576,22 @@ class SqliteCalendarDataSource(
         val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
         val use24HourTime = prefs.getBoolean(KEY_APP_USE_24_HOUR_TIME, false)
         val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
+        val useWorkProfile = prefs.getBoolean(KEY_APP_USE_WORK_PROFILE, false)
+        val workProfileLabel = prefs.getString(KEY_APP_WORK_PROFILE_LABEL, "Work") ?: "Work"
+        val exchangeConfig = com.droid.sunrisecalendar.model.ExchangeAccountConfig(
+            isConnected = prefs.getBoolean(KEY_EXCHANGE_CONNECTED, false),
+            email = prefs.getString(KEY_EXCHANGE_EMAIL, "") ?: "",
+            username = prefs.getString(KEY_EXCHANGE_USERNAME, "") ?: "",
+            domain = prefs.getString(KEY_EXCHANGE_DOMAIN, "") ?: "",
+            serverUrl = prefs.getString(KEY_EXCHANGE_SERVER_URL, "") ?: "",
+            tenantId = prefs.getString(KEY_EXCHANGE_TENANT_ID, "") ?: "",
+            protocol = prefs.getString(KEY_EXCHANGE_PROTOCOL, "ActiveSync") ?: "ActiveSync",
+            useModernAuth = prefs.getBoolean(KEY_EXCHANGE_MODERN_AUTH, true),
+            useWorkProfile = prefs.getBoolean(KEY_EXCHANGE_WORK_PROFILE, false),
+            lastSyncedTimestamp = prefs.getString(KEY_EXCHANGE_LAST_SYNC, "Not connected") ?: "Not connected",
+            syncedEventsCount = prefs.getInt(KEY_EXCHANGE_EVENTS_COUNT, 0),
+            syncedContactsCount = prefs.getInt(KEY_EXCHANGE_CONTACTS_COUNT, 0)
+        )
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
         val timeZoneId = prefs.getString(KEY_APP_TIMEZONE_ID, "America/Los_Angeles") ?: "America/Los_Angeles"
         val autoSyncTz = prefs.getBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, true)
@@ -622,6 +638,9 @@ class SqliteCalendarDataSource(
             useCelsius = useCelsius,
             use24HourTime = use24HourTime,
             startWeekOnMonday = startMonday,
+            useWorkProfile = useWorkProfile,
+            workProfileLabel = workProfileLabel,
+            exchangeConfig = exchangeConfig,
             showWeatherBanner = showBanner,
             timeZoneId = timeZoneId,
             autoSyncTimeZone = autoSyncTz,
@@ -672,6 +691,20 @@ class SqliteCalendarDataSource(
             .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
             .putBoolean(KEY_APP_USE_24_HOUR_TIME, config.use24HourTime)
             .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
+            .putBoolean(KEY_APP_USE_WORK_PROFILE, config.useWorkProfile)
+            .putString(KEY_APP_WORK_PROFILE_LABEL, config.workProfileLabel)
+            .putBoolean(KEY_EXCHANGE_CONNECTED, config.exchangeConfig.isConnected)
+            .putString(KEY_EXCHANGE_EMAIL, config.exchangeConfig.email)
+            .putString(KEY_EXCHANGE_USERNAME, config.exchangeConfig.username)
+            .putString(KEY_EXCHANGE_DOMAIN, config.exchangeConfig.domain)
+            .putString(KEY_EXCHANGE_SERVER_URL, config.exchangeConfig.serverUrl)
+            .putString(KEY_EXCHANGE_TENANT_ID, config.exchangeConfig.tenantId)
+            .putString(KEY_EXCHANGE_PROTOCOL, config.exchangeConfig.protocol)
+            .putBoolean(KEY_EXCHANGE_MODERN_AUTH, config.exchangeConfig.useModernAuth)
+            .putBoolean(KEY_EXCHANGE_WORK_PROFILE, config.exchangeConfig.useWorkProfile)
+            .putString(KEY_EXCHANGE_LAST_SYNC, config.exchangeConfig.lastSyncedTimestamp)
+            .putInt(KEY_EXCHANGE_EVENTS_COUNT, config.exchangeConfig.syncedEventsCount)
+            .putInt(KEY_EXCHANGE_CONTACTS_COUNT, config.exchangeConfig.syncedContactsCount)
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
             .putString(KEY_APP_TIMEZONE_ID, config.timeZoneId)
             .putBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, config.autoSyncTimeZone)
@@ -1798,6 +1831,20 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_USE_CELSIUS = "app_use_celsius"
         private const val KEY_APP_USE_24_HOUR_TIME = "app_use_24_hour_time"
         private const val KEY_APP_START_MONDAY = "app_start_monday"
+        private const val KEY_APP_USE_WORK_PROFILE = "app_use_work_profile"
+        private const val KEY_APP_WORK_PROFILE_LABEL = "app_work_profile_label"
+        private const val KEY_EXCHANGE_CONNECTED = "exchange_connected"
+        private const val KEY_EXCHANGE_EMAIL = "exchange_email"
+        private const val KEY_EXCHANGE_USERNAME = "exchange_username"
+        private const val KEY_EXCHANGE_DOMAIN = "exchange_domain"
+        private const val KEY_EXCHANGE_SERVER_URL = "exchange_server_url"
+        private const val KEY_EXCHANGE_TENANT_ID = "exchange_tenant_id"
+        private const val KEY_EXCHANGE_PROTOCOL = "exchange_protocol"
+        private const val KEY_EXCHANGE_MODERN_AUTH = "exchange_modern_auth"
+        private const val KEY_EXCHANGE_WORK_PROFILE = "exchange_work_profile"
+        private const val KEY_EXCHANGE_LAST_SYNC = "exchange_last_sync"
+        private const val KEY_EXCHANGE_EVENTS_COUNT = "exchange_events_count"
+        private const val KEY_EXCHANGE_CONTACTS_COUNT = "exchange_contacts_count"
         private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"
         private const val KEY_GOOGLE_SYNC_EMAIL = "google_sync_email"
         private const val KEY_GOOGLE_SYNC_LOGGED_IN = "google_sync_logged_in"

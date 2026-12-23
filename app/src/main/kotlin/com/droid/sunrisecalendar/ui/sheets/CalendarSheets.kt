@@ -276,6 +276,37 @@ fun EventDetailDialog(
                     // Auto-magically resolves any Google Maps link in the event into a live Mini Map
                     EventMiniMapCard(event = event)
 
+                    if (event.attendees.isNotEmpty()) {
+                        val isWorkEvent = event.tags.contains("#work") || event.tags.contains("#exchange")
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "PEOPLE & ATTENDEES (${event.attendees.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextSecondary
+                            )
+                            event.attendees.forEach { person ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    com.droid.sunrisecalendar.ui.components.PersonAvatarBadge(
+                                        name = person,
+                                        sizeDp = 30,
+                                        isWorkProfile = isWorkEvent
+                                    )
+                                    Text(
+                                        text = person,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SunriseTextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     val resolvedExternalLink = remember(event) {
                         ExternalEventLinkLauncher.resolveEventLink(event)
                     }
@@ -1067,6 +1098,31 @@ fun EventEditorDialog(
                         modifier = Modifier.fillMaxWidth().testTag("editor_guests_input")
                     )
                     val currentGuests = guestsText.split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+                    val addedGuestItems = guestsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    if (addedGuestItems.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            addedGuestItems.forEach { guest ->
+                                FilterChip(
+                                    selected = true,
+                                    onClick = {
+                                        val remaining = addedGuestItems.filterNot { it.equals(guest, ignoreCase = true) }
+                                        guestsText = remaining.joinToString(", ")
+                                    },
+                                    leadingIcon = {
+                                        com.droid.sunrisecalendar.ui.components.PersonAvatarBadge(
+                                            name = guest,
+                                            sizeDp = 22,
+                                            isWorkProfile = tags.contains("#work") || tags.contains("#exchange")
+                                        )
+                                    },
+                                    label = { Text("$guest ×", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
                     val availableContacts = suggestedContacts.filter { it.trim().lowercase(Locale.US) !in currentGuests }.take(8)
                     if (availableContacts.isNotEmpty()) {
                         Text(
