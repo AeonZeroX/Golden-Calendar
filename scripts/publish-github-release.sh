@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION_TAG="${1:-v2.27.0}"
+VERSION_TAG="${1:-v2.28.0}"
 DOCS_DIR="/storage/emulated/10/Documents"
 REPO_SLUG="AeonZeroX/Golden-Calendar"
 

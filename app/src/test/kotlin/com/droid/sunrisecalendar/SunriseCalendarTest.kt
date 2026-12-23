@@ -3216,4 +3216,60 @@ class SunriseCalendarTest {
         assertFalse(vm.uiState.value.appCustomization.exchangeConfig.isConnected)
         assertTrue(repo.rawEvents.value.none { it.id.startsWith(svc.EVENT_ID_PREFIX) })
     }
+
+    @Test
+    fun multiCalendarPickerCustomCalendarsAndNewIntents_workEndToEnd() {
+        val svc = com.droid.sunrisecalendar.data.DefaultCalendarIntentService
+        // New event-in-calendar intent
+        val newEventLink = svc.buildNewEventInCalendarLink("MICROSOFT", "Team Sync", LocalDate.of(2027, 3, 10))
+        val parsedInsert = svc.parse("android.intent.action.VIEW", newEventLink, null, today = anchorDate)
+        assertTrue(parsedInsert is com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.InsertEvent)
+        val prefill = (parsedInsert as com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.InsertEvent).prefill
+        assertEquals("MICROSOFT", prefill.calendarId)
+        assertEquals("Team Sync", prefill.title)
+        assertEquals(LocalDate.of(2027, 3, 10), prefill.date)
+
+        // New custom calendar intent
+        val newCalLink = svc.buildNewCalendarLink("Sports", 0xFF00BFA5L)
+        val parsedCal = svc.parse("android.intent.action.VIEW", newCalLink, null, today = anchorDate)
+        assertEquals(
+            com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.CreateCalendar("Sports", 0xFF00BFA5L),
+            parsedCal
+        )
+
+        // Custom calendar create/delete via ViewModel
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        val created = vm.addCustomCalendar("Sports", 0xFF00BFA5L)
+        assertTrue(vm.uiState.value.appCustomization.customCalendars.any { it.id == created.id && it.name == "Sports" })
+
+        // Multi-calendar tag encoding & color dot resolution
+        val tags = com.droid.sunrisecalendar.ui.sheets.encodeCalendarTags(
+            baseTags = listOf("#work"),
+            additionalCalendarIds = listOf("MICROSOFT", created.id)
+        )
+        val event = CalendarEvent(
+            id = "multi-cal-evt",
+            title = "Cross-Calendar Event",
+            date = anchorDate,
+            startTime = LocalTime.of(15, 0),
+            endTime = LocalTime.of(16, 0),
+            platform = IntegrationPlatform.GOOGLE_CALENDAR,
+            color = EventColor.GOOGLE_BLUE,
+            tags = tags
+        )
+        val extracted = com.droid.sunrisecalendar.ui.sheets.extractAdditionalCalendarIds(event)
+        assertTrue(extracted.contains("MICROSOFT"))
+        assertTrue(extracted.contains(created.id))
+
+        val dots = com.droid.sunrisecalendar.ui.sheets.resolveCalendarDotColors(
+            event,
+            customCalendars = listOf(created)
+        )
+        assertEquals(3, dots.size)
+        assertTrue(dots.any { it.first == "Sports" && it.second == 0xFF00BFA5L })
+
+        vm.deleteCustomCalendar(created.id)
+        assertTrue(vm.uiState.value.appCustomization.customCalendars.none { it.id == created.id })
+    }
 }

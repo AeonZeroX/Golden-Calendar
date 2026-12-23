@@ -591,6 +591,7 @@ data class AppCustomizationConfig(
     val useWorkProfile: Boolean = false,
     val workProfileLabel: String = "Work",
     val exchangeConfig: ExchangeAccountConfig = ExchangeAccountConfig(),
+    val customCalendars: List<CustomCalendarInfo> = emptyList(),
     val showWeatherBanner: Boolean = true,
     val timeZoneId: String = "America/Los_Angeles",
     val autoSyncTimeZone: Boolean = true,
@@ -1123,6 +1124,15 @@ enum class CalendarAclRole(val label: String, val rank: Int) {
     OWNER("Make changes and manage sharing", 4)
 }
 
+data class CustomCalendarInfo(
+    val id: String,
+    val name: String,
+    val colorHex: Long = 0xFFFF5A36,
+    val description: String = "",
+    val isEnabled: Boolean = true,
+    val createdAtEpochMs: Long = 0L
+)
+
 data class CalendarAclEntry(
     val calendarId: String = "primary",
     val granteeEmail: String,
@@ -1161,6 +1171,8 @@ data class CalendarEvent(
     val icalUid: String = "",
     val timeZoneId: String = "America/Los_Angeles",
     val tags: List<String> = emptyList(),
+    /** Optional additional calendars (platform names or custom calendar IDs) this event also belongs to. */
+    val additionalCalendarIds: List<String> = emptyList(),
     val customUserNotes: String = "",
     val isModifiedByUser: Boolean = false,
     val entryType: CreationEntryType = when {

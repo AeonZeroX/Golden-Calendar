@@ -34,7 +34,7 @@ enum class FeedbackReportType(
 }
 
 data class FeedbackDiagnostics(
-    val appVersion: String = "2.27.0",
+    val appVersion: String = "2.28.0",
     val androidVersion: String = "Android ${Build.VERSION.RELEASE ?: "Unknown"} (API ${Build.VERSION.SDK_INT})",
     val deviceModel: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { !it.isNullOrBlank() }

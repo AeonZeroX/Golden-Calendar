@@ -592,6 +592,7 @@ class SqliteCalendarDataSource(
             syncedEventsCount = prefs.getInt(KEY_EXCHANGE_EVENTS_COUNT, 0),
             syncedContactsCount = prefs.getInt(KEY_EXCHANGE_CONTACTS_COUNT, 0)
         )
+        val customCalendars = decodeCustomCalendars(prefs.getString(KEY_APP_CUSTOM_CALENDARS, "") ?: "")
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
         val timeZoneId = prefs.getString(KEY_APP_TIMEZONE_ID, "America/Los_Angeles") ?: "America/Los_Angeles"
         val autoSyncTz = prefs.getBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, true)
@@ -641,6 +642,7 @@ class SqliteCalendarDataSource(
             useWorkProfile = useWorkProfile,
             workProfileLabel = workProfileLabel,
             exchangeConfig = exchangeConfig,
+            customCalendars = customCalendars,
             showWeatherBanner = showBanner,
             timeZoneId = timeZoneId,
             autoSyncTimeZone = autoSyncTz,
@@ -705,6 +707,7 @@ class SqliteCalendarDataSource(
             .putString(KEY_EXCHANGE_LAST_SYNC, config.exchangeConfig.lastSyncedTimestamp)
             .putInt(KEY_EXCHANGE_EVENTS_COUNT, config.exchangeConfig.syncedEventsCount)
             .putInt(KEY_EXCHANGE_CONTACTS_COUNT, config.exchangeConfig.syncedContactsCount)
+            .putString(KEY_APP_CUSTOM_CALENDARS, encodeCustomCalendars(config.customCalendars))
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
             .putString(KEY_APP_TIMEZONE_ID, config.timeZoneId)
             .putBoolean(KEY_APP_AUTO_SYNC_TIMEZONE, config.autoSyncTimeZone)
@@ -1845,6 +1848,37 @@ class SqliteCalendarDataSource(
         private const val KEY_EXCHANGE_LAST_SYNC = "exchange_last_sync"
         private const val KEY_EXCHANGE_EVENTS_COUNT = "exchange_events_count"
         private const val KEY_EXCHANGE_CONTACTS_COUNT = "exchange_contacts_count"
+        private const val KEY_APP_CUSTOM_CALENDARS = "app_custom_calendars_v1"
+
+        private fun encodeCustomCalendars(list: List<com.droid.sunrisecalendar.model.CustomCalendarInfo>): String {
+            return list.joinToString("\n") { cal ->
+                val safeName = cal.name.replace("|", " ").replace("\n", " ").trim()
+                val safeDesc = cal.description.replace("|", " ").replace("\n", " ").trim()
+                "${cal.id}|$safeName|${cal.colorHex}|$safeDesc|${cal.isEnabled}|${cal.createdAtEpochMs}"
+            }
+        }
+
+        private fun decodeCustomCalendars(raw: String): List<com.droid.sunrisecalendar.model.CustomCalendarInfo> {
+            if (raw.isBlank()) return emptyList()
+            return raw.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    val parts = line.split("|")
+                    if (parts.size < 3) return@mapNotNull null
+                    val id = parts[0].trim()
+                    val name = parts[1].trim()
+                    if (id.isBlank() || name.isBlank()) return@mapNotNull null
+                    com.droid.sunrisecalendar.model.CustomCalendarInfo(
+                        id = id,
+                        name = name,
+                        colorHex = parts[2].toLongOrNull() ?: 0xFFFF5A36L,
+                        description = parts.getOrNull(3).orEmpty(),
+                        isEnabled = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: true,
+                        createdAtEpochMs = parts.getOrNull(5)?.toLongOrNull() ?: 0L
+                    )
+                }.toList()
+        }
         private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"
         private const val KEY_GOOGLE_SYNC_EMAIL = "google_sync_email"
         private const val KEY_GOOGLE_SYNC_LOGGED_IN = "google_sync_logged_in"

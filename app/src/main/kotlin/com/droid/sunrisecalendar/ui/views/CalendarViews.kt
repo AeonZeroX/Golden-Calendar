@@ -310,6 +310,33 @@ fun SunriseEventCard(
                 .background(accentColor)
         )
 
+        // Additional calendar color dots right next to the pillar when event spans multiple calendars
+        val extraCalColors = remember(event.tags, event.additionalCalendarIds) {
+            event.tags
+                .filter { it.startsWith("#cal:", ignoreCase = true) }
+                .map { it.substring(5).trim() }
+                .plus(event.additionalCalendarIds)
+                .distinct()
+                .mapNotNull { cid ->
+                    IntegrationPlatform.entries.firstOrNull { it.name.equals(cid, ignoreCase = true) }
+                        ?.takeIf { it != event.platform }
+                        ?.brandColorHex
+                }
+        }
+        if (extraCalColors.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                extraCalColors.take(4).forEach { hex ->
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(hex))
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.width(12.dp))
 
         // Main Event Details Column

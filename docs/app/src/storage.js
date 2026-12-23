@@ -8,7 +8,7 @@ export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
 
 export function createDefaultState(todayIso = toIsoDate(new Date())) {
   return {
-    version: '2.27.0',
+    version: '2.28.0',
     selectedDate: todayIso,
     viewMode: 'AGENDA',
     searchQuery: '',
@@ -45,6 +45,7 @@ export function createDefaultState(todayIso = toIsoDate(new Date())) {
       avatarPreset: 'GOLDEN_SUN'
     },
     passkeys: [],
+    customCalendars: [],
     exchangeConfig: {
       isConnected: false,
       email: '',
@@ -103,6 +104,7 @@ export function loadPersistedState(storage = globalThis.localStorage, todayIso =
       weather: { ...defaults.weather, ...(parsed.weather || {}) },
       events: Array.isArray(parsed.events) ? parsed.events : defaults.events,
       passkeys: Array.isArray(parsed.passkeys) ? parsed.passkeys : [],
+      customCalendars: Array.isArray(parsed.customCalendars) ? parsed.customCalendars : [],
       widgetConfig: { ...defaults.widgetConfig, ...(parsed.widgetConfig || {}) }
     };
   } catch {

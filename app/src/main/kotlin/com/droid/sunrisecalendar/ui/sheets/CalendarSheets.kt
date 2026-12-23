@@ -276,6 +276,48 @@ fun EventDetailDialog(
                     // Auto-magically resolves any Google Maps link in the event into a live Mini Map
                     EventMiniMapCard(event = event)
 
+                    // Show every calendar color pill this event belongs to
+                    val assignedCalendars = remember(event.platform, event.tags, event.additionalCalendarIds) {
+                        resolveCalendarDotColors(event)
+                    }
+                    if (assignedCalendars.size > 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "CALENDARS (${assignedCalendars.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SunriseTextSecondary
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                assignedCalendars.forEach { (label, hex) ->
+                                    Surface(
+                                        color = Color(hex).copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(hex))
+                                            )
+                                            Text(
+                                                text = label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(hex)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (event.attendees.isNotEmpty()) {
                         val isWorkEvent = event.tags.contains("#work") || event.tags.contains("#exchange")
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -629,6 +671,9 @@ fun EventEditorDialog(
     connectedFacebookHandle: String = "",
     onOpenThreadsSso: () -> Unit = {},
     onOpenFacebookEventsSync: () -> Unit = {},
+    syncedAccounts: List<com.droid.sunrisecalendar.model.PlatformAccount> = emptyList(),
+    customCalendars: List<com.droid.sunrisecalendar.model.CustomCalendarInfo> = emptyList(),
+    onCreateCustomCalendar: (name: String, colorHex: Long) -> com.droid.sunrisecalendar.model.CustomCalendarInfo? = { _, _ -> null },
     prefill: com.droid.sunrisecalendar.data.CalendarInsertPrefill? = null
 ) {
     val computedStart = editingEvent?.startTime ?: prefill?.startTime ?: initialStartTime ?: LocalTime.of(10, 0)
@@ -668,8 +713,21 @@ fun EventEditorDialog(
         )
     }
     var reminderMinutes by remember { mutableStateOf(editingEvent?.reminderMinutes ?: defaultReminderMinutes) }
-    var selectedPlatform by remember { mutableStateOf(resolvedPlatform) }
+    var selectedPlatform by remember {
+        val prefillPlat = prefill?.calendarId?.takeIf { it.isNotBlank() }?.let { cid ->
+            IntegrationPlatform.entries.firstOrNull { it.name.equals(cid, ignoreCase = true) }
+        }
+        mutableStateOf(prefillPlat ?: resolvedPlatform)
+    }
     var selectedColor by remember { mutableStateOf(resolvedColor) }
+    var additionalCalendarIds by remember {
+        val initial = editingEvent?.let { extractAdditionalCalendarIds(it) }.orEmpty().toMutableSet()
+        val prefillCal = prefill?.calendarId?.takeIf { it.isNotBlank() }
+        if (prefillCal != null && IntegrationPlatform.entries.none { it.name.equals(prefillCal, ignoreCase = true) }) {
+            initial.add(prefillCal)
+        }
+        mutableStateOf(initial.toSet())
+    }
     var selectedRecurrence by remember {
         mutableStateOf(editingEvent?.recurrence ?: if (initialEntryType == CreationEntryType.SERIES) RecurrenceRule.WEEKLY else RecurrenceRule.NONE)
     }
@@ -774,32 +832,40 @@ fun EventEditorDialog(
                 )
 
                 if (!isTask) {
-                    EditorSectionLabel("Calendar")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IntegrationPlatform.entries.filter { it != IntegrationPlatform.TASKS }.forEach { platform ->
-                            FilterChip(
-                                selected = selectedPlatform == platform,
-                                onClick = {
-                                    selectedPlatform = platform
-                                    selectedColor = when (platform) {
-                                        IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
-                                        IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
-                                        IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
-                                        IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
-                                        IntegrationPlatform.BIRTHDAYS -> EventColor.ROSE_BERRY
-                                        IntegrationPlatform.HOLIDAYS -> EventColor.HOLIDAY_GREEN
-                                        IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
-                                    }
-                                    if (platform == IntegrationPlatform.THREADS && socialHandle.isBlank() && connectedThreadsHandle.isNotBlank()) {
-                                        socialHandle = connectedThreadsHandle
-                                    } else if (platform == IntegrationPlatform.FACEBOOK && socialHandle.isBlank() && connectedFacebookHandle.isNotBlank()) {
-                                        socialHandle = connectedFacebookHandle
-                                    }
-                                },
-                                label = { Text(if (platform == IntegrationPlatform.FACEBOOK) "FB Events" else platform.badgeLabel, fontSize = 11.sp) }
-                            )
-                        }
-                    }
+                    EditorSectionLabel("Calendar & Multi-Calendar Sync")
+                    MultiCalendarPickerSection(
+                        selectedPlatform = selectedPlatform,
+                        selectedColor = selectedColor,
+                        additionalCalendarIds = additionalCalendarIds,
+                        syncedAccounts = syncedAccounts,
+                        customCalendars = customCalendars,
+                        onSelectPrimaryPlatform = { platform ->
+                            selectedPlatform = platform
+                            selectedColor = when (platform) {
+                                IntegrationPlatform.GOOGLE_CALENDAR -> EventColor.GOOGLE_BLUE
+                                IntegrationPlatform.MICROSOFT -> EventColor.MICROSOFT_BLUE
+                                IntegrationPlatform.FACEBOOK -> EventColor.FACEBOOK_BLUE
+                                IntegrationPlatform.THREADS -> EventColor.THREADS_VIOLET
+                                IntegrationPlatform.BIRTHDAYS -> EventColor.ROSE_BERRY
+                                IntegrationPlatform.HOLIDAYS -> EventColor.HOLIDAY_GREEN
+                                IntegrationPlatform.TASKS -> EventColor.EMERALD_TEAL
+                            }
+                            if (platform == IntegrationPlatform.THREADS && socialHandle.isBlank() && connectedThreadsHandle.isNotBlank()) {
+                                socialHandle = connectedThreadsHandle
+                            } else if (platform == IntegrationPlatform.FACEBOOK && socialHandle.isBlank() && connectedFacebookHandle.isNotBlank()) {
+                                socialHandle = connectedFacebookHandle
+                            }
+                        },
+                        onSelectPrimaryColor = { selectedColor = it },
+                        onToggleAdditionalCalendar = { calId ->
+                            additionalCalendarIds = if (calId in additionalCalendarIds) {
+                                additionalCalendarIds - calId
+                            } else {
+                                additionalCalendarIds + calId
+                            }
+                        },
+                        onCreateCustomCalendar = onCreateCustomCalendar
+                    )
 
                     // Contextual Threads SSO / FB Events plumbing right inside the Event Editor
                     val isDarkEditor = com.droid.sunrisecalendar.ui.theme.LocalSunriseDarkTheme.current
@@ -1332,7 +1398,8 @@ fun EventEditorDialog(
                                     attendees = guestsText.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                                     reminderMinutes = reminderMinutes,
                                     googleTaskListName = taskList.trim().ifBlank { "My Tasks" },
-                                    tags = tags,
+                                    tags = encodeCalendarTags(tags, additionalCalendarIds.toList()),
+                                    additionalCalendarIds = additionalCalendarIds.toList(),
                                     customUserNotes = customNotes.trim(),
                                     entryType = if (!isTask && recurrence != RecurrenceRule.NONE) CreationEntryType.SERIES else entryType,
                                     seriesInterval = seriesInterval.toIntOrNull()?.coerceIn(1, 99) ?: 1,

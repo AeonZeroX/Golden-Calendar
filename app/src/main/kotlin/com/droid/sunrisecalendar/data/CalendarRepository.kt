@@ -1575,6 +1575,48 @@ class CalendarRepository(
         refreshState()
     }
 
+    /** Creates or updates a user-defined custom calendar persisted in app customization. */
+    fun upsertCustomCalendar(
+        name: String,
+        colorHex: Long = 0xFFFF5A36L,
+        description: String = "",
+        existingId: String? = null
+    ): com.droid.sunrisecalendar.model.CustomCalendarInfo {
+        val cleanName = name.trim().ifBlank { "My Calendar" }
+        val slug = cleanName.lowercase(java.util.Locale.US)
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .take(32)
+            .ifBlank { "calendar" }
+        val cal = com.droid.sunrisecalendar.model.CustomCalendarInfo(
+            id = existingId ?: "custom-$slug-${System.currentTimeMillis() % 10000}",
+            name = cleanName,
+            colorHex = colorHex,
+            description = description.trim(),
+            isEnabled = true,
+            createdAtEpochMs = System.currentTimeMillis()
+        )
+        val current = dataSource.loadAppCustomization()
+        val updatedList = current.customCalendars.filterNot { it.id == cal.id } + cal
+        dataSource.saveAppCustomization(current.copy(customCalendars = updatedList))
+        return cal
+    }
+
+    fun deleteCustomCalendar(calendarId: String) {
+        val current = dataSource.loadAppCustomization()
+        dataSource.saveAppCustomization(
+            current.copy(customCalendars = current.customCalendars.filterNot { it.id == calendarId })
+        )
+    }
+
+    fun toggleCustomCalendarEnabled(calendarId: String) {
+        val current = dataSource.loadAppCustomization()
+        val updated = current.customCalendars.map { cal ->
+            if (cal.id == calendarId) cal.copy(isEnabled = !cal.isEnabled) else cal
+        }
+        dataSource.saveAppCustomization(current.copy(customCalendars = updated))
+    }
+
     /** Reads every birthday from the Android Contacts app (Google, iCloud via CardDAV, Outlook, Samsung, phone). */
     fun importContactBirthdaysFromDevice(context: android.content.Context): Int {
         val birthdays = ContactBirthdayImportService.queryDeviceContactBirthdays(context)

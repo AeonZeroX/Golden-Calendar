@@ -610,6 +610,13 @@ public enum PasskeyProviderSystem: String, CaseIterable, Codable, Identifiable, 
     }
 }
 
+public struct CustomCalendarInfo: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var colorHex: String
+    public var isEnabled: Bool = true
+}
+
 public struct ExchangeAccountConfig: Codable, Equatable, Sendable {
     public var isConnected: Bool = false
     public var email: String = ""

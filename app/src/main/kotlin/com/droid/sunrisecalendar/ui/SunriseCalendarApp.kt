@@ -2101,6 +2101,11 @@ private fun SunriseAdaptiveWorkspace(
                 viewModel.closeEventEditor()
                 viewModel.openSsoPrompt(SsoProvider.FACEBOOK)
             },
+            syncedAccounts = state.platformAccounts,
+            customCalendars = state.appCustomization.customCalendars,
+            onCreateCustomCalendar = { name, colorHex ->
+                viewModel.addCustomCalendar(name = name, colorHex = colorHex)
+            },
             prefill = state.editorInsertPrefill
         )
     }

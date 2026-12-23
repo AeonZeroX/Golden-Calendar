@@ -354,6 +354,9 @@ class MainActivity : ComponentActivity() {
                 viewModel.openDateFromCalendarIntent(request.date, "Opened Year Calendar Picker for ${request.date}")
                 viewModel.openYearDatePicker(request.date)
             }
+            is GoldenCalendarIntentRequest.CreateCalendar -> {
+                viewModel.addCustomCalendar(name = request.name, colorHex = request.colorHex)
+            }
             is GoldenCalendarIntentRequest.InsertEvent -> viewModel.openCreateEventFromCalendarIntent(request.prefill)
             is GoldenCalendarIntentRequest.OpenGoldenEvent -> viewModel.openEventFromWidget(request.eventId, request.fallbackDate)
             is GoldenCalendarIntentRequest.ViewSystemEvent -> {

@@ -1559,6 +1559,33 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
+    fun addCustomCalendar(
+        name: String,
+        colorHex: Long = 0xFFFF5A36L,
+        description: String = ""
+    ): com.droid.sunrisecalendar.model.CustomCalendarInfo {
+        val created = repository.upsertCustomCalendar(name = name, colorHex = colorHex, description = description)
+        val refreshedApp = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            appCustomization = refreshedApp,
+            lastSyncStatus = "Added new calendar \"${created.name}\""
+        )
+        recomputeState()
+        onWidgetChanged()
+        return created
+    }
+
+    fun deleteCustomCalendar(calendarId: String) {
+        repository.deleteCustomCalendar(calendarId)
+        val refreshedApp = repository.loadAppCustomization()
+        _uiState.value = _uiState.value.copy(
+            appCustomization = refreshedApp,
+            lastSyncStatus = "Removed custom calendar"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
     fun toggleShowWeatherBanner() {
         val current = _uiState.value.appCustomization
         val updated = current.copy(showWeatherBanner = !current.showWeatherBanner)

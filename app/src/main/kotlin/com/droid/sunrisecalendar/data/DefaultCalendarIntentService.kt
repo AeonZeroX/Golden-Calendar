@@ -22,7 +22,8 @@ data class CalendarInsertPrefill(
     val date: LocalDate,
     val startTime: LocalTime? = null,
     val endTime: LocalTime? = null,
-    val isAllDay: Boolean = false
+    val isAllDay: Boolean = false,
+    val calendarId: String = ""
 )
 
 /** A calendar request routed into Golden Calendar from Android intents or in-app calendar links. */
@@ -30,6 +31,7 @@ sealed class GoldenCalendarIntentRequest {
     data class OpenDate(val date: LocalDate) : GoldenCalendarIntentRequest()
     data class OpenYearDatePicker(val date: LocalDate) : GoldenCalendarIntentRequest()
     data class InsertEvent(val prefill: CalendarInsertPrefill) : GoldenCalendarIntentRequest()
+    data class CreateCalendar(val name: String, val colorHex: Long = 0xFFFF5A36L) : GoldenCalendarIntentRequest()
     data class ViewSystemEvent(val systemEventId: Long, val fallbackDate: LocalDate) : GoldenCalendarIntentRequest()
     data class OpenGoldenEvent(val eventId: String, val fallbackDate: LocalDate) : GoldenCalendarIntentRequest()
     data class SubscribeFeed(val httpsUrl: String) : GoldenCalendarIntentRequest()
@@ -60,6 +62,25 @@ object DefaultCalendarIntentService {
 
     /** Builds an in-app Golden Calendar link that opens the Mini Calendar inside the Year Calendar Picker. */
     fun buildYearPickerLink(date: LocalDate): String = "$GOLDEN_SCHEME://yearpicker/$date"
+
+    /** Builds an in-app link to create a new event pre-assigned to [calendarId]. */
+    fun buildNewEventInCalendarLink(calendarId: String, title: String = "", date: LocalDate? = null): String = buildString {
+        append("$GOLDEN_SCHEME://event/new?calendar=")
+        append(java.net.URLEncoder.encode(calendarId, "UTF-8"))
+        if (title.isNotBlank()) {
+            append("&title=")
+            append(java.net.URLEncoder.encode(title, "UTF-8"))
+        }
+        if (date != null) {
+            append("&date=$date")
+        }
+    }
+
+    /** Builds an in-app link to create a new custom calendar. */
+    fun buildNewCalendarLink(name: String, colorHex: Long = 0xFFFF5A36L): String {
+        val hex = String.format(Locale.US, "%06X", colorHex and 0xFFFFFFL)
+        return "$GOLDEN_SCHEME://calendar/new?name=${java.net.URLEncoder.encode(name, "UTF-8")}&color=$hex"
+    }
 
     /** Builds an in-app Golden Calendar link to a specific event. */
     fun buildEventLink(eventId: String, date: LocalDate): String =
@@ -154,10 +175,42 @@ object DefaultCalendarIntentService {
                 "yearpicker", "datepicker", "year" -> GoldenCalendarIntentRequest.OpenYearDatePicker(
                     runCatching { LocalDate.parse(path) }.getOrDefault(today)
                 )
-                "event" -> GoldenCalendarIntentRequest.OpenGoldenEvent(
-                    runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path),
-                    queryDate ?: today
-                )
+                "event" -> {
+                    if (path.equals("new", ignoreCase = true) || path.equals("create", ignoreCase = true)) {
+                        val calParam = Regex("""(?:^|&)calendar=([^&]+)""").find(query)?.groupValues?.getOrNull(1)
+                            ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
+                        val titleParam = Regex("""(?:^|&)title=([^&]+)""").find(query)?.groupValues?.getOrNull(1)
+                            ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
+                        GoldenCalendarIntentRequest.InsertEvent(
+                            CalendarInsertPrefill(
+                                title = titleParam.ifBlank { extraTitle.orEmpty().trim() },
+                                description = extraDescription.orEmpty().trim(),
+                                location = extraLocation.orEmpty().trim(),
+                                date = queryDate ?: today,
+                                isAllDay = extraAllDay,
+                                calendarId = calParam
+                            )
+                        )
+                    } else {
+                        GoldenCalendarIntentRequest.OpenGoldenEvent(
+                            runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path),
+                            queryDate ?: today
+                        )
+                    }
+                }
+                "calendar" -> {
+                    val nameParam = Regex("""(?:^|&)name=([^&]+)""").find(query)?.groupValues?.getOrNull(1)
+                        ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
+                    val colorHex = Regex("""(?:^|&)color=([0-9a-fA-F]{6,8})""").find(query)?.groupValues?.getOrNull(1)
+                        ?.let { raw ->
+                            val normalized = if (raw.length == 6) "FF$raw" else raw
+                            normalized.toLongOrNull(16)
+                        } ?: 0xFFFF5A36L
+                    GoldenCalendarIntentRequest.CreateCalendar(
+                        name = nameParam.ifBlank { "New Calendar" },
+                        colorHex = colorHex
+                    )
+                }
                 "today" -> GoldenCalendarIntentRequest.OpenDate(today)
                 else -> GoldenCalendarIntentRequest.OpenApp
             }
