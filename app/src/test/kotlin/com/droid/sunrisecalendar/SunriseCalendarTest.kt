@@ -2972,4 +2972,26 @@ class SunriseCalendarTest {
         assertEquals(LocalDate.of(2026, 2, 1), feb2026.first())
         assertEquals(DayOfWeek.SUNDAY, feb2026.first().dayOfWeek)
     }
+
+    @Test
+    fun yearCalendarMiniPicker_intentAndViewModelStateWork() {
+        val svc = com.droid.sunrisecalendar.data.DefaultCalendarIntentService
+        val targetDate = LocalDate.of(2027, 6, 15)
+        val link = svc.buildYearPickerLink(targetDate)
+        assertEquals("goldencalendar://yearpicker/2027-06-15", link)
+        val parsed = svc.parse("android.intent.action.VIEW", link, null, today = anchorDate)
+        assertEquals(com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenYearDatePicker(targetDate), parsed)
+
+        val altParsed = svc.parse("android.intent.action.VIEW", "goldencalendar://datepicker/2028-01-10", null, today = anchorDate)
+        assertEquals(com.droid.sunrisecalendar.data.GoldenCalendarIntentRequest.OpenYearDatePicker(LocalDate.of(2028, 1, 10)), altParsed)
+
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertFalse(vm.uiState.value.isYearDatePickerOpen)
+        vm.openYearDatePicker(targetDate)
+        assertTrue(vm.uiState.value.isYearDatePickerOpen)
+        assertEquals(targetDate, vm.uiState.value.selectedDate)
+        vm.closeYearDatePicker()
+        assertFalse(vm.uiState.value.isYearDatePickerOpen)
+    }
 }

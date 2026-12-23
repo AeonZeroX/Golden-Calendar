@@ -12,6 +12,7 @@ struct CalendarMainView: View {
     @State private var editingEvent: GoldenEvent?
     @State private var isNewEventPresented = false
     @State private var isSettingsPresented = false
+    @State private var isYearPickerPresented = false
     @State private var openSettingsOnProfileTab = false
     @State private var selectedPhoneTab: Int = 0
 
@@ -67,6 +68,11 @@ struct CalendarMainView: View {
             SettingsAndPasskeysView(initialTab: openSettingsOnProfileTab ? .profile : .all)
                 .environmentObject(store)
         }
+        .sheet(isPresented: $isYearPickerPresented) {
+            YearCalendarPickerSheet(initialDate: store.selectedDate) { picked in
+                store.selectDate(picked)
+            }
+        }
     }
 
     // MARK: - 1. iPhone Compact View (Native iOS TabView)
@@ -83,6 +89,19 @@ struct CalendarMainView: View {
             NavigationStack {
                 List {
                     Section("Mini Calendar") {
+                        Button {
+                            isYearPickerPresented = true
+                        } label: {
+                            HStack {
+                                Label("Year Calendar & Mini Picker", systemImage: "calendar")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.orange)
+                                Spacer()
+                                Text(store.selectedDate.formatted(.dateTime.month(.abbreviated).day().year()))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         DatePicker(
                             "Date",
                             selection: Binding(get: { store.selectedDate }, set: { store.selectDate($0) }),
@@ -276,6 +295,19 @@ struct CalendarMainView: View {
             }
 
             Section("Mini Calendar") {
+                Button {
+                    isYearPickerPresented = true
+                } label: {
+                    HStack {
+                        Label("Year Calendar & Mini Picker", systemImage: "calendar")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Text(store.selectedDate.formatted(.dateTime.month(.abbreviated).day().year()))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 DatePicker(
                     "Selected Date",
                     selection: Binding(get: { store.selectedDate }, set: { store.selectDate($0) }),

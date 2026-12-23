@@ -114,6 +114,7 @@ data class CalendarUiState(
     val prefilledEditorStartTime: LocalTime? = null,
     val editorInsertPrefill: com.droid.sunrisecalendar.data.CalendarInsertPrefill? = null,
     val isDefaultCalendarApp: Boolean = false,
+    val isYearDatePickerOpen: Boolean = false,
     val deviceCalendars: List<DeviceCalendarInfo> = emptyList(),
     val customOAuthClientIds: Map<SsoProvider, String> = emptyMap(),
     val microsoftDeviceCodeChallenge: com.droid.sunrisecalendar.data.MicrosoftDeviceCodeChallenge? = null,
@@ -386,6 +387,20 @@ class CalendarViewModel(
 
     fun toggleMiniMonthExpanded() {
         _uiState.value = _uiState.value.copy(isMiniMonthExpanded = !_uiState.value.isMiniMonthExpanded)
+    }
+
+    fun openYearDatePicker(date: LocalDate? = null) {
+        if (date != null) {
+            selectDate(date)
+        }
+        _uiState.value = _uiState.value.copy(
+            isSplashVisible = false,
+            isYearDatePickerOpen = true
+        )
+    }
+
+    fun closeYearDatePicker() {
+        _uiState.value = _uiState.value.copy(isYearDatePickerOpen = false)
     }
 
     fun toggleSearchActive() {

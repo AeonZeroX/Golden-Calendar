@@ -18,6 +18,7 @@ struct EventEditorSheet: View {
     @State private var tagsText: String = ""
     @State private var notes: String = ""
     @State private var alsoSaveToAppleCalendar: Bool = false
+    @State private var showYearDatePicker: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -34,6 +35,18 @@ struct EventEditorSheet: View {
 
                 Section("Schedule") {
                     Toggle("All-day", isOn: $isAllDay)
+                    Button {
+                        showYearDatePicker = true
+                    } label: {
+                        HStack {
+                            Label("Pick Date (Year & Mini Calendar)", systemImage: "calendar.circle.fill")
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Text(startDate.formatted(date: .abbreviated, time: .omitted))
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                        }
+                    }
                     DatePicker("Starts", selection: $startDate, displayedComponents: isAllDay ? [.date] : [.date, .hourAndMinute])
                     if !isAllDay {
                         DatePicker("Ends", selection: $endDate, displayedComponents: [.date, .hourAndMinute])
@@ -53,6 +66,23 @@ struct EventEditorSheet: View {
             }
             .navigationTitle(existing == nil ? "New Event" : "Edit Event")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showYearDatePicker) {
+                YearCalendarPickerSheet(initialDate: startDate) { picked in
+                    let cal = Calendar.current
+                    let duration = max(900, endDate.timeIntervalSince(startDate))
+                    let timeComps = cal.dateComponents([.hour, .minute], from: startDate)
+                    var dateComps = cal.dateComponents([.year, .month, .day], from: picked)
+                    dateComps.hour = timeComps.hour
+                    dateComps.minute = timeComps.minute
+                    if let combined = cal.date(from: dateComps) {
+                        startDate = combined
+                        endDate = combined.addingTimeInterval(duration)
+                    } else {
+                        startDate = picked
+                        endDate = picked.addingTimeInterval(duration)
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

@@ -1235,11 +1235,110 @@ function wireEvents() {
       closeEventModal();
       $('settingsModal').classList.add('hidden');
       $('iosInstallModal').classList.add('hidden');
+      $('yearPickerModal')?.classList.add('hidden');
       closeMobileDrawer();
     }
   });
 
+  // Year & Mini Calendar Picker wiring
+  $('miniMonthTitleBtn')?.addEventListener('click', () => openYearPicker(state.selectedDate, 'main'));
+  $('evtOpenYearPickerBtn')?.addEventListener('click', () => openYearPicker($('evtDate')?.value || state.selectedDate, 'event'));
+  $('closeYearPickerBtn')?.addEventListener('click', () => $('yearPickerModal')?.classList.add('hidden'));
+  $('yearPickerCancelBtn')?.addEventListener('click', () => $('yearPickerModal')?.classList.add('hidden'));
+  $('yearPickerPrevYearBtn')?.addEventListener('click', () => { yearPickerState.year -= 1; renderYearPicker(); });
+  $('yearPickerNextYearBtn')?.addEventListener('click', () => { yearPickerState.year += 1; renderYearPicker(); });
+  $('yearPickerTodayBtn')?.addEventListener('click', () => {
+    const t = parseIsoDate(todayIso);
+    yearPickerState.year = t.getFullYear();
+    yearPickerState.month = t.getMonth();
+    yearPickerState.draftIso = todayIso;
+    renderYearPicker();
+  });
+  $('yearPickerConfirmBtn')?.addEventListener('click', () => {
+    const picked = yearPickerState.draftIso;
+    if (yearPickerState.target === 'event' && $('evtDate')) {
+      $('evtDate').value = picked;
+    } else {
+      selectDate(picked, true);
+    }
+    $('yearPickerModal')?.classList.add('hidden');
+  });
+
   setupResizeHandles();
+}
+
+const yearPickerState = {
+  year: parseIsoDate(todayIso).getFullYear(),
+  month: parseIsoDate(todayIso).getMonth(),
+  draftIso: todayIso,
+  target: 'main'
+};
+
+function openYearPicker(initialIso, target = 'main') {
+  const safeIso = /^\d{4}-\d{2}-\d{2}$/.test(initialIso || '') ? initialIso : todayIso;
+  const d = parseIsoDate(safeIso);
+  yearPickerState.year = d.getFullYear();
+  yearPickerState.month = d.getMonth();
+  yearPickerState.draftIso = safeIso;
+  yearPickerState.target = target;
+  renderYearPicker();
+  $('yearPickerModal')?.classList.remove('hidden');
+}
+
+function renderYearPicker() {
+  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  $('yearPickerYearLabel').textContent = String(yearPickerState.year);
+  const focusedIso = `${yearPickerState.year}-${String(yearPickerState.month + 1).padStart(2, '0')}-01`;
+  const cells = getMonthGridDates(focusedIso, false); // Always Sunday-first
+  const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  $('yearPickerMiniCard').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <strong>${monthNames[yearPickerState.month]} ${yearPickerState.year}</strong>
+      <span style="font-size:0.78rem;color:var(--coral);font-weight:700;">Selected: ${yearPickerState.draftIso}</span>
+    </div>
+    <div class="mini-weekdays">${weekdays.map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="mini-grid">
+      ${cells.map((c) => {
+        const cls = ['mini-day', !c.inCurrentMonth ? 'outside' : '', c.iso === todayIso ? 'today' : '', c.iso === yearPickerState.draftIso ? 'selected' : ''].filter(Boolean).join(' ');
+        return `<button class="${cls}" type="button" data-yp-day="${c.iso}">${c.dayNumber}</button>`;
+      }).join('')}
+    </div>
+  `;
+  $('yearPickerMiniCard').querySelectorAll('button[data-yp-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const iso = btn.dataset.ypDay;
+      const d = parseIsoDate(iso);
+      yearPickerState.draftIso = iso;
+      yearPickerState.year = d.getFullYear();
+      yearPickerState.month = d.getMonth();
+      renderYearPicker();
+    });
+  });
+  $('yearPickerMonthsGrid').innerHTML = shortMonths.map((label, mIdx) => {
+    const mIso = `${yearPickerState.year}-${String(mIdx + 1).padStart(2, '0')}-01`;
+    const mCells = getMonthGridDates(mIso, false);
+    const focused = mIdx === yearPickerState.month ? 'focused' : '';
+    return `
+      <button type="button" class="year-month-card ${focused}" data-yp-month="${mIdx}">
+        <div class="ym-title">${label}</div>
+        <div class="ym-grid">
+          ${mCells.map((c) => {
+            if (!c.inCurrentMonth) return '<span></span>';
+            const cls = c.iso === yearPickerState.draftIso ? 'ym-selected' : (c.iso === todayIso ? 'ym-today' : '');
+            return `<span class="${cls}">${c.dayNumber}</span>`;
+          }).join('')}
+        </div>
+      </button>
+    `;
+  }).join('');
+  $('yearPickerMonthsGrid').querySelectorAll('button[data-yp-month]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      yearPickerState.month = Number(btn.dataset.ypMonth);
+      renderYearPicker();
+    });
+  });
+  $('yearPickerConfirmBtn').textContent = `Use ${yearPickerState.draftIso}`;
 }
 
 function registerServiceWorker() {
@@ -1252,6 +1351,7 @@ function handleLaunchParams() {
   const params = new URLSearchParams(location.search);
   if (params.get('action') === 'new-event') openEventModal(null, todayIso);
   else if (params.get('action') === 'today') jumpToToday();
+  else if (params.get('action') === 'year-picker') openYearPicker(todayIso, 'main');
 }
 
 // Boot Golden Calendar PWA

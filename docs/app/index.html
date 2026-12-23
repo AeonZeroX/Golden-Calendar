@@ -78,7 +78,7 @@
         <section class="mini-month-card" aria-label="Mini calendar">
           <div class="mini-month-head">
             <button id="miniPrevBtn" class="mini-nav-btn" type="button" aria-label="Previous month">‹</button>
-            <strong id="miniMonthTitle">Month</strong>
+            <button id="miniMonthTitleBtn" class="link-btn" type="button" title="Open Year &amp; Mini Calendar Picker" style="font-weight:800;font-size:0.95rem;"><strong id="miniMonthTitle">Month</strong> ▾</button>
             <button id="miniNextBtn" class="mini-nav-btn" type="button" aria-label="Next month">›</button>
           </div>
           <div id="miniWeekdayRow" class="mini-weekdays"></div>
@@ -163,7 +163,7 @@
 
         <div class="form-row-3">
           <label class="field">
-            <span>Date</span>
+            <span>Date <button id="evtOpenYearPickerBtn" class="link-btn" type="button" title="Open Mini Calendar in Year Picker">📅 Year Picker</button></span>
             <input id="evtDate" type="date" required />
           </label>
           <label class="field">
@@ -232,6 +232,32 @@
         <a href="#sec-purge">6 · Purge</a>
       </div>
       <div id="settingsBody" class="modal-body settings-scroll"></div>
+    </div>
+  </div>
+
+  <!-- Year & Mini Calendar Picker Modal -->
+  <div id="yearPickerModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="yearPickerTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h2 id="yearPickerTitle">Year &amp; Mini Calendar</h2>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="yearPickerTodayBtn" class="btn btn-subtle btn-sm" type="button">Today</button>
+          <button id="closeYearPickerBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <button id="yearPickerPrevYearBtn" class="mini-nav-btn" type="button" aria-label="Previous year">‹</button>
+          <strong id="yearPickerYearLabel" style="font-size:1.35rem;">2026</strong>
+          <button id="yearPickerNextYearBtn" class="mini-nav-btn" type="button" aria-label="Next year">›</button>
+        </div>
+        <div id="yearPickerMiniCard" class="year-mini-focused"></div>
+        <div id="yearPickerMonthsGrid" class="year-months-grid"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
+          <button id="yearPickerCancelBtn" class="btn btn-outline btn-sm" type="button">Cancel</button>
+          <button id="yearPickerConfirmBtn" class="btn btn-primary btn-sm" type="button">Use Date</button>
+        </div>
+      </div>
     </div>
   </div>
 

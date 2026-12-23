@@ -845,3 +845,47 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .period-title { min-width: 96px; font-size: 0.86rem; }
   .form-row-2, .form-row-3 { grid-template-columns: 1fr; }
 }
+
+/* Year & Mini Calendar Picker Modal */
+.year-mini-focused {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--surface-alt);
+}
+.year-mini-focused .mini-weekdays span:first-child { color: var(--coral); }
+.year-months-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.year-month-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+}
+.year-month-card.focused {
+  border-color: var(--coral);
+  background: rgba(255, 112, 67, 0.09);
+}
+.year-month-card .ym-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  margin-bottom: 3px;
+}
+.year-month-card .ym-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  font-size: 0.56rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+.year-month-card .ym-grid .ym-today { color: #00897b; font-weight: 800; }
+.year-month-card .ym-grid .ym-selected { color: var(--coral); font-weight: 800; }
+@media (max-width: 640px) {
+  .year-months-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

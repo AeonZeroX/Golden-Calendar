@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -855,13 +856,41 @@ fun EventEditorDialog(
                     Text(if (isTask) "All day (no due time)" else "All day", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Switch(checked = isAllDay, onCheckedChange = { isAllDay = it })
                 }
+                var showYearDatePicker by remember { mutableStateOf(false) }
+                if (showYearDatePicker) {
+                    val parsedInitial = runCatching { LocalDate.parse(dateIso.trim()) }.getOrElse { initialDate }
+                    YearCalendarMiniPickerDialog(
+                        initialDate = parsedInitial,
+                        today = LocalDate.now(),
+                        onSelectDate = { picked ->
+                            dateIso = picked.toString()
+                            validationError = null
+                        },
+                        onDismiss = { showYearDatePicker = false }
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = dateIso,
                         onValueChange = { dateIso = it; validationError = null },
                         label = { Text(if (isTask) "Due date" else "Date (YYYY-MM-DD)") },
                         singleLine = true,
-                        modifier = Modifier.weight(1.4f).testTag("editor_date_input")
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showYearDatePicker = true },
+                                modifier = Modifier.testTag("editor_open_year_picker_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = "Open Mini Calendar & Year Picker",
+                                    tint = SunriseCoral
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .clickable { showYearDatePicker = true }
+                            .testTag("editor_date_input")
                     )
                     if (!isAllDay) {
                         OutlinedTextField(

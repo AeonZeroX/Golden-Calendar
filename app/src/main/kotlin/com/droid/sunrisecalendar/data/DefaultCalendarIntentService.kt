@@ -28,6 +28,7 @@ data class CalendarInsertPrefill(
 /** A calendar request routed into Golden Calendar from Android intents or in-app calendar links. */
 sealed class GoldenCalendarIntentRequest {
     data class OpenDate(val date: LocalDate) : GoldenCalendarIntentRequest()
+    data class OpenYearDatePicker(val date: LocalDate) : GoldenCalendarIntentRequest()
     data class InsertEvent(val prefill: CalendarInsertPrefill) : GoldenCalendarIntentRequest()
     data class ViewSystemEvent(val systemEventId: Long, val fallbackDate: LocalDate) : GoldenCalendarIntentRequest()
     data class OpenGoldenEvent(val eventId: String, val fallbackDate: LocalDate) : GoldenCalendarIntentRequest()
@@ -56,6 +57,9 @@ object DefaultCalendarIntentService {
 
     /** Builds an in-app Golden Calendar link to a specific day. */
     fun buildDayLink(date: LocalDate): String = "$GOLDEN_SCHEME://day/$date"
+
+    /** Builds an in-app Golden Calendar link that opens the Mini Calendar inside the Year Calendar Picker. */
+    fun buildYearPickerLink(date: LocalDate): String = "$GOLDEN_SCHEME://yearpicker/$date"
 
     /** Builds an in-app Golden Calendar link to a specific event. */
     fun buildEventLink(eventId: String, date: LocalDate): String =
@@ -147,6 +151,9 @@ object DefaultCalendarIntentService {
                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             return when (host) {
                 "day", "date" -> GoldenCalendarIntentRequest.OpenDate(runCatching { LocalDate.parse(path) }.getOrDefault(today))
+                "yearpicker", "datepicker", "year" -> GoldenCalendarIntentRequest.OpenYearDatePicker(
+                    runCatching { LocalDate.parse(path) }.getOrDefault(today)
+                )
                 "event" -> GoldenCalendarIntentRequest.OpenGoldenEvent(
                     runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path),
                     queryDate ?: today

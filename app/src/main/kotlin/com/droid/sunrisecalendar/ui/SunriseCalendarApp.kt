@@ -1007,9 +1007,10 @@ private fun SunriseAdaptiveWorkspace(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { viewModel.toggleMiniMonthExpanded() }
+                                .clickable { viewModel.openYearDatePicker(state.selectedDate) }
                                 .pointerHoverIcon(PointerIcon.Hand)
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .testTag("top_bar_date_year_picker_trigger"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -2035,6 +2036,18 @@ private fun SunriseAdaptiveWorkspace(
     }
 
     // Create / Edit Event Modal
+    if (state.isYearDatePickerOpen) {
+        com.droid.sunrisecalendar.ui.sheets.YearCalendarMiniPickerDialog(
+            initialDate = state.selectedDate,
+            today = state.today,
+            onSelectDate = { picked ->
+                viewModel.selectDate(picked)
+                viewModel.closeYearDatePicker()
+            },
+            onDismiss = { viewModel.closeYearDatePicker() }
+        )
+    }
+
     if (state.isEventEditorOpen) {
         val suggestedContacts = (
             state.microsoftSyncSummary.syncedContacts.mapNotNull { c ->
