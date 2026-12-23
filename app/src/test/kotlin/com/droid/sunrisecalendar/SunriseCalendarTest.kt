@@ -3087,4 +3087,91 @@ class SunriseCalendarTest {
         assertTrue(vm.uiState.value.widgetCustomization.disabledWidgetPlatforms.isEmpty())
         assertTrue(repo.getUpcomingEventsForWidget(anchorDate, limit = 30).any { it.id == "w-test-fb" })
     }
+
+    @Test
+    fun timeFormat12And24Hour_andFlexibleParser_workAcrossViewModel() {
+        val afternoon = LocalTime.of(14, 30)
+        val midnight = LocalTime.of(0, 5)
+        val noon = LocalTime.of(12, 0)
+
+        assertEquals("2:30 PM", CalendarDateUtils.formatTime(afternoon, use24Hour = false))
+        assertEquals("14:30", CalendarDateUtils.formatTime(afternoon, use24Hour = true))
+        assertEquals("12:05 AM", CalendarDateUtils.formatTime(midnight, use24Hour = false))
+        assertEquals("00:05", CalendarDateUtils.formatTime(midnight, use24Hour = true))
+        assertEquals("12:00 PM", CalendarDateUtils.formatTime(noon, use24Hour = false))
+        assertEquals("12:00", CalendarDateUtils.formatTime(noon, use24Hour = true))
+
+        assertEquals("2:30 PM – 4:00 PM", CalendarDateUtils.formatTimeRange(afternoon, LocalTime.of(16, 0), false, use24Hour = false))
+        assertEquals("14:30 – 16:00", CalendarDateUtils.formatTimeRange(afternoon, LocalTime.of(16, 0), false, use24Hour = true))
+        assertEquals("All day", CalendarDateUtils.formatTimeRange(afternoon, LocalTime.of(16, 0), true, use24Hour = true))
+
+        assertEquals(LocalTime.of(14, 30), CalendarDateUtils.parseFlexibleTime("2:30 PM"))
+        assertEquals(LocalTime.of(14, 30), CalendarDateUtils.parseFlexibleTime("14:30"))
+        assertEquals(LocalTime.of(0, 15), CalendarDateUtils.parseFlexibleTime("12:15 AM"))
+        assertEquals(LocalTime.of(12, 0), CalendarDateUtils.parseFlexibleTime("12:00 PM"))
+
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+        assertFalse(vm.uiState.value.appCustomization.use24HourTime)
+        vm.setUse24HourTime(true)
+        assertTrue(vm.uiState.value.appCustomization.use24HourTime)
+        assertTrue(CalendarDateUtils.defaultUse24HourTime)
+        assertEquals("14:30", CalendarDateUtils.formatTime(afternoon))
+        vm.toggleUse24HourTime()
+        assertFalse(vm.uiState.value.appCustomization.use24HourTime)
+        assertFalse(CalendarDateUtils.defaultUse24HourTime)
+    }
+
+    @Test
+    fun birthdayContactsLinking_linksExistingAndFallsBackToUsualBirthdate() {
+        val svc = com.droid.sunrisecalendar.data.ContactBirthdayImportService
+        assertEquals("May 14, 1995", svc.formatUsualBirthdate(5, 14, 1995))
+        assertEquals("May 14", svc.formatUsualBirthdate(5, 14, null))
+
+        val existing = CalendarEvent(
+            id = "custom-bday-alex",
+            title = "Alex Rivera Birthday Dinner",
+            description = "Family celebration",
+            date = LocalDate.of(2026, 5, 14),
+            startTime = LocalTime.of(19, 0),
+            endTime = LocalTime.of(21, 0),
+            platform = IntegrationPlatform.BIRTHDAYS,
+            color = EventColor.ROSE_BERRY
+        )
+        val contacts = listOf(
+            com.droid.sunrisecalendar.data.ContactBirthday(
+                contactKey = "alex-1",
+                displayName = "Alex Rivera",
+                month = 5,
+                day = 14,
+                birthYear = 1995,
+                source = com.droid.sunrisecalendar.data.ContactBirthdaySource.GOOGLE
+            ),
+            com.droid.sunrisecalendar.data.ContactBirthday(
+                contactKey = "maya-2",
+                displayName = "Maya Chen",
+                month = 8,
+                day = 22,
+                birthYear = null,
+                source = com.droid.sunrisecalendar.data.ContactBirthdaySource.APPLE
+            )
+        )
+        val (upserts, linkedCount) = svc.matchAndLinkBirthdayEvents(listOf(existing), contacts, anchorDate)
+        assertEquals(1, linkedCount)
+        assertEquals(2, upserts.size)
+
+        val linked = upserts.first { it.id == "custom-bday-alex" }
+        assertTrue(linked.tags.contains("#contact-linked"))
+        assertTrue(linked.description.contains("May 14, 1995"))
+
+        val created = upserts.first { it.id.startsWith(svc.ID_PREFIX) }
+        assertTrue(created.description.contains("Birthdate: Aug 22"))
+        assertTrue(created.tags.contains("#contact-linked"))
+
+        // Graceful fallback when contacts list is empty (contacts unavailable)
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        assertEquals(0, repo.importContactBirthdays(emptyList(), "Contacts app"))
+        val bdayAccount = repo.platformAccounts.value.first { it.platform == IntegrationPlatform.BIRTHDAYS }
+        assertTrue(bdayAccount.accountHandle.contains("standard birthdates", ignoreCase = true))
+    }
 }

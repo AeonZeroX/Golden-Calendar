@@ -205,6 +205,7 @@ fun SunriseSettingsMenuDialog(
     onOpenOnboardingAndSso: () -> Unit = {},
     onReplaySplashIntro: () -> Unit = {},
     onToggleUseCelsius: () -> Unit,
+    onToggleUse24HourTime: () -> Unit = {},
     onToggleStartWeekOnMonday: () -> Unit,
     onUpdateUserProfile: (String, String, String, String) -> Unit,
     onUpdateUserProfileDetails: (String, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
@@ -1496,6 +1497,41 @@ fun SunriseSettingsMenuDialog(
                                         checked = appCustomization.startWeekOnMonday,
                                         onCheckedChange = { onToggleStartWeekOnMonday() }
                                     )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_time_format_row"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Use 24-Hour Time Format",
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            if (appCustomization.use24HourTime) "Showing 14:30 (24-hour)" else "Showing 2:30 PM (12-hour AM/PM)",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(
+                                            selected = !appCustomization.use24HourTime,
+                                            onClick = { if (appCustomization.use24HourTime) onToggleUse24HourTime() },
+                                            label = { Text("12HR", fontSize = 10.sp) },
+                                            modifier = Modifier.testTag("settings_time_format_12h")
+                                        )
+                                        FilterChip(
+                                            selected = appCustomization.use24HourTime,
+                                            onClick = { if (!appCustomization.use24HourTime) onToggleUse24HourTime() },
+                                            label = { Text("24HR", fontSize = 10.sp) },
+                                            modifier = Modifier.testTag("settings_time_format_24h")
+                                        )
+                                    }
                                 }
 
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

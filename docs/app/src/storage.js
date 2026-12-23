@@ -8,7 +8,7 @@ export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
 
 export function createDefaultState(todayIso = toIsoDate(new Date())) {
   return {
-    version: '2.25.0',
+    version: '2.26.0',
     selectedDate: todayIso,
     viewMode: 'AGENDA',
     searchQuery: '',
@@ -50,6 +50,7 @@ export function createDefaultState(todayIso = toIsoDate(new Date())) {
       accentId: 'GOLDEN_SUN',
       scalePercent: 100,
       useCelsius: false,
+      use24HourTime: false,
       startWeekOnMonday: false,
       weatherLocationName: 'San Francisco, CA',
       weatherZipCode: '',

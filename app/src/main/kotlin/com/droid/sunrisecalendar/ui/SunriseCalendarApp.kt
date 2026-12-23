@@ -571,6 +571,7 @@ fun SunriseCalendarApp(
                     onOpenOnboardingAndSso = { viewModel.reopenOnboarding() },
                     onReplaySplashIntro = { viewModel.replaySplashIntro() },
                     onToggleUseCelsius = { viewModel.toggleUseCelsius() },
+                    onToggleUse24HourTime = { viewModel.toggleUse24HourTime() },
                     onToggleStartWeekOnMonday = { viewModel.toggleStartWeekOnMonday() },
                     onUpdateUserProfile = { user, name, email, pass ->
                         viewModel.loginWithUsernamePassword(user, name, email, pass)
@@ -1714,7 +1715,12 @@ private fun SunriseAdaptiveWorkspace(
                                 else -> viewModel.openPlatformLoginPrompt(platform)
                             }
                         },
-                        onTogglePlatform = { viewModel.togglePlatform(it) },
+                    onTogglePlatform = { viewModel.togglePlatform(it) },
+                        contactsBirthdaysLinked = state.appCustomization.contactsBirthdaysLinked,
+                        onSyncContactsBirthdays = {
+                            viewModel.linkContactsBirthdaysFromDevice(context)
+                            onRefreshSystemWidget()
+                        },
                         onCreateEvent = { viewModel.openCreateEvent(state.selectedDate) },
                         dateNavigationNonce = state.dateNavigationNonce,
                         modifier = Modifier
@@ -2258,6 +2264,8 @@ private fun SunriseDualPaneLeftSidebar(
     onOpenSettings: () -> Unit = {},
     onOpenLoginPrompt: (IntegrationPlatform) -> Unit,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
+    contactsBirthdaysLinked: Boolean = false,
+    onSyncContactsBirthdays: (() -> Unit)? = null,
     onCreateEvent: () -> Unit,
     dateNavigationNonce: Long = 0L,
     modifier: Modifier = Modifier
@@ -2380,10 +2388,12 @@ private fun SunriseDualPaneLeftSidebar(
             }
         }
 
-        // Colour-coded Birthdays (pink) & National Holidays (green) calendars — always visible
+        // Colour-coded Birthdays (pink) & National Holidays (green) calendars — collapsible
         com.droid.sunrisecalendar.ui.sheets.SidebarBirthdaysAndHolidaysLegend(
             accounts = accounts,
-            onTogglePlatform = onTogglePlatform
+            onTogglePlatform = onTogglePlatform,
+            contactsLinked = contactsBirthdaysLinked,
+            onSyncContactsBirthdays = onSyncContactsBirthdays
         )
 
         // Collapsible Connected Social Accounts Sidebar Card (collapses when not in use)

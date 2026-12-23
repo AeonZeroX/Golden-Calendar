@@ -167,6 +167,7 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             val repository = CalendarRepository(dataSource = dataSource, anchorDate = today)
             val widgetConfig = repository.loadWidgetCustomization()
             val appConfig = repository.loadAppCustomization()
+            CalendarDateUtils.defaultUse24HourTime = appConfig.use24HourTime
             val isDark = resolveWidgetIsDark(context, appConfig, widgetConfig)
             val options = optionsOverride ?: runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
             val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0

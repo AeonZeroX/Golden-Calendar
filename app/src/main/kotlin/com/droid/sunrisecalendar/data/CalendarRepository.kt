@@ -1493,16 +1493,30 @@ class CalendarRepository(
 
     /** Merges imported contact birthdays as yearly pink Birthday events and removes legacy duplicates. */
     fun importContactBirthdays(birthdays: List<ContactBirthday>, sourceLabel: String = "Google & Apple Contacts"): Int {
-        val events = ContactBirthdayImportService.toBirthdayEvents(birthdays, anchorDate)
+        val currentEvents = dataSource.loadEvents()
+        val (events, linkedCount) = ContactBirthdayImportService.matchAndLinkBirthdayEvents(
+            existingEvents = currentEvents,
+            birthdays = birthdays,
+            anchorDate = anchorDate
+        )
         // Remove legacy device-contact birthday events created by older versions (avoid duplicates)
-        dataSource.loadEvents()
+        currentEvents
             .filter { it.id.startsWith("msft-bday-device-contact-") }
             .forEach { dataSource.deleteEvent(it.id) }
         if (events.isNotEmpty()) {
             dataSource.upsertEventsBatch(events)
         }
-        val total = dataSource.loadEvents().count { it.id.startsWith(ContactBirthdayImportService.ID_PREFIX) }
-        dataSource.updatePlatformLogin(IntegrationPlatform.BIRTHDAYS, "$sourceLabel · $total birthdays", isEnabled = true)
+        val total = dataSource.loadEvents().count {
+            it.id.startsWith(ContactBirthdayImportService.ID_PREFIX) || it.tags.contains("#contact-linked")
+        }
+        val handle = if (birthdays.isEmpty()) {
+            "Showing standard birthdates"
+        } else if (linkedCount > 0) {
+            "$sourceLabel · $total ($linkedCount linked)"
+        } else {
+            "$sourceLabel · $total birthdays"
+        }
+        dataSource.updatePlatformLogin(IntegrationPlatform.BIRTHDAYS, handle, isEnabled = true)
         refreshState()
         return events.size
     }

@@ -574,6 +574,7 @@ class SqliteCalendarDataSource(
         val fontRaw = prefs.getString(KEY_APP_FONT_FAMILY, AppFontFamily.DEFAULT_SANS.name)
         val themeModeRaw = prefs.getString(KEY_APP_THEME_MODE, AppThemeMode.SYSTEM.name)
         val useCelsius = prefs.getBoolean(KEY_APP_USE_CELSIUS, false)
+        val use24HourTime = prefs.getBoolean(KEY_APP_USE_24_HOUR_TIME, false)
         val startMonday = prefs.getBoolean(KEY_APP_START_MONDAY, false)
         val showBanner = prefs.getBoolean(KEY_APP_SHOW_WEATHER_BANNER, true)
         val timeZoneId = prefs.getString(KEY_APP_TIMEZONE_ID, "America/Los_Angeles") ?: "America/Los_Angeles"
@@ -619,6 +620,7 @@ class SqliteCalendarDataSource(
             themeMode = runCatching { AppThemeMode.valueOf(themeModeRaw ?: AppThemeMode.SYSTEM.name) }
                 .getOrDefault(AppThemeMode.SYSTEM),
             useCelsius = useCelsius,
+            use24HourTime = use24HourTime,
             startWeekOnMonday = startMonday,
             showWeatherBanner = showBanner,
             timeZoneId = timeZoneId,
@@ -668,6 +670,7 @@ class SqliteCalendarDataSource(
             .putString(KEY_APP_FONT_FAMILY, config.fontFamily.name)
             .putString(KEY_APP_THEME_MODE, config.themeMode.name)
             .putBoolean(KEY_APP_USE_CELSIUS, config.useCelsius)
+            .putBoolean(KEY_APP_USE_24_HOUR_TIME, config.use24HourTime)
             .putBoolean(KEY_APP_START_MONDAY, config.startWeekOnMonday)
             .putBoolean(KEY_APP_SHOW_WEATHER_BANNER, config.showWeatherBanner)
             .putString(KEY_APP_TIMEZONE_ID, config.timeZoneId)
@@ -1793,6 +1796,7 @@ class SqliteCalendarDataSource(
         private const val KEY_APP_FONT_FAMILY = "app_font_family"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_APP_USE_CELSIUS = "app_use_celsius"
+        private const val KEY_APP_USE_24_HOUR_TIME = "app_use_24_hour_time"
         private const val KEY_APP_START_MONDAY = "app_start_monday"
         private const val KEY_APP_SHOW_WEATHER_BANNER = "app_show_weather_banner"
         private const val KEY_GOOGLE_SYNC_EMAIL = "google_sync_email"

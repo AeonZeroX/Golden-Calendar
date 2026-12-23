@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -663,10 +664,7 @@ fun EventEditorDialog(
     var customNotes by remember { mutableStateOf(editingEvent?.customUserNotes ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    fun parseTime(text: String): LocalTime? = runCatching {
-        val t = text.trim()
-        if (t.contains(":")) LocalTime.parse(t.padStart(5, '0').take(5)) else LocalTime.of(t.toInt().coerceIn(0, 23), 0)
-    }.getOrNull()
+    fun parseTime(text: String): LocalTime? = CalendarDateUtils.parseFlexibleTime(text)
 
     fun addTag(raw: String) {
         val cleaned = raw.split(",", " ").map { it.trim() }.filter { it.isNotEmpty() }
@@ -857,6 +855,8 @@ fun EventEditorDialog(
                     Switch(checked = isAllDay, onCheckedChange = { isAllDay = it })
                 }
                 var showYearDatePicker by remember { mutableStateOf(false) }
+                var showStartRolodex by remember { mutableStateOf(false) }
+                var showEndRolodex by remember { mutableStateOf(false) }
                 if (showYearDatePicker) {
                     val parsedInitial = runCatching { LocalDate.parse(dateIso.trim()) }.getOrElse { initialDate }
                     YearCalendarMiniPickerDialog(
@@ -867,6 +867,39 @@ fun EventEditorDialog(
                             validationError = null
                         },
                         onDismiss = { showYearDatePicker = false }
+                    )
+                }
+                if (showStartRolodex) {
+                    val initial = parseTime(startText) ?: LocalTime.of(10, 0)
+                    RolodexTimePickerDialog(
+                        title = if (isTask) "Select Due Time" else "Select Start Time",
+                        initialTime = initial,
+                        use24HourTime = CalendarDateUtils.defaultUse24HourTime,
+                        onConfirm = { picked ->
+                            val previousStart = parseTime(startText)
+                            val previousEnd = parseTime(endText)
+                            startText = String.format(Locale.US, "%02d:%02d", picked.hour, picked.minute)
+                            if (!isTask && previousStart != null && previousEnd != null && previousEnd.isAfter(previousStart)) {
+                                val durationMins = java.time.Duration.between(previousStart, previousEnd).toMinutes().coerceAtLeast(15L)
+                                val newEnd = picked.plusMinutes(durationMins).let { if (it.isBefore(picked)) LocalTime.of(23, 59) else it }
+                                endText = String.format(Locale.US, "%02d:%02d", newEnd.hour, newEnd.minute)
+                            }
+                            validationError = null
+                        },
+                        onDismiss = { showStartRolodex = false }
+                    )
+                }
+                if (showEndRolodex) {
+                    val initial = parseTime(endText) ?: (parseTime(startText)?.plusHours(1) ?: LocalTime.of(11, 0))
+                    RolodexTimePickerDialog(
+                        title = "Select End Time",
+                        initialTime = initial,
+                        use24HourTime = CalendarDateUtils.defaultUse24HourTime,
+                        onConfirm = { picked ->
+                            endText = String.format(Locale.US, "%02d:%02d", picked.hour, picked.minute)
+                            validationError = null
+                        },
+                        onDismiss = { showEndRolodex = false }
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -893,20 +926,54 @@ fun EventEditorDialog(
                             .testTag("editor_date_input")
                     )
                     if (!isAllDay) {
+                        val displayStart = parseTime(startText)?.let { CalendarDateUtils.formatTime(it) } ?: startText
                         OutlinedTextField(
-                            value = startText,
+                            value = displayStart,
                             onValueChange = { startText = it; validationError = null },
                             label = { Text(if (isTask) "Due" else "Start") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("editor_start_input")
+                            readOnly = true,
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showStartRolodex = true },
+                                    modifier = Modifier.testTag("editor_open_start_rolodex")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = "Open Rolodex time picker for start time",
+                                        tint = SunriseCoral
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { showStartRolodex = true }
+                                .testTag("editor_start_input")
                         )
                         if (!isTask) {
+                            val displayEnd = parseTime(endText)?.let { CalendarDateUtils.formatTime(it) } ?: endText
                             OutlinedTextField(
-                                value = endText,
+                                value = displayEnd,
                                 onValueChange = { endText = it; validationError = null },
                                 label = { Text("End") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("editor_end_input")
+                                readOnly = true,
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { showEndRolodex = true },
+                                        modifier = Modifier.testTag("editor_open_end_rolodex")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Schedule,
+                                            contentDescription = "Open Rolodex time picker for end time",
+                                            tint = SunriseCoral
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showEndRolodex = true }
+                                    .testTag("editor_end_input")
                             )
                         }
                     }

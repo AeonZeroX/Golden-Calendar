@@ -51,6 +51,7 @@ private class SunriseWidgetEventListFactory(
         val repository = CalendarRepository(dataSource = dataSource, anchorDate = today)
         widgetConfig = repository.loadWidgetCustomization()
         val appConfig = repository.loadAppCustomization()
+        CalendarDateUtils.defaultUse24HourTime = appConfig.use24HourTime
         isDark = SunriseWidgetProvider.resolveWidgetIsDark(context, appConfig, widgetConfig)
         accentColorInt = appConfig.themeAccent.primaryHex.toInt()
         val fetchLimit = widgetConfig.maxVisibleEvents.coerceIn(10, 40)

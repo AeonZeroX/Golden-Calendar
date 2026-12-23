@@ -16,9 +16,9 @@ android {
     applicationId = "com.droid.sunrisecalendar"
     minSdk = 30
     targetSdk = 36
-    // Distinct Play Store versionCode for the Wear OS companion track (v2.25.0 -> 3701 vs phone 37).
-    versionCode = 3701
-    versionName = "2.25.0"
+    // Distinct Play Store versionCode for the Wear OS companion track (v2.26.0 -> 3801 vs phone 38).
+    versionCode = 3801
+    versionName = "2.26.0"
   }
 
   signingConfigs {

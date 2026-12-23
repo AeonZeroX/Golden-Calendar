@@ -491,6 +491,13 @@ public struct DailyWeather: Codable, Equatable, Sendable {
         }
         return "\(tempF)°F"
     }
+
+    public static func formatDisplayTime(_ date: Date, use24Hour: Bool) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = use24Hour ? "HH:mm" : "h:mm a"
+        return formatter.string(from: date)
+    }
 }
 
 public struct PrimaryAccountDisplay: Equatable, Sendable {

@@ -571,6 +571,7 @@ data class AppCustomizationConfig(
     val fontFamily: AppFontFamily = AppFontFamily.DEFAULT_SANS,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val useCelsius: Boolean = false,
+    val use24HourTime: Boolean = false,
     val startWeekOnMonday: Boolean = false,
     val showWeatherBanner: Boolean = true,
     val timeZoneId: String = "America/Los_Angeles",
@@ -1168,6 +1169,11 @@ data class CalendarEvent(
 
 object CalendarDateUtils {
     private val timeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val timeFormatter24 = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
+    /** Active app-wide time display preference (false = 12-hour AM/PM, true = 24-hour). */
+    @Volatile
+    var defaultUse24HourTime: Boolean = false
     private val shortHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
     fun resolveAdaptiveLayoutMode(
@@ -1254,11 +1260,41 @@ object CalendarDateUtils {
         }
     }
 
-    fun formatTime(time: LocalTime): String = time.format(timeFormatter)
+    fun formatTime(time: LocalTime, use24Hour: Boolean = defaultUse24HourTime): String =
+        time.format(if (use24Hour) timeFormatter24 else timeFormatter)
 
-    fun formatTimeRange(startTime: LocalTime, endTime: LocalTime, isAllDay: Boolean): String {
+    fun formatTimeRange(
+        startTime: LocalTime,
+        endTime: LocalTime,
+        isAllDay: Boolean,
+        use24Hour: Boolean = defaultUse24HourTime
+    ): String {
         if (isAllDay) return "All day"
-        return "${formatTime(startTime)} – ${formatTime(endTime)}"
+        return "${formatTime(startTime, use24Hour)} – ${formatTime(endTime, use24Hour)}"
+    }
+
+    /** Parses either 24-hour (`14:30`, `9:05`, `14`) or 12-hour (`2:30 PM`, `9:05 AM`) time strings. */
+    fun parseFlexibleTime(raw: String): LocalTime? {
+        val t = raw.trim().uppercase(Locale.US)
+        if (t.isBlank()) return null
+        val isAm = t.endsWith("AM")
+        val isPm = t.endsWith("PM")
+        val cleaned = t.removeSuffix("AM").removeSuffix("PM").trim()
+        val parsed = runCatching {
+            if (cleaned.contains(":")) {
+                val parts = cleaned.split(":")
+                val h = parts[0].trim().toInt().coerceIn(0, 23)
+                val m = parts.getOrNull(1)?.trim()?.take(2)?.toInt()?.coerceIn(0, 59) ?: 0
+                LocalTime.of(h, m)
+            } else {
+                LocalTime.of(cleaned.toInt().coerceIn(0, 23), 0)
+            }
+        }.getOrNull() ?: return null
+        return when {
+            isPm && parsed.hour < 12 -> parsed.plusHours(12)
+            isAm && parsed.hour == 12 -> parsed.withHour(0)
+            else -> parsed
+        }
     }
 
     fun formatSunriseDayHeader(date: LocalDate, today: LocalDate): String {

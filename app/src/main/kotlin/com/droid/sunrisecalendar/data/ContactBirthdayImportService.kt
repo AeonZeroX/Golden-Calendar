@@ -185,7 +185,19 @@ object ContactBirthdayImportService {
         out.distinctBy { "${it.displayName.lowercase(Locale.US)}-${it.month}-${it.day}" }
     }.getOrDefault(emptyList())
 
-    /** Converts birthdays into yearly, all-day, pink colour-coded Birthday events. */
+    /** Formats the standard human-readable birthdate fallback (e.g. "May 14, 1995" or "May 14"). */
+    fun formatUsualBirthdate(month: Int, day: Int, birthYear: Int? = null): String {
+        val monthName = runCatching {
+            java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+        }.getOrDefault(month.toString())
+        return if (birthYear != null) "$monthName $day, $birthYear" else "$monthName $day"
+    }
+
+    /**
+     * Converts birthdays into yearly, all-day, pink colour-coded Birthday events.
+     * Always includes the usual formatted birthdate so events remain informative even if the Contacts app
+     * is unavailable or unlinked.
+     */
     fun toBirthdayEvents(birthdays: List<ContactBirthday>, anchorDate: LocalDate): List<CalendarEvent> =
         birthdays.mapNotNull { b ->
             val day = if (b.month == 2 && b.day == 29) 28 else b.day
@@ -194,11 +206,12 @@ object ContactBirthdayImportService {
             val date = runCatching { LocalDate.of(baseYear, b.month, day) }.getOrNull() ?: return@mapNotNull null
             val keySafe = b.contactKey.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
             val turning = b.birthYear?.let { anchorDate.year - it }?.takeIf { it in 1..130 }
+            val usualDate = formatUsualBirthdate(b.month, b.day, b.birthYear)
             CalendarEvent(
                 id = "$ID_PREFIX${b.source.name.lowercase(Locale.US)}-$keySafe",
                 title = "🎂 ${b.displayName}'s Birthday",
                 description = buildString {
-                    append("Birthday imported from ${b.source.label}")
+                    append("Birthdate: $usualDate · Linked from ${b.source.label}")
                     if (turning != null) append(" · turns $turning in ${anchorDate.year}")
                 },
                 date = date,
@@ -212,7 +225,54 @@ object ContactBirthdayImportService {
                 socialHandle = b.source.label,
                 reminderMinutes = -1,
                 availability = EventAvailability.FREE,
-                tags = listOf("#birthday", b.source.tag)
+                tags = listOf("#birthday", "#contact-linked", b.source.tag)
             )
         }
+
+    /**
+     * Links contact birthdays to matching existing birthday events (avoiding duplicates) and creates new
+     * yearly birthday events for unmatched contacts. Returns `(eventsToUpsert, linkedExistingCount)`.
+     */
+    fun matchAndLinkBirthdayEvents(
+        existingEvents: List<CalendarEvent>,
+        birthdays: List<ContactBirthday>,
+        anchorDate: LocalDate
+    ): Pair<List<CalendarEvent>, Int> {
+        val candidateBirthdays = existingEvents.filter {
+            it.platform == IntegrationPlatform.BIRTHDAYS || it.title.contains("birthday", ignoreCase = true)
+        }
+        val upserts = mutableListOf<CalendarEvent>()
+        var linkedCount = 0
+
+        birthdays.forEach { contact ->
+            val firstToken = contact.displayName.trim().lowercase(Locale.US).substringBefore(" ")
+            val usualDate = formatUsualBirthdate(contact.month, contact.day, contact.birthYear)
+            val existingMatch = candidateBirthdays.firstOrNull { ev ->
+                val sameMonthDay = ev.date.monthValue == contact.month && ev.date.dayOfMonth == contact.day
+                val nameHit = ev.title.contains(contact.displayName, ignoreCase = true) ||
+                    (firstToken.length >= 3 && ev.title.contains(firstToken, ignoreCase = true))
+                sameMonthDay && nameHit && !ev.id.startsWith(ID_PREFIX)
+            }
+            if (existingMatch != null) {
+                linkedCount += 1
+                val updatedTags = (existingMatch.tags + listOf("#birthday", "#contact-linked", contact.source.tag)).distinct()
+                val linkNote = "Linked contact: ${contact.displayName} (${contact.source.label}) · Birthdate: $usualDate"
+                val updatedDesc = if (existingMatch.description.contains("Linked contact:", ignoreCase = true)) {
+                    existingMatch.description
+                } else {
+                    listOf(existingMatch.description.trim(), linkNote).filter { it.isNotBlank() }.joinToString("\n")
+                }
+                upserts.add(
+                    existingMatch.copy(
+                        description = updatedDesc,
+                        socialHandle = existingMatch.socialHandle.ifBlank { contact.source.label },
+                        tags = updatedTags
+                    )
+                )
+            } else {
+                upserts.addAll(toBirthdayEvents(listOf(contact), anchorDate))
+            }
+        }
+        return upserts to linkedCount
+    }
 }

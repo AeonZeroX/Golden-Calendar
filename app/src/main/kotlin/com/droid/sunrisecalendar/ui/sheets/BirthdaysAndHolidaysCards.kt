@@ -249,7 +249,9 @@ fun ContactsBirthdaysAndHolidaysSettingsCard(
 fun SidebarBirthdaysAndHolidaysLegend(
     accounts: List<com.droid.sunrisecalendar.model.PlatformAccount>,
     onTogglePlatform: (IntegrationPlatform) -> Unit,
-    initiallyExpanded: Boolean = false
+    initiallyExpanded: Boolean = false,
+    contactsLinked: Boolean = false,
+    onSyncContactsBirthdays: (() -> Unit)? = null
 ) {
     val special = accounts.filter {
         it.platform == IntegrationPlatform.BIRTHDAYS || it.platform == IntegrationPlatform.HOLIDAYS
@@ -346,6 +348,30 @@ fun SidebarBirthdaysAndHolidaysLegend(
                                 fontWeight = FontWeight.Bold,
                                 color = if (account.isEnabled) color else MaterialTheme.colorScheme.outline
                             )
+                        }
+                        if (account.platform == IntegrationPlatform.BIRTHDAYS && onSyncContactsBirthdays != null) {
+                            OutlinedButton(
+                                onClick = onSyncContactsBirthdays,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("sidebar_sync_contacts_birthdays_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Cake,
+                                    contentDescription = null,
+                                    tint = BirthdayPink,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = if (contactsLinked) "Re-sync & Link Contacts" else "Sync Contacts Birthdays",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BirthdayPink
+                                )
+                            }
                         }
                     }
                 }

@@ -78,9 +78,18 @@ export function getWeekDates(isoDate, startWeekOnMonday = false) {
   return days;
 }
 
-export function formatTimeRange(startTime, endTime, isAllDay = false) {
+export function formatTime(hhmm, use24Hour = false) {
+  if (!hhmm || !hhmm.includes(':')) return hhmm || '';
+  if (use24Hour) {
+    const [hStr, mStr] = hhmm.split(':');
+    return `${String(Number(hStr)).padStart(2, '0')}:${String(Number(mStr)).padStart(2, '0')}`;
+  }
+  return formatTime12h(hhmm);
+}
+
+export function formatTimeRange(startTime, endTime, isAllDay = false, use24Hour = false) {
   if (isAllDay) return 'All day';
-  return `${formatTime12h(startTime)} – ${formatTime12h(endTime)}`;
+  return `${formatTime(startTime, use24Hour)} – ${formatTime(endTime, use24Hour)}`;
 }
 
 export function formatTime12h(hhmm) {

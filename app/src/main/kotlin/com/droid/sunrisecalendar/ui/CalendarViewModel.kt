@@ -174,6 +174,7 @@ class CalendarViewModel(
 
     init {
         com.droid.sunrisecalendar.data.ExternalEventLinkLauncher.keepCalendarLinksInApp = initialAppConfig.keepCalendarLinksInApp
+        CalendarDateUtils.defaultUse24HourTime = initialAppConfig.use24HourTime
         recomputeState()
     }
 
@@ -1487,6 +1488,23 @@ class CalendarViewModel(
         _uiState.value = _uiState.value.copy(appCustomization = updated)
         recomputeState()
         onWidgetChanged()
+    }
+
+    fun setUse24HourTime(use24Hour: Boolean) {
+        val current = _uiState.value.appCustomization
+        val updated = current.copy(use24HourTime = use24Hour)
+        CalendarDateUtils.defaultUse24HourTime = use24Hour
+        repository.saveAppCustomization(updated)
+        _uiState.value = _uiState.value.copy(
+            appCustomization = updated,
+            lastSyncStatus = if (use24Hour) "Time format switched to 24-hour clock (HH:mm)" else "Time format switched to 12-hour clock (AM/PM)"
+        )
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun toggleUse24HourTime() {
+        setUse24HourTime(!_uiState.value.appCustomization.use24HourTime)
     }
 
     fun toggleShowWeatherBanner() {

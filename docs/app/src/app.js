@@ -9,6 +9,7 @@ import {
   PLATFORMS,
   THEME_ACCENTS,
   addDaysIso,
+  formatTime,
   formatTime12h,
   formatTimeRange,
   getMonthGridDates,
@@ -258,7 +259,7 @@ function renderEventCardHtml(evt) {
              style="border-left-color:${plat.color}">
       <div class="event-time-col">
         ${evt.entryType === 'TASK' ? `<input type="checkbox" class="task-toggle" data-task-id="${escapeHtml(evt.id)}" ${evt.isCompleted ? 'checked' : ''} aria-label="Mark task complete" /> ` : ''}
-        ${escapeHtml(formatTimeRange(evt.startTime, evt.endTime, evt.isAllDay))}
+        ${escapeHtml(formatTimeRange(evt.startTime, evt.endTime, evt.isAllDay, state.settings.use24HourTime))}
       </div>
       <div class="event-body-col">
         <div class="event-title-row">
@@ -362,7 +363,7 @@ function renderMainStage(events) {
             const matching = dayEvents.filter((e) => !e.isAllDay && e.startTime.startsWith(`${hh}:`));
             return `
               <div class="hour-row">
-                <div class="hour-label">${formatTime12h(`${hh}:00`)}</div>
+                <div class="hour-label">${formatTime(`${hh}:00`, state.settings.use24HourTime)}</div>
                 <div class="hour-slot" data-add-hour="${hh}:00">
                   ${matching.map(renderEventCardHtml).join('')}
                 </div>
@@ -572,7 +573,7 @@ function renderInspector() {
         <button id="closeInspectorBtn" class="icon-btn" type="button" aria-label="Close inspector">✕</button>
       </div>
       <h2 style="font-size:1.15rem;line-height:1.25;">${escapeHtml(evt.title)}</h2>
-      <div class="muted">📅 ${escapeHtml(dateLabel)}<br />🕒 ${escapeHtml(formatTimeRange(evt.startTime, evt.endTime, evt.isAllDay))}</div>
+      <div class="muted">📅 ${escapeHtml(dateLabel)}<br />🕒 ${escapeHtml(formatTimeRange(evt.startTime, evt.endTime, evt.isAllDay, state.settings.use24HourTime))}</div>
 
       ${evt.description ? `<p style="font-size:0.86rem;line-height:1.5;">${escapeHtml(evt.description)}</p>` : ''}
 
@@ -829,6 +830,10 @@ async function renderSettingsModal() {
       </label>
       <label class="checkbox-field">
         <input id="mondayToggle" type="checkbox" ${state.settings.startWeekOnMonday ? 'checked' : ''} />
+      </div>
+      <div class="settings-row" style="margin-top:10px;">
+        <div><strong>Use 24-Hour Time Format</strong><div class="muted" style="font-size:0.78rem;">${state.settings.use24HourTime ? 'Showing 14:30 (24-hour clock)' : 'Showing 2:30 PM (12-hour AM/PM)'}</div></div>
+        <input id="time24hToggle" type="checkbox" ${state.settings.use24HourTime ? 'checked' : ''} />
         <span>Start calendar week on Monday</span>
       </label>
     </section>
@@ -963,6 +968,11 @@ async function renderSettingsModal() {
 
   $('mondayToggle')?.addEventListener('change', (e) => {
     state.settings.startWeekOnMonday = e.target.checked;
+    persist();
+    renderAll();
+  });
+  $('time24hToggle')?.addEventListener('change', (e) => {
+    state.settings.use24HourTime = e.target.checked;
     persist();
     renderAll();
   });
