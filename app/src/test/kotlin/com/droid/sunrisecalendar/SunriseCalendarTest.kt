@@ -2994,4 +2994,97 @@ class SunriseCalendarTest {
         vm.closeYearDatePicker()
         assertFalse(vm.uiState.value.isYearDatePickerOpen)
     }
+
+    @Test
+    fun nationalHolidayService_producesExactDatesAcrossYearsAndCountries() {
+        val svc = com.droid.sunrisecalendar.data.NationalHolidayService
+        // Verify Western Easter Sunday known dates
+        assertEquals(LocalDate.of(2024, 3, 31), svc.easterSunday(2024))
+        assertEquals(LocalDate.of(2025, 4, 20), svc.easterSunday(2025))
+        assertEquals(LocalDate.of(2026, 4, 5), svc.easterSunday(2026))
+        assertEquals(LocalDate.of(2027, 3, 28), svc.easterSunday(2027))
+
+        // Verify US 2026 holidays
+        val us2026 = svc.holidaysFor(com.droid.sunrisecalendar.data.HolidayCountry.US, 2026)
+            .associate { it.name to it.date }
+        assertEquals(LocalDate.of(2026, 1, 1), us2026["New Year's Day"])
+        assertEquals(LocalDate.of(2026, 1, 19), us2026["Martin Luther King Jr. Day"])
+        assertEquals(LocalDate.of(2026, 2, 16), us2026["Presidents' Day"])
+        assertEquals(LocalDate.of(2026, 5, 25), us2026["Memorial Day"])
+        assertEquals(LocalDate.of(2026, 6, 19), us2026["Juneteenth"])
+        assertEquals(LocalDate.of(2026, 7, 4), us2026["Independence Day"])
+        assertEquals(LocalDate.of(2026, 9, 7), us2026["Labor Day"])
+        assertEquals(LocalDate.of(2026, 10, 12), us2026["Columbus Day / Indigenous Peoples' Day"])
+        assertEquals(LocalDate.of(2026, 11, 11), us2026["Veterans Day"])
+        assertEquals(LocalDate.of(2026, 11, 26), us2026["Thanksgiving Day"])
+        assertEquals(LocalDate.of(2026, 12, 25), us2026["Christmas Day"])
+
+        // Verify all generated events are all-day HOLIDAY_GREEN with no date mismatch
+        val events = svc.buildHolidayEvents("US", 2026..2026)
+        assertTrue(events.all { it.isAllDay && it.platform == IntegrationPlatform.HOLIDAYS && it.color == EventColor.HOLIDAY_GREEN })
+        assertTrue(events.all { it.id.startsWith("holiday-us-2026-") })
+
+        // Verify Canada Victoria Day (Monday on or before May 24)
+        val ca2026 = svc.holidaysFor(com.droid.sunrisecalendar.data.HolidayCountry.CA, 2026)
+            .associate { it.name to it.date }
+        assertEquals(LocalDate.of(2026, 5, 18), ca2026["Victoria Day"])
+        assertEquals(LocalDate.of(2026, 4, 3), ca2026["Good Friday"])
+        assertEquals(LocalDate.of(2026, 10, 12), ca2026["Thanksgiving Day"])
+
+        // Verify ensureNationalHolidays checks every year in range
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val synced = repo.syncNationalHolidays("US", enabled = true)
+        assertTrue(synced > 30)
+        assertEquals(0, repo.ensureNationalHolidays())
+    }
+
+    @Test
+    fun widgetCalendarViewAndSyncedCalendarFiltering_workEndToEnd() {
+        val repo = CalendarRepository(InMemoryCalendarDataSource(anchorDate), anchorDate = anchorDate)
+        val vm = CalendarViewModel(repo, initialDate = anchorDate)
+
+        // Calendar view mode is available
+        assertTrue(com.droid.sunrisecalendar.model.WidgetViewMode.entries.contains(com.droid.sunrisecalendar.model.WidgetViewMode.CALENDAR))
+        vm.setWidgetViewMode(com.droid.sunrisecalendar.model.WidgetViewMode.CALENDAR)
+        assertEquals(com.droid.sunrisecalendar.model.WidgetViewMode.CALENDAR, vm.uiState.value.widgetCustomization.widgetViewMode)
+
+        // Add events on two different platforms
+        repo.saveEvent(
+            CalendarEvent(
+                id = "w-test-gcal",
+                title = "GCal Widget Test",
+                date = anchorDate,
+                startTime = LocalTime.of(9, 0),
+                endTime = LocalTime.of(10, 0),
+                platform = IntegrationPlatform.GOOGLE_CALENDAR,
+                color = EventColor.SUNRISE_CORAL
+            )
+        )
+        repo.saveEvent(
+            CalendarEvent(
+                id = "w-test-fb",
+                title = "FB Widget Test",
+                date = anchorDate,
+                startTime = LocalTime.of(11, 0),
+                endTime = LocalTime.of(12, 0),
+                platform = IntegrationPlatform.FACEBOOK,
+                color = EventColor.FACEBOOK_BLUE
+            )
+        )
+        assertTrue(repo.getUpcomingEventsForWidget(anchorDate, limit = 30).any { it.id == "w-test-gcal" })
+        assertTrue(repo.getUpcomingEventsForWidget(anchorDate, limit = 30).any { it.id == "w-test-fb" })
+
+        // Exclude Facebook from the widget -> only GCal should remain
+        vm.toggleWidgetPlatform(IntegrationPlatform.FACEBOOK)
+        assertFalse(vm.uiState.value.widgetCustomization.isPlatformVisible(IntegrationPlatform.FACEBOOK))
+        assertTrue(vm.uiState.value.widgetCustomization.isPlatformVisible(IntegrationPlatform.GOOGLE_CALENDAR))
+        val filtered = repo.getUpcomingEventsForWidget(anchorDate, limit = 30)
+        assertTrue(filtered.any { it.id == "w-test-gcal" })
+        assertFalse(filtered.any { it.id == "w-test-fb" })
+
+        // Re-enable all calendars on the widget
+        vm.setWidgetShowAllPlatforms()
+        assertTrue(vm.uiState.value.widgetCustomization.disabledWidgetPlatforms.isEmpty())
+        assertTrue(repo.getUpcomingEventsForWidget(anchorDate, limit = 30).any { it.id == "w-test-fb" })
+    }
 }

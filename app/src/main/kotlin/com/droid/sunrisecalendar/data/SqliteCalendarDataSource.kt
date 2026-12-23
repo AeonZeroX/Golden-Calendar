@@ -542,6 +542,8 @@ class SqliteCalendarDataSource(
         val showBadges = prefs.getBoolean(KEY_WIDGET_SHOW_BADGES, true)
         val maxEvents = prefs.getInt(KEY_WIDGET_MAX_EVENTS, 5)
         val compactRows = prefs.getBoolean(KEY_WIDGET_COMPACT_ROWS, false)
+        val disabledPlatforms = prefs.getStringSet(KEY_WIDGET_DISABLED_PLATFORMS, emptySet())
+            ?.toSet() ?: emptySet()
         return WidgetCustomizationConfig(
             widgetViewMode = runCatching { WidgetViewMode.valueOf(viewModeRaw ?: WidgetViewMode.AGENDA.name) }
                 .getOrDefault(WidgetViewMode.AGENDA),
@@ -550,7 +552,8 @@ class SqliteCalendarDataSource(
             showWeather = showWeather,
             showSocialBadges = showBadges,
             maxVisibleEvents = maxEvents,
-            compactRows = compactRows
+            compactRows = compactRows,
+            disabledWidgetPlatforms = disabledPlatforms
         )
     }
 
@@ -562,6 +565,7 @@ class SqliteCalendarDataSource(
             .putBoolean(KEY_WIDGET_SHOW_BADGES, config.showSocialBadges)
             .putInt(KEY_WIDGET_MAX_EVENTS, config.maxVisibleEvents)
             .putBoolean(KEY_WIDGET_COMPACT_ROWS, config.compactRows)
+            .putStringSet(KEY_WIDGET_DISABLED_PLATFORMS, config.disabledWidgetPlatforms.toSet())
             .commit()
     }
 
@@ -1784,6 +1788,7 @@ class SqliteCalendarDataSource(
         private const val KEY_WIDGET_SHOW_BADGES = "widget_show_badges"
         private const val KEY_WIDGET_MAX_EVENTS = "widget_max_events"
         private const val KEY_WIDGET_COMPACT_ROWS = "widget_compact_rows"
+        private const val KEY_WIDGET_DISABLED_PLATFORMS = "widget_disabled_platforms"
         private const val KEY_APP_ACCENT = "app_accent"
         private const val KEY_APP_FONT_FAMILY = "app_font_family"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"

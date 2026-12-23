@@ -5,6 +5,7 @@ struct GoldenCalendarTimelineEntry: TimelineEntry {
     let date: Date
     let weather: DailyWeather
     let events: [GoldenEvent]
+    let viewMode: GoldenWidgetViewMode
 }
 
 struct GoldenCalendarTimelineProvider: TimelineProvider {
@@ -19,7 +20,8 @@ struct GoldenCalendarTimelineProvider: TimelineProvider {
                     endDate: Date().addingTimeInterval(3600),
                     platform: .googleCalendar
                 )
-            ]
+            ],
+            viewMode: .agenda
         )
     }
 
@@ -41,7 +43,14 @@ struct GoldenCalendarTimelineProvider: TimelineProvider {
         if let shared = UserDefaults(suiteName: WidgetSnapshotPayload.appGroupId),
            let data = shared.data(forKey: WidgetSnapshotPayload.storageKey),
            let payload = try? JSONDecoder().decode(WidgetSnapshotPayload.self, from: data) {
-            return GoldenCalendarTimelineEntry(date: Date(), weather: payload.weather, events: payload.events)
+            let disabled = Set(payload.disabledPlatformIds ?? [])
+            let filteredEvents = payload.events.filter { !disabled.contains($0.platform.rawValue) }
+            return GoldenCalendarTimelineEntry(
+                date: Date(),
+                weather: payload.weather,
+                events: filteredEvents,
+                viewMode: payload.viewMode ?? .agenda
+            )
         }
         return defaultEntry()
     }
@@ -51,10 +60,17 @@ struct GoldenCalendarWidgetEntryView: View {
     var entry: GoldenCalendarTimelineEntry
     @Environment(\.widgetFamily) private var family
 
+    private var sundayFirstWeekDates: [Date] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 1
+        let start = cal.dateInterval(of: .weekOfYear, for: entry.date)?.start ?? entry.date
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label("Golden Calendar", systemImage: "sun.max.fill")
+                Label("Golden Calendar · \(entry.viewMode.rawValue)", systemImage: "sun.max.fill")
                     .font(.caption2.weight(.heavy))
                     .foregroundStyle(.orange)
                 Spacer()
@@ -66,12 +82,32 @@ struct GoldenCalendarWidgetEntryView: View {
             Text(entry.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
                 .font(.headline.weight(.heavy))
 
+            if entry.viewMode == .calendar || entry.viewMode == .week || entry.viewMode == .month {
+                HStack(spacing: 4) {
+                    let cal = Calendar.current
+                    ForEach(sundayFirstWeekDates, id: \.self) { d in
+                        let isToday = cal.isDate(d, inSameDayAs: entry.date)
+                        VStack(spacing: 1) {
+                            Text(d.formatted(.dateTime.weekday(.narrow)))
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(isToday ? .orange : .secondary)
+                            Text("\(cal.component(.day, from: d))")
+                                .font(.system(size: 10, weight: isToday ? .heavy : .semibold))
+                                .foregroundStyle(isToday ? .white : .primary)
+                                .frame(width: 18, height: 18)
+                                .background(isToday ? Color.orange : Color.clear, in: Circle())
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+
             if entry.events.isEmpty {
                 Text("Clear schedule ahead ☀️")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 3 : 5)
+                let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 4 : 8)
                 ForEach(entry.events.prefix(limit)) { evt in
                     HStack(spacing: 6) {
                         Circle()

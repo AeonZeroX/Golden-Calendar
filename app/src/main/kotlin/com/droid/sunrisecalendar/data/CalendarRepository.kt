@@ -1540,14 +1540,17 @@ class CalendarRepository(
      */
     fun syncNationalHolidays(countryCode: String, enabled: Boolean = true): Int {
         val existing = dataSource.loadEvents().filter { it.id.startsWith(NationalHolidayService.ID_PREFIX) }
+        val existingById = existing.associateBy { it.id }
         val fresh = if (enabled) {
             NationalHolidayService.buildHolidayEvents(countryCode, NationalHolidayService.defaultYears(anchorDate))
         } else emptyList()
         val freshIds = fresh.map { it.id }.toSet()
         existing.filter { it.id !in freshIds }.forEach { dataSource.deleteEvent(it.id) }
-        val existingIds = existing.map { it.id }.toSet()
-        val toInsert = fresh.filter { it.id !in existingIds }
-        if (toInsert.isNotEmpty()) dataSource.upsertEventsBatch(toInsert)
+        val toUpsert = fresh.filter { evt ->
+            val current = existingById[evt.id]
+            current == null || current.date != evt.date || current.title != evt.title || !current.isAllDay || current.color != evt.color
+        }
+        if (toUpsert.isNotEmpty()) dataSource.upsertEventsBatch(toUpsert)
         val country = HolidayCountry.fromCode(countryCode)
         dataSource.updatePlatformLogin(
             IntegrationPlatform.HOLIDAYS,
@@ -1558,15 +1561,18 @@ class CalendarRepository(
         return fresh.size
     }
 
-    /** Adds holiday events once (e.g. first launch / upgrade) if they are enabled but missing. */
+    /** Adds or repairs holiday events (e.g. first launch / year rollover) if they are enabled. */
     fun ensureNationalHolidays(): Int {
         val cfg = loadAppCustomization()
         if (!cfg.showNationalHolidays) return 0
         val country = HolidayCountry.fromCode(cfg.holidayCountryCode)
-        val hasCurrentYear = _rawEvents.value.any {
-            it.id.startsWith("${NationalHolidayService.ID_PREFIX}${country.code.lowercase(java.util.Locale.US)}-${anchorDate.year + 1}")
+        val prefix = "${NationalHolidayService.ID_PREFIX}${country.code.lowercase(java.util.Locale.US)}-"
+        val years = NationalHolidayService.defaultYears(anchorDate)
+        val hasAllYears = years.all { year ->
+            val yearPrefix = "$prefix$year-"
+            _rawEvents.value.any { it.id.startsWith(yearPrefix) }
         }
-        return if (hasCurrentYear) 0 else syncNationalHolidays(country.code, enabled = true)
+        return if (hasAllYears) 0 else syncNationalHolidays(country.code, enabled = true)
     }
 
     /**
@@ -2092,15 +2098,23 @@ class CalendarRepository(
 
     fun getUpcomingEventsForWidget(
         fromDate: LocalDate = anchorDate,
-        limit: Int = 6
+        limit: Int = 20,
+        rangeDays: Long = 30,
+        allowedPlatforms: Set<IntegrationPlatform>? = null
     ): List<CalendarEvent> {
+        val widgetConfig = dataSource.loadWidgetCustomization()
         val enabledPlatforms = _platformAccounts.value
-            .filter { it.isEnabled }
+            .filter { it.isEnabled && widgetConfig.isPlatformVisible(it.platform) }
             .map { it.platform }
             .toSet()
-        val rangeEnd = fromDate.plusDays(14)
+        val effectivePlatforms = if (allowedPlatforms != null) {
+            enabledPlatforms.intersect(allowedPlatforms)
+        } else {
+            enabledPlatforms
+        }
+        val rangeEnd = fromDate.plusDays(rangeDays)
         return CalendarDateUtils.expandSeriesWithExceptions(
-            events = _rawEvents.value.filter { it.platform in enabledPlatforms },
+            events = _rawEvents.value.filter { it.platform in effectivePlatforms },
             rangeStart = fromDate,
             rangeEnd = rangeEnd
         )

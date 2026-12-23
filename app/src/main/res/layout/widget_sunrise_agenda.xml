@@ -6,7 +6,7 @@
     android:background="@drawable/bg_widget_card"
     android:orientation="vertical">
 
-    <!-- Sunrise Signature Widget Header -->
+    <!-- Golden Calendar Signature Widget Header -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
@@ -29,7 +29,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="NOV"
+                android:text="DEC"
                 android:textColor="#FFFF5A36"
                 android:textSize="9sp"
                 android:textStyle="bold" />
@@ -39,7 +39,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
-                android:text="11"
+                android:text="23"
                 android:textColor="#FF1F242B"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -60,7 +60,7 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:text="WEDNESDAY, NOV 11 · AGENDA"
+                android:text="WEDNESDAY, DEC 23 · AGENDA"
                 android:textColor="#FFFFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -94,7 +94,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Dynamic Mode Summary Strip (Day / Week / Month / Agenda indicator) -->
+    <!-- Dynamic Mode Summary Strip (Agenda / Day / Week / Month / Calendar indicator) -->
     <TextView
         android:id="@+id/widget_mode_summary_bar"
         android:layout_width="match_parent"
@@ -105,200 +105,123 @@
         android:maxLines="1"
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
-        android:text="AGENDA VIEW · UPCOMING SCHEDULE"
+        android:text="AGENDA VIEW · SCROLLABLE SCHEDULE"
         android:textColor="#FFFFB347"
         android:textSize="10sp"
         android:textStyle="bold" />
 
-    <!-- Event Row 1 -->
+    <!-- Optional Sunday-first Mini Calendar Week Strip for CALENDAR / WEEK / MONTH widget modes -->
     <LinearLayout
-        android:id="@+id/widget_row_1"
+        android:id="@+id/widget_calendar_strip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="7dp">
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="6dp"
+        android:visibility="gone">
 
         <TextView
-            android:id="@+id/widget_row_1_time"
-            android:layout_width="64dp"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="9:00 AM"
-            android:textColor="#FFFFB347"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
+            android:id="@+id/widget_cal_day_0"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/widget_row_1_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="Product &amp; Design Morning Standup"
-                android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_row_1_meta"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:maxLines="1"
-                android:text="Google Meet · Studio 4B"
-                android:textColor="#FF9CA3AF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_row_1_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_widget_badge"
-            android:fontFamily="sans-serif-medium"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="GCal"
-            android:textColor="#FFFFFFFF"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Event Row 2 -->
-    <LinearLayout
-        android:id="@+id/widget_row_2"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="7dp">
-
-        <TextView
-            android:id="@+id/widget_row_2_time"
-            android:layout_width="64dp"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="11:30 AM"
-            android:textColor="#FFFFB347"
-            android:textSize="11sp"
+            android:gravity="center"
+            android:text="S\n20"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_cal_day_1"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/widget_row_2_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="Threads Live: Mobile Craft &amp; Micro-Interactions"
-                android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_row_2_meta"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:maxLines="1"
-                android:text="Synced Schedule"
-                android:textColor="#FF9CA3AF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/widget_row_2_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_widget_badge"
-            android:fontFamily="sans-serif-medium"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="Threads"
-            android:textColor="#FFFFFFFF"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Event Row 3 -->
-    <LinearLayout
-        android:id="@+id/widget_row_3"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="7dp">
-
-        <TextView
-            android:id="@+id/widget_row_3_time"
-            android:layout_width="64dp"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:text="6:30 PM"
-            android:textColor="#FFFFB347"
-            android:textSize="11sp"
+            android:gravity="center"
+            android:text="M\n21"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/widget_cal_day_2"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/widget_row_3_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="Sunset Vinyl &amp; Espresso Social"
-                android:textColor="#FFFFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_row_3_meta"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:maxLines="1"
-                android:text="The Conservatory Rooftop · SoMa"
-                android:textColor="#FF9CA3AF"
-                android:textSize="11sp" />
-        </LinearLayout>
+            android:gravity="center"
+            android:text="T\n22"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_row_3_badge"
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_cal_day_3"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_widget_badge"
-            android:fontFamily="sans-serif-medium"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="Facebook"
-            android:textColor="#FFFFFFFF"
-            android:textSize="9sp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="W\n23"
+            android:textColor="#FFFFB347"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_cal_day_4"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="T\n24"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_cal_day_5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="F\n25"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_cal_day_6"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="S\n26"
+            android:textColor="#FFCBD5E1"
+            android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- Scrollable Events List backed by SunriseWidgetRemoteViewsService -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/widget_events_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:listSelector="@android:color/transparent" />
+
+        <TextView
+            android:id="@+id/widget_empty_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fontFamily="sans-serif"
+            android:gravity="center"
+            android:padding="16dp"
+            android:text="No upcoming events for selected calendars"
+            android:textColor="#FF9CA3AF"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </FrameLayout>
 </LinearLayout>

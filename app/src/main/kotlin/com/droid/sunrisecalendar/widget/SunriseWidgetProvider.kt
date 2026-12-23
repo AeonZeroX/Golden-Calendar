@@ -148,6 +148,12 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 updateAppWidget(context, manager, id)
             }
+            if (ids.isNotEmpty()) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_events_list)
+                }
+            }
         }
 
         fun updateAppWidget(
@@ -176,16 +182,17 @@ class SunriseWidgetProvider : AppWidgetProvider() {
                 openWeatherApiKey = appConfig.openWeatherApiKey,
                 allowNetwork = false
             )
-            val upcoming = repository.getUpcomingEventsForWidget(fromDate = today, limit = maxRowsForSize)
+            val upcoming = repository.getUpcomingEventsForWidget(
+                fromDate = today,
+                limit = widgetConfig.maxVisibleEvents.coerceIn(10, 40),
+                rangeDays = 45
+            )
 
             val accentColorInt = appConfig.themeAccent.primaryHex.toInt()
-            val timeTextColor = if (isDark) 0xFFFFB347.toInt() else accentColorInt
             val titleTextColor = if (isDark) 0xFFFFFFFF.toInt() else 0xFF1F242B.toInt()
             val metaTextColor = if (isDark) 0xFFCBD5E1.toInt() else 0xFF636B78.toInt()
             val summaryBgColor = if (isDark) 0x26FFFFFF else 0x121F242B
             val summaryTextColor = if (isDark) 0xFFFFB347.toInt() else accentColorInt
-            val badgeTextColor = if (isDark) 0xFFFFFFFF.toInt() else 0xFF1F242B.toInt()
-            val badgeBgRes = if (isDark) R.drawable.bg_widget_badge else R.drawable.bg_widget_badge_light
 
             val views = RemoteViews(context.packageName, R.layout.widget_sunrise_agenda)
             views.setInt(
@@ -215,11 +222,11 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             }
 
             val themeModeBadge = if (isDark) "DARK" else "LIGHT"
+            val weekDates = CalendarDateUtils.getWeekDates(today, startWeekOnMonday = false)
             val modeSummaryText = when (widgetConfig.widgetViewMode) {
-                WidgetViewMode.AGENDA -> "AGENDA · ${upcoming.size} UPCOMING · $themeModeBadge"
+                WidgetViewMode.AGENDA -> "AGENDA · ${upcoming.size} EVENTS (SCROLL) · $themeModeBadge"
                 WidgetViewMode.DAY -> "DAILY · AM ${CalendarDateUtils.formatTemperature(weather.morningTempF, appConfig.useCelsius)} · PM ${CalendarDateUtils.formatTemperature(weather.afternoonTempF, appConfig.useCelsius)} · EVE ${CalendarDateUtils.formatTemperature(weather.eveningTempF, appConfig.useCelsius)}"
                 WidgetViewMode.WEEK -> {
-                    val weekDates = CalendarDateUtils.getWeekDates(today, appConfig.startWeekOnMonday)
                     val weekShort = weekDates.joinToString("  ") {
                         "${it.format(DateTimeFormatter.ofPattern("EE", Locale.US)).uppercase(Locale.US)} ${it.dayOfMonth}"
                     }
@@ -229,10 +236,44 @@ class SunriseWidgetProvider : AppWidgetProvider() {
                     val ym = YearMonth.from(today)
                     "MONTH · ${ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)).uppercase(Locale.US)} (${ym.lengthOfMonth()} DAYS)"
                 }
+                WidgetViewMode.CALENDAR -> {
+                    val ym = YearMonth.from(today)
+                    "CALENDAR · ${ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)).uppercase(Locale.US)} · ${upcoming.size} UPCOMING"
+                }
             }
             views.setInt(R.id.widget_mode_summary_bar, "setBackgroundColor", summaryBgColor)
             views.setTextColor(R.id.widget_mode_summary_bar, summaryTextColor)
             views.setTextViewText(R.id.widget_mode_summary_bar, modeSummaryText)
+
+            // Sunday-first calendar week strip for CALENDAR, WEEK, and MONTH widget modes
+            val showCalendarStrip = widgetConfig.widgetViewMode == WidgetViewMode.CALENDAR ||
+                widgetConfig.widgetViewMode == WidgetViewMode.WEEK ||
+                widgetConfig.widgetViewMode == WidgetViewMode.MONTH
+            views.setViewVisibility(R.id.widget_calendar_strip, if (showCalendarStrip) View.VISIBLE else View.GONE)
+            if (showCalendarStrip) {
+                val calIds = listOf(
+                    R.id.widget_cal_day_0,
+                    R.id.widget_cal_day_1,
+                    R.id.widget_cal_day_2,
+                    R.id.widget_cal_day_3,
+                    R.id.widget_cal_day_4,
+                    R.id.widget_cal_day_5,
+                    R.id.widget_cal_day_6
+                )
+                val dowNarrow = DateTimeFormatter.ofPattern("EEEEE", Locale.US)
+                weekDates.take(7).forEachIndexed { idx, d ->
+                    val isToday = d == today
+                    views.setTextViewText(calIds[idx], "${d.format(dowNarrow)}\n${d.dayOfMonth}")
+                    views.setTextColor(
+                        calIds[idx],
+                        when {
+                            isToday -> accentColorInt
+                            idx == 0 -> if (isDark) 0xFFFFB347.toInt() else accentColorInt
+                            else -> titleTextColor
+                        }
+                    )
+                }
+            }
 
             val openAppIntent = buildOpenAppIntent(context)
             val openAppPendingIntent = PendingIntent.getActivity(
@@ -251,51 +292,38 @@ class SunriseWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_add_button, addEventPendingIntent)
 
-            val rowIds = listOf(R.id.widget_row_1, R.id.widget_row_2, R.id.widget_row_3)
-            val timeIds = listOf(R.id.widget_row_1_time, R.id.widget_row_2_time, R.id.widget_row_3_time)
-            val titleIds = listOf(R.id.widget_row_1_title, R.id.widget_row_2_title, R.id.widget_row_3_title)
-            val metaIds = listOf(R.id.widget_row_1_meta, R.id.widget_row_2_meta, R.id.widget_row_3_meta)
-            val badgeIds = listOf(R.id.widget_row_1_badge, R.id.widget_row_2_badge, R.id.widget_row_3_badge)
-
-            for (i in 0 until 3) {
-                val event = if (i < maxRowsForSize) upcoming.getOrNull(i) else null
-                if (event == null) {
-                    views.setViewVisibility(rowIds[i], View.GONE)
-                } else {
-                    views.setViewVisibility(rowIds[i], View.VISIBLE)
-                    val openEventPendingIntent = PendingIntent.getActivity(
-                        context,
-                        appWidgetId * 10 + 2 + i,
-                        buildOpenEventIntent(context, event.id, event.date),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(rowIds[i], openEventPendingIntent)
-                    val timeLabel = if (event.isAllDay) {
-                        "ALL DAY"
-                    } else {
-                        CalendarDateUtils.formatTime(event.startTime)
-                    }
-                    views.setTextColor(timeIds[i], timeTextColor)
-                    views.setTextViewText(timeIds[i], timeLabel)
-                    views.setTextColor(titleIds[i], titleTextColor)
-                    views.setTextViewText(titleIds[i], event.title)
-                    views.setTextColor(metaIds[i], metaTextColor)
-                    views.setTextViewText(
-                        metaIds[i],
-                        event.location.ifBlank { event.socialHandle.ifBlank { event.platform.displayName } }
-                    )
-                    if (widgetConfig.showSocialBadges) {
-                        views.setViewVisibility(badgeIds[i], View.VISIBLE)
-                        views.setInt(badgeIds[i], "setBackgroundResource", badgeBgRes)
-                        views.setTextColor(badgeIds[i], badgeTextColor)
-                        views.setTextViewText(badgeIds[i], event.platform.badgeLabel)
-                    } else {
-                        views.setViewVisibility(badgeIds[i], View.GONE)
-                    }
-                }
+            // Bind scrollable RemoteViewsService ListView adapter
+            val adapterIntent = Intent(context, SunriseWidgetRemoteViewsService::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
             }
+            @Suppress("DEPRECATION")
+            views.setRemoteAdapter(R.id.widget_events_list, adapterIntent)
+            views.setEmptyView(R.id.widget_events_list, R.id.widget_empty_view)
+            views.setTextColor(R.id.widget_empty_view, metaTextColor)
+
+            // Click template for any scrolled event row
+            val openEventTemplateIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_WIDGET_OPEN_EVENT
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            val openEventTemplatePi = PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 2,
+                openEventTemplateIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+            views.setPendingIntentTemplate(R.id.widget_events_list, openEventTemplatePi)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
+            runCatching {
+                @Suppress("DEPRECATION")
+                appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_events_list)
+            }
         }
     }
 }

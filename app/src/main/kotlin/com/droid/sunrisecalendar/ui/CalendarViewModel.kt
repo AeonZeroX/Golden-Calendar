@@ -1336,6 +1336,26 @@ class CalendarViewModel(
         onWidgetChanged()
     }
 
+    fun toggleWidgetPlatform(platform: IntegrationPlatform) {
+        val current = _uiState.value.widgetCustomization
+        val nextDisabled = current.disabledWidgetPlatforms.toMutableSet().apply {
+            if (!add(platform.name)) remove(platform.name)
+        }
+        val updated = current.copy(disabledWidgetPlatforms = nextDisabled)
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
+    fun setWidgetShowAllPlatforms() {
+        val updated = _uiState.value.widgetCustomization.copy(disabledWidgetPlatforms = emptySet())
+        repository.saveWidgetCustomization(updated)
+        _uiState.value = _uiState.value.copy(widgetCustomization = updated)
+        recomputeState()
+        onWidgetChanged()
+    }
+
     fun setAppThemeAccent(accent: AppThemeAccent) {
         val updated = _uiState.value.appCustomization.copy(themeAccent = accent)
         repository.saveAppCustomization(updated)
@@ -2147,7 +2167,8 @@ class CalendarViewModel(
             eventsForSelectedDate = forSelected,
             widgetEvents = repository.getUpcomingEventsForWidget(
                 fromDate = current.today,
-                limit = widgetConfig.maxVisibleEvents
+                limit = widgetConfig.maxVisibleEvents.coerceIn(10, 40),
+                rangeDays = 45
             ),
             googleTasks = googleTasksList,
             googleSyncSummary = currentGoogleSummary.copy(

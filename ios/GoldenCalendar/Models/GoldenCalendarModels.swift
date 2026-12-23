@@ -611,10 +611,20 @@ public struct StoredPasskey: Identifiable, Codable, Equatable, Sendable {
     public var createdAt: Date
 }
 
+public enum GoldenWidgetViewMode: String, Codable, CaseIterable, Sendable {
+    case agenda = "AGENDA"
+    case day = "DAY"
+    case week = "WEEK"
+    case month = "MONTH"
+    case calendar = "CALENDAR"
+}
+
 public struct WidgetSnapshotPayload: Codable, Sendable {
     public var generatedAt: Date
     public var weather: DailyWeather
     public var events: [GoldenEvent]
+    public var viewMode: GoldenWidgetViewMode?
+    public var disabledPlatformIds: [String]?
 
     public static let appGroupId = "group.com.droid.sunrisecalendar.shared"
     public static let storageKey = "golden_calendar_widget_snapshot_v1"

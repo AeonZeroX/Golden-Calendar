@@ -8,11 +8,15 @@ export const STORAGE_KEY = 'golden_calendar_pwa_state_v1';
 
 export function createDefaultState(todayIso = toIsoDate(new Date())) {
   return {
-    version: '2.18.0',
+    version: '2.25.0',
     selectedDate: todayIso,
     viewMode: 'AGENDA',
     searchQuery: '',
     events: createStarterEvents(todayIso),
+    widgetConfig: {
+      viewMode: 'CALENDAR',
+      disabledPlatforms: []
+    },
     enabledPlatforms: {
       GOOGLE_CALENDAR: true,
       MICROSOFT: true,
@@ -88,7 +92,8 @@ export function loadPersistedState(storage = globalThis.localStorage, todayIso =
       settings: { ...defaults.settings, ...(parsed.settings || {}) },
       weather: { ...defaults.weather, ...(parsed.weather || {}) },
       events: Array.isArray(parsed.events) ? parsed.events : defaults.events,
-      passkeys: Array.isArray(parsed.passkeys) ? parsed.passkeys : []
+      passkeys: Array.isArray(parsed.passkeys) ? parsed.passkeys : [],
+      widgetConfig: { ...defaults.widgetConfig, ...(parsed.widgetConfig || {}) }
     };
   } catch {
     return defaults;

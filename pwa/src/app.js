@@ -445,6 +445,99 @@ function renderMainStage(events) {
       });
     });
     bindEventCardListeners(stage);
+  } else if (state.viewMode === 'WIDGET') {
+    if (!state.widgetConfig) state.widgetConfig = { viewMode: 'CALENDAR', disabledPlatforms: [] };
+    const wMode = state.widgetConfig.viewMode || 'CALENDAR';
+    const disabled = new Set(state.widgetConfig.disabledPlatforms || []);
+    const widgetEvents = events.filter((e) => !disabled.has(e.platform));
+    const modes = [
+      { id: 'AGENDA', label: 'Agenda' },
+      { id: 'DAY', label: 'Day' },
+      { id: 'WEEK', label: 'Week' },
+      { id: 'MONTH', label: 'Month' },
+      { id: 'CALENDAR', label: 'Calendar' }
+    ];
+    const sel = parseIsoDate(state.selectedDate);
+    const sundayWeek = [];
+    const weekStart = new Date(sel);
+    weekStart.setDate(sel.getDate() - sel.getDay());
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + i);
+      sundayWeek.push(d);
+    }
+    const showCalStrip = wMode === 'CALENDAR' || wMode === 'WEEK' || wMode === 'MONTH';
+    const calStripHtml = showCalStrip
+      ? `<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:10px 12px;border-bottom:1px solid var(--border,#e2e8f0);">
+          ${sundayWeek.map((d, idx) => {
+            const iso = toIsoDate(d);
+            const isT = iso === todayIso;
+            const dow = d.toLocaleDateString('en-US', { weekday: 'narrow' });
+            const hasEv = widgetEvents.some((e) => e.date === iso);
+            return `<button type="button" data-widget-date="${iso}" style="background:${isT ? 'rgba(255,90,54,0.18)' : 'transparent'};border:0;border-radius:8px;padding:5px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;color:inherit;">
+              <span style="font-size:0.65rem;font-weight:700;color:${idx === 0 || isT ? '#FF5A36' : 'var(--text-muted,#64748b)'};">${dow}</span>
+              <span style="font-size:0.85rem;font-weight:${isT ? '800' : '600'};">${d.getDate()}</span>
+              <span style="width:5px;height:5px;border-radius:99px;background:${hasEv ? '#FFB340' : 'transparent'};"></span>
+            </button>`;
+          }).join('')}
+        </div>`
+      : '';
+    const platformChipsHtml = Object.entries(PLATFORMS).map(([id, meta]) => {
+      const active = !disabled.has(id);
+      return `<button type="button" data-widget-platform="${id}" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}" style="font-size:0.74rem;padding:4px 10px;">
+        <span style="display:inline-block;width:7px;height:7px;border-radius:99px;background:${meta.color};margin-right:5px;"></span>${escapeHtml(meta.short)}
+      </button>`;
+    }).join('');
+    stage.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto;">
+        <div style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:18px;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,0.08);">
+          <div style="background:linear-gradient(120deg,#FF5A36,#FFB340);color:#fff;padding:14px 16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:0.72rem;font-weight:800;letter-spacing:0.06em;opacity:0.92;">GOLDEN CALENDAR WIDGET · ${escapeHtml(wMode)}</div>
+                <div style="font-size:1.15rem;font-weight:800;">${escapeHtml(sel.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }))}</div>
+              </div>
+              <div style="font-size:0.85rem;font-weight:700;">${escapeHtml(state.weather.summary || '☀️ 68°F')}</div>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+              ${modes.map((m) => `<button type="button" data-widget-mode="${m.id}" style="border:0;border-radius:8px;padding:5px 11px;font-size:0.74rem;font-weight:800;cursor:pointer;background:${wMode === m.id ? '#fff' : 'rgba(255,255,255,0.22)'};color:${wMode === m.id ? '#FF5A36' : '#fff'};">${m.label}</button>`).join('')}
+            </div>
+          </div>
+          ${calStripHtml}
+          <div style="max-height:280px;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;" aria-label="Scrollable widget events">
+            ${widgetEvents.length
+              ? widgetEvents.map(renderEventCardHtml).join('')
+              : '<div class="muted" style="padding:14px;text-align:center;">No upcoming events for the selected widget calendars.</div>'}
+          </div>
+        </div>
+        <div style="background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:14px;padding:14px;">
+          <div style="font-size:0.8rem;font-weight:800;margin-bottom:8px;">Synced Calendars Shown on Widget</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">${platformChipsHtml}</div>
+        </div>
+      </div>
+    `;
+    stage.querySelectorAll('[data-widget-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.widgetConfig.viewMode = btn.dataset.widgetMode;
+        persist();
+        renderAll();
+      });
+    });
+    stage.querySelectorAll('[data-widget-platform]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.widgetPlatform;
+        const set = new Set(state.widgetConfig.disabledPlatforms || []);
+        if (set.has(id)) set.delete(id);
+        else set.add(id);
+        state.widgetConfig.disabledPlatforms = [...set];
+        persist();
+        renderAll();
+      });
+    });
+    stage.querySelectorAll('[data-widget-date]').forEach((btn) => {
+      btn.addEventListener('click', () => selectDate(btn.dataset.widgetDate));
+    });
+    bindEventCardListeners(stage);
   }
 }
 
@@ -1049,6 +1142,16 @@ function renderAll() {
 }
 
 function wireEvents() {
+  $('sourcesToggleBtn')?.addEventListener('click', () => {
+    const list = $('platformFiltersList');
+    const btn = $('sourcesToggleBtn');
+    const chev = $('sourcesToggleChevron');
+    if (!list || !btn) return;
+    const willOpen = list.classList.contains('hidden');
+    list.classList.toggle('hidden', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (chev) chev.textContent = willOpen ? '▴' : '▾';
+  });
   $('drawerToggleBtn')?.addEventListener('click', openMobileDrawer);
   $('drawerBackdrop')?.addEventListener('click', closeMobileDrawer);
   $('todayBtn')?.addEventListener('click', jumpToToday);

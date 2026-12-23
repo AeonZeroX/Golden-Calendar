@@ -1,5 +1,6 @@
 package com.droid.sunrisecalendar.ui.sheets
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +34,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -237,16 +244,18 @@ fun ContactsBirthdaysAndHolidaysSettingsCard(
     }
 }
 
-/** Always-visible sidebar legend: pink Birthdays & green National Holidays with counts and show/hide toggles. */
+/** Collapsible sidebar legend: pink Birthdays & green National Holidays with counts and show/hide toggles. */
 @Composable
 fun SidebarBirthdaysAndHolidaysLegend(
     accounts: List<com.droid.sunrisecalendar.model.PlatformAccount>,
-    onTogglePlatform: (IntegrationPlatform) -> Unit
+    onTogglePlatform: (IntegrationPlatform) -> Unit,
+    initiallyExpanded: Boolean = false
 ) {
     val special = accounts.filter {
         it.platform == IntegrationPlatform.BIRTHDAYS || it.platform == IntegrationPlatform.HOLIDAYS
     }
     if (special.isEmpty()) return
+    var isExpanded by remember { mutableStateOf(initiallyExpanded) }
     androidx.compose.material3.Card(
         shape = RoundedCornerShape(14.dp),
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -255,53 +264,90 @@ fun SidebarBirthdaysAndHolidaysLegend(
             .testTag("sidebar_birthdays_holidays_legend")
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "BIRTHDAYS & HOLIDAYS",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                letterSpacing = 0.6.sp
-            )
-            special.forEach { account ->
-                val color = Color(account.platform.brandColorHex)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 2.dp)
+                    .testTag("sidebar_toggle_birthdays_holidays"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (account.isEnabled) color.copy(alpha = 0.10f) else Color.Transparent)
-                        .clickable { onTogglePlatform(account.platform) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("sidebar_legend_${account.platform.name}"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    CalendarColorDot(if (account.isEnabled) color else MaterialTheme.colorScheme.outline)
-                    Icon(
-                        imageVector = if (account.platform == IntegrationPlatform.BIRTHDAYS) Icons.Default.Cake else Icons.Default.Flag,
-                        contentDescription = null,
-                        tint = if (account.isEnabled) color else MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (account.platform == IntegrationPlatform.BIRTHDAYS) "Birthdays" else "National Holidays",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${account.syncedEventCount} · ${account.accountHandle}",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
                     Text(
-                        text = if (account.isEnabled) "Shown" else "Hidden",
+                        text = "BIRTHDAYS & HOLIDAYS",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (account.isEnabled) color else MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 0.6.sp
                     )
+                    if (!isExpanded) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            special.forEach { acc ->
+                                CalendarColorDot(
+                                    if (acc.isEnabled) Color(acc.platform.brandColorHex)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse birthdays and holidays" else "Expand birthdays and holidays",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            AnimatedVisibility(visible = isExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    special.forEach { account ->
+                        val color = Color(account.platform.brandColorHex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (account.isEnabled) color.copy(alpha = 0.10f) else Color.Transparent)
+                                .clickable { onTogglePlatform(account.platform) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("sidebar_legend_${account.platform.name}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CalendarColorDot(if (account.isEnabled) color else MaterialTheme.colorScheme.outline)
+                            Icon(
+                                imageVector = if (account.platform == IntegrationPlatform.BIRTHDAYS) Icons.Default.Cake else Icons.Default.Flag,
+                                contentDescription = null,
+                                tint = if (account.isEnabled) color else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (account.platform == IntegrationPlatform.BIRTHDAYS) "Birthdays" else "National Holidays",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${account.syncedEventCount} · ${account.accountHandle}",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = if (account.isEnabled) "Shown" else "Hidden",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (account.isEnabled) color else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -23,10 +23,11 @@ enum class CalendarViewMode(val label: String) {
 }
 
 enum class WidgetViewMode(val label: String, val shortBadge: String, val description: String) {
-    AGENDA("Agenda View", "AGENDA", "Chronological stream of upcoming events with social badges"),
+    AGENDA("Agenda View", "AGENDA", "Chronological scrollable stream of upcoming events with social badges"),
     DAY("Daily View", "DAY", "Today's morning, afternoon & evening hourly timeline"),
-    WEEK("Weekly View", "WEEK", "7-day week strip with daily event counts & schedule"),
-    MONTH("Monthly View", "MONTH", "Compact month calendar grid with event indicator dots")
+    WEEK("Weekly View", "WEEK", "7-day week strip with daily event counts & scrollable schedule"),
+    MONTH("Monthly View", "MONTH", "Compact month calendar grid with event indicator dots"),
+    CALENDAR("Calendar View", "CAL", "Interactive Sunday-first calendar grid paired with scrollable events")
 }
 
 enum class WidgetThemeStyle(
@@ -500,8 +501,13 @@ data class WidgetCustomizationConfig(
     val showWeather: Boolean = true,
     val showSocialBadges: Boolean = true,
     val maxVisibleEvents: Int = 5,
-    val compactRows: Boolean = false
-)
+    val compactRows: Boolean = false,
+    /** Set of [IntegrationPlatform.name] values explicitly excluded from the widget. Empty = show all synced calendars. */
+    val disabledWidgetPlatforms: Set<String> = emptySet()
+) {
+    fun isPlatformVisible(platform: IntegrationPlatform): Boolean =
+        platform.name !in disabledWidgetPlatforms
+}
 
 data class DeviceCalendarInfo(
     val calendarId: Long,
